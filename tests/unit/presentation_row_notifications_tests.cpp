@@ -239,7 +239,7 @@ QtObject {
         QTimer::singleShot(200, &loop, &QEventLoop::quit);
         QObject::connect(&batched, &PresentationBridge::rowsChanged, &loop, &QEventLoop::quit);
         loop.exec();
-        assert(publications == 1 && statePublications == 1);
+        assert(publications == 1 && statePublications == 0);
         for (int i = 0; i < feed.size(); ++i) {
             const auto quote = batched.rows().at(i).toMap().value(QStringLiteral("embeds")).toList().front().toMap();
             assert(quote.value(QStringLiteral("text")).toString() == QString::number(i % 24));
@@ -253,13 +253,28 @@ QtObject {
         batched.queueReferencedCastPreview(QStringLiteral("0xquote-1"),
             {{QStringLiteral("text"), QStringLiteral("newer")}}, [] { return true; });
         loop.exec(); // rowsChanged exits the second batch.
-        assert(publications == 2 && statePublications == 2);
+        assert(publications == 2 && statePublications == 0);
         const auto rows = batched.rows();
         assert(rows.at(0).toMap().value(QStringLiteral("embeds")).toList().front().toMap()
             .value(QStringLiteral("text")).toString() == QStringLiteral("0"));
         const auto newest = rows.at(1).toMap().value(QStringLiteral("embeds")).toList().front().toMap();
         assert(newest.value(QStringLiteral("text")).toString() == QStringLiteral("newer"));
         assert(newest.value(QStringLiteral("likeCount")).toInt() == 3);
+
+        // A true detail change must still notify its existing QML bindings.
+        // Feed-only publications must not emit that broad state notification.
+        batched.openCast(QStringLiteral("0xdetail"));
+        batched.applyDetail(QStringLiteral("cast"),
+            castRow(QStringLiteral("0xdetail"), QStringLiteral("0xdetail-quote")),
+            {}, {}, {}, false, false, false);
+        const int beforeDetailState = statePublications;
+        const int beforeDetailRows = publications;
+        batched.applyReferencedCastPreview(QStringLiteral("0xdetail-quote"),
+            {{QStringLiteral("text"), QStringLiteral("Detail quote")}});
+        assert(statePublications == beforeDetailState + 1);
+        assert(publications == beforeDetailRows);
+        assert(batched.detail().value(QStringLiteral("embeds")).toList().first().toMap()
+            .value(QStringLiteral("text")).toString() == QStringLiteral("Detail quote"));
     }
 
     const int beforeProfile = rowSignals;

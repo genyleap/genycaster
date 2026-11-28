@@ -5262,7 +5262,6 @@ void PresentationBridge::applyReferencedCastPreviews(QList<PendingReferencePrevi
         }
         return changed;
     };
-    bool changed = false;
     const auto patchRows = [&](QVariantList& rows) {
         bool listChanged = false;
         for (qsizetype index = 0; index < rows.size(); ++index) {
@@ -5275,11 +5274,9 @@ void PresentationBridge::applyReferencedCastPreviews(QList<PendingReferencePrevi
         return listChanged;
     };
     const bool changedRows = patchRows(m_rows);
-    changed = changedRows || changed;
     // A refresh can intentionally hold newer rows behind the X-style banner.
-    // Hydration requests are started from that refreshed snapshot, so referenced
-    // parent/quote previews must patch the pending buffer as well as visible rows.
-    changed = patchRows(m_pendingFeedRows) || changed;
+    // Hydration does not change the buffer's count or any read/status property.
+    const bool changedPending = patchRows(m_pendingFeedRows);
 
     // Apply ordered evidence to nested replies too: an earlier update may
     // carry fields absent from the latest partial preview of the same cast.
@@ -5297,21 +5294,23 @@ void PresentationBridge::applyReferencedCastPreviews(QList<PendingReferencePrevi
         if (repliesChanged) row.insert(QStringLiteral("threadReplies"), std::move(replies));
         return updated || repliesChanged;
     };
-    changed = patchDetail(patchDetail, m_detail) || changed;
+    bool changedDetail = patchDetail(patchDetail, m_detail);
     // A quoted cast or parent in a nested reply must invalidate the active
     // detail view even when the root cast itself has no matching reference.
     // Unchanged nested branches retain their existing shared QVariant state.
-    changed = applyReferencePreviewCache(m_detail, m_referencedPreviewCache)
-        || changed;
+    changedDetail = applyReferencePreviewCache(m_detail, m_referencedPreviewCache)
+        || changedDetail;
 
-    if (changed) {
-        if (changedRows) publishRowsChanged();
-        emit stateChanged();
-    }
+    // The rows property already owns its own NOTIFY signal. Replaying the
+    // broad state signal for feed-only (or buffered-only) evidence wakes
+    // navigation, account, write and detail bindings that did not change.
+    if (changedRows) publishRowsChanged();
+    if (changedDetail) emit stateChanged();
     if (clock.isValid())
         qCDebug(log) << "referenceBatch" << "updates" << updates.size()
                      << "targets" << byKey.size() << "rows" << m_rows.size()
-                     << "published" << changedRows << "durationMs" << clock.nsecsElapsed() / 1e6;
+                     << "published" << changedRows << "detailChanged" << changedDetail
+                     << "pendingChanged" << changedPending << "durationMs" << clock.nsecsElapsed() / 1e6;
 }
 
 void PresentationBridge::applyDetail(QString view, QVariantMap detail, QString status,
