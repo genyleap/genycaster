@@ -60,6 +60,12 @@ Item {
     signal mediaRequested(var mediaItems, int index)
     signal authenticationRequested()
 
+    function openConversation() {
+        const castId = String(root.modelData.castId || "")
+        if (!root.scrollMoving && castId.length > 0)
+            root.openRequested(castId)
+    }
+
     function resolveScrollHost() {
         let candidate = root.parent
         while (candidate !== null) {
@@ -634,6 +640,25 @@ Item {
                 curveDepth: Theme.curveContainer
             }
 
+            // Blank card padding opens the conversation, including media-only
+            // casts. Do not route any point inside the content layout here:
+            // its links, selection, media and engagement own their actions.
+            TapHandler {
+                id: conversationPaddingTap
+                acceptedButtons: Qt.LeftButton
+                gesturePolicy: TapHandler.DragThreshold
+                property bool blocked: false
+                onPressedChanged: if (pressed)
+                    blocked = messageContent.contains(messageContent.mapFromItem(
+                        messageSurface, point.position))
+                onLongPressed: blocked = true
+                onTapped: (eventPoint, button) => {
+                    if (!blocked && !messageContent.contains(messageContent.mapFromItem(
+                            messageSurface, eventPoint.position)))
+                        root.openConversation()
+                }
+            }
+
             ColumnLayout {
                 id: messageContent
                 anchors.left: parent.left
@@ -1120,6 +1145,8 @@ Item {
                     Layout.minimumWidth: 0
                     Layout.preferredHeight: visible ? implicitHeight : 0
                     sourceText: visible ? root.textPreviewBody : ""
+                    bodyActivationEnabled: visible
+                    onBodyActivated: root.openConversation()
                     onExternalRequested: url => root.externalRequested(url)
                 }
 
@@ -1156,11 +1183,7 @@ Item {
                             suppressedEmbedUrls: root.protocolEmbedUrls
                             onExternalRequested: url => root.externalRequested(url)
                             onMediaRequested: (mediaItems, index) => root.mediaRequested(mediaItems, index)
-                            onBodyActivated: {
-                                const castId = String(root.modelData.castId || "")
-                                if (!root.scrollMoving && castId.length > 0)
-                                    root.openRequested(castId)
-                            }
+                            onBodyActivated: root.openConversation()
                             onCastRequested: castId => root.openRequested(castId)
                         }
                     }

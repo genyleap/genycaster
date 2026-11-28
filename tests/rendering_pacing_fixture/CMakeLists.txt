@@ -106,6 +106,10 @@ if(Python3_Interpreter_FOUND AND QML_TEST_RUNNER)
     COMMAND "${Python3_EXECUTABLE}" "${root}/tests/ui/feed_projection_work_runtime.py")
   set_tests_properties(feed_projection_qml_runtime PROPERTIES TIMEOUT 45
     ENVIRONMENT "QML_TEST_RUNNER=${QML_TEST_RUNNER}")
+  add_test(NAME cast_click_runtime
+    COMMAND "${Python3_EXECUTABLE}" "${root}/tests/ui/cast_click_runtime.py")
+  set_tests_properties(cast_click_runtime PROPERTIES TIMEOUT 45
+    ENVIRONMENT "QML_TEST_RUNNER=${QML_TEST_RUNNER}")
   add_test(NAME route_loader_shutdown_runtime
     COMMAND "${Python3_EXECUTABLE}" "${root}/tests/ui/route_loader_shutdown_runtime.py")
   set_tests_properties(route_loader_shutdown_runtime PROPERTIES TIMEOUT 45

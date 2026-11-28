@@ -138,6 +138,27 @@ Item {
         horizontalAlignment: root.rtlContent ? TextEdit.AlignRight : TextEdit.AlignLeft
         onLinkActivated: url => root.externalRequested(url)
 
+        // The system-selection path must offer the same plain-text action
+        // as RichInlineTextItem. Observe a short tap passively: never take
+        // the grab away from TextEdit selection or the enclosing Flickable.
+        TapHandler {
+            id: platformBodyTap
+            acceptedButtons: Qt.LeftButton
+            gesturePolicy: TapHandler.DragThreshold
+            property bool blocked: false
+            onPressedChanged: {
+                if (pressed)
+                    blocked = platformText.selectedText.length > 0
+                        || platformText.linkAt(point.position.x, point.position.y).length > 0
+            }
+            onLongPressed: blocked = true
+            onTapped: (eventPoint, button) => {
+                if (!blocked && platformText.selectedText.length === 0
+                        && platformText.linkAt(eventPoint.position.x, eventPoint.position.y).length === 0)
+                    root.bodyActivated()
+            }
+        }
+
         // Read-only TextEdit supports selection, but Qt does not always
         // expose context actions automatically with non-native UI styles.
         TapHandler {

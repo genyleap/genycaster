@@ -11,6 +11,10 @@ Text {
     property bool forceRightToLeft: false
 
     signal externalRequested(string url)
+    signal bodyActivated()
+    // Published excerpts opt in. Other labels/previews keep their existing
+    // link-only pointer behavior.
+    property bool bodyActivationEnabled: false
 
     readonly property int effectiveTextDirection: forceLeftToRight ? Qt.LeftToRight
                                                   : forceRightToLeft ? Qt.RightToLeft
@@ -58,4 +62,18 @@ Text {
     LayoutMirroring.enabled: false
     horizontalAlignment: effectiveTextDirection === Qt.RightToLeft ? Text.AlignRight : Text.AlignLeft
     onLinkActivated: link => root.externalRequested(link)
+
+    TapHandler {
+        enabled: root.bodyActivationEnabled
+        acceptedButtons: Qt.LeftButton
+        gesturePolicy: TapHandler.DragThreshold
+        property bool blocked: false
+        onPressedChanged: if (pressed)
+            blocked = root.linkAt(point.position.x, point.position.y).length > 0
+        onLongPressed: blocked = true
+        onTapped: (eventPoint, button) => {
+            if (!blocked && root.linkAt(eventPoint.position.x, eventPoint.position.y).length === 0)
+                root.bodyActivated()
+        }
+    }
 }

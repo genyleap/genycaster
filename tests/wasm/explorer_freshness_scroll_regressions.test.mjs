@@ -328,7 +328,9 @@ test('tapping ordinary cast text opens conversation without covering interactive
     const cast = read('ui/components/feed/CastItem.qml');
     assert.match(cast, /id: castTextBody/);
     assert.doesNotMatch(cast.slice(cast.indexOf('id: castTextBody'),cast.indexOf('// Protocol cast order')), /TapHandler \{/);
-    assert.match(cast, /onBodyActivated: \{/);
+    assert.match(cast, /onBodyActivated: root\.openConversation\(\)/);
+    assert.match(cast, /id: conversationPaddingTap[\s\S]*?messageContent\.contains/);
+    assert.match(read('ui/components/content/RichInlineText.qml'), /id: platformBodyTap[\s\S]*?gesturePolicy: TapHandler\.DragThreshold[\s\S]*?platformText\.linkAt[\s\S]*?root\.bodyActivated\(\)/);
     assert.match(cast, /!root\.scrollMoving && castId\.length > 0/);
     assert.match(cast, /root\.openRequested\(castId\)/);
     assert.match(cast, /onClicked: root\.openMoreMenu\(\)/);
