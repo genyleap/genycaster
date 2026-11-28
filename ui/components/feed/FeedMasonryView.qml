@@ -161,6 +161,7 @@ Flickable {
         objectName: "masonryWindowModel"
         sourceModel: view.model
         onGeometryInvalidated: view.scheduleLayout()
+        onViewportInvalidated: view.scheduleAdmission()
     }
 
     function itemAtIndex(index) {

@@ -600,11 +600,19 @@ void MasonryWindowModel::sourceDataChanged(const QModelIndex& first,
 
     // Only notify already admitted rows. Offscreen slots pick up the new
     // revision on entry, with no creation, lane changes or viewport restore.
+    bool staleParkedSlot = false;
     for (int i = 0; i < m_window.size(); ++i) {
         auto& slot = m_window[i];
-        if (slot.retiring || slot.sourceIndex < first.row() || slot.sourceIndex > last.row())
+        if (slot.sourceIndex < first.row() || slot.sourceIndex > last.row())
             continue;
         const auto& desired = m_geometry.at(slot.sourceIndex);
+        if (slot.retiring) {
+            // The parked payload is intentionally frozen. A revision change
+            // must invalidate its eligibility even while the reader is idle,
+            // without waking its bindings or rebuilding all numeric lanes.
+            staleParkedSlot |= slot.parked && slot.revision != desired.revision;
+            continue;
+        }
         if (slot.key != desired.key) {
             scheduleRelayout();
             return;
@@ -614,6 +622,8 @@ void MasonryWindowModel::sourceDataChanged(const QModelIndex& first,
         slot.revision = desired.revision;
         emit dataChanged(createIndex(i, 0), createIndex(i, 0), {RevisionKeyRole});
     }
+    if (staleParkedSlot)
+        emit viewportInvalidated();
 }
 
 QString MasonryWindowModel::heightKey(const QString& key, const QString& revision,

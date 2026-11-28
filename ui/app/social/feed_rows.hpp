@@ -207,6 +207,8 @@ signals:
     void countChanged();
     void geometryChanged();
     void geometryInvalidated();
+    /** @brief Reevaluate stale hidden slots without rebuilding numeric lanes. */
+    void viewportInvalidated();
 
 private:
     struct Slot {

@@ -323,17 +323,70 @@ Window {
         require(synchronousAdmissions > 0);
         // A nearby reversal returns the original live object instead of
         // destroying it and reconstructing its rich delegate tree.
+        // Make this phase independent of the earlier cold-jump timings.
+        // The fixture card heights are deterministic; seed exactly those
+        // samples only after the cold-jump benchmark has completed.
+        const auto width = wall->property("committedCardWidth").toReal();
+        for (int i = 0; i < source->count(); ++i) {
+            layout->retainHeight(QStringLiteral("fixture:") + QString::number(i),
+                                 QStringLiteral("1"), width, i % 2 == 0 ? 140 : 260, true);
+        }
+        jump(0);
         QHash<QString, QPointer<QQuickItem>> beforeReverse;
         require(QTest::qWaitFor([&] {
+            if (!settled(0)) return false;
+            const auto top = wall->property("contentY").toReal();
+            const auto entering = wall->property("cacheBuffer").toReal();
+            // A ready target alone does not mean that the prefetch runway
+            // has been admitted. In particular, an instrumented build can
+            // still be draining and incubating the final batch.
+            for (int i = 0; i < source->count(); ++i) {
+                const auto geometry = layout->geometryAt(i);
+                const auto y = geometry.value("y").toReal();
+                const auto height = geometry.value("height").toReal();
+                if (y + height >= top - entering && y <= top + wall->height() + entering
+                    && layout->windowIndexForSource(i) < 0) return false;
+            }
             for (auto* slot : slotItems()) {
-                if (!slot->property("cardReady").toBool() || slot->property("retiring").toBool()) return false;
+                if (slot->property("retiring").toBool()) {
+                    if (!slot->property("parked").toBool()) return false;
+                    continue;
+                }
+                if (!slot->property("cardReady").toBool()
+                    || slot->property("retirementProtected").toBool()) return false;
             }
             return true;
         },5000));
-        for (auto* slot : slotItems())
-            beforeReverse.insert(slot->property("stableKey").toString(), slot);
-        jump(18);
-        require(QTest::qWaitFor([&]{return settled(18);},5000));
+        for (auto* slot : slotItems()) {
+            if (!slot->property("retiring").toBool())
+                beforeReverse.insert(slot->property("stableKey").toString(), slot);
+        }
+        // Choose a destination from measured geometry rather than assuming
+        // that source index 18 lies beyond the retention boundary.
+        const auto first = layout->geometryAt(0);
+        const auto firstBottom = first.value("y").toReal() + first.value("height").toReal();
+        const auto parkMinimum = firstBottom + wall->property("retentionBuffer").toReal();
+        const auto parkMaximum = parkMinimum + wall->height();
+        const auto ideal = (parkMinimum + parkMaximum) / 2;
+        int nearbyIndex = -1;
+        qreal bestDistance = wall->height();
+        for (int i = 1; i < source->count(); ++i) {
+            const auto y = layout->geometryAt(i).value("y").toReal();
+            if (y <= parkMinimum || y >= parkMaximum) continue;
+            if (std::abs(y - ideal) < bestDistance) {
+                nearbyIndex = i;
+                bestDistance = std::abs(y - ideal);
+            }
+        }
+        require(nearbyIndex >= 0);
+        jump(nearbyIndex);
+        require(QTest::qWaitFor([&] {
+            if (!settled(nearbyIndex)) return false;
+            const auto live = slotItems();
+            return std::ranges::any_of(live, [](QQuickItem* slot) {
+                return slot->property("parked").toBool();
+            });
+        },5000));
         QHash<QString, QPointer<QQuickItem>> pooled;
         for (auto* slot : slotItems()) {
             if (!slot->property("parked").toBool()) continue;
@@ -354,6 +407,36 @@ Window {
         }
         require(reused>0);
         qInfo() << "Magazine same-identity warm pool reused" << reused;
+
+        // A revision arriving while the reader is idle must drain a stale
+        // parked identity without another scroll or a full geometry rebuild.
+        jump(nearbyIndex);
+        QPointer<QQuickItem> staleParked;
+        int staleIndex = -1;
+        require(QTest::qWaitFor([&] {
+            if (!settled(nearbyIndex)) return false;
+            for (auto* slot : slotItems()) {
+                if (!slot->property("parked").toBool()) continue;
+                staleParked = slot;
+                staleIndex = slot->property("sourceIndex").toInt();
+                return true;
+            }
+            return false;
+        },5000));
+        source->setProperty(staleIndex, QStringLiteral("revisionKey"), QStringLiteral("2"));
+        require(staleParked); // retirement is deferred outside the dataChanged handler
+        require(QTest::qWaitFor([&] { return !staleParked; },5000));
+        jump(0);
+        require(QTest::qWaitFor([&] {
+            if (!settled(staleIndex)) return false;
+            const auto live = slotItems();
+            return std::ranges::any_of(live, [staleIndex](QQuickItem* slot) {
+                return slot->property("sourceIndex").toInt() == staleIndex
+                    && slot->property("revisionKey").toString() == QStringLiteral("2")
+                    && !slot->property("retiring").toBool();
+            });
+        },5000));
+        qInfo() << "Magazine stale parked revision retired while idle";
         // Real flicking must narrow speculative admissions without changing
         // the retention margin or canceling an existing visible card.
         const auto idleBuffer = wall->property("cacheBuffer").toReal();

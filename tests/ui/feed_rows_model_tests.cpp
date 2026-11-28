@@ -205,8 +205,12 @@ int main(int argc, char** argv)
     }
     pooledWall.setViewport(nearby, 1000, 0, 0, true, false, 0, 0, 0, 4);
     const int changedIndex = parked.first().data(MasonryWindowModel::SourceIndexRole).toInt();
+    QSignalSpy stalePool{&pooledWall, &MasonryWindowModel::viewportInvalidated};
+    QSignalSpy staleGeometry{&pooledWall, &MasonryWindowModel::geometryChanged};
+    QSignalSpy hiddenPayload{&pooledWall, &QAbstractItemModel::dataChanged};
     batchRows.setProperty(changedIndex, QStringLiteral("revisionKey"), QStringLiteral("r2"));
-    pooledWall.relayout(2, 320, 12, 12, 12, false, true);
+    require(stalePool.size() == 1 && staleGeometry.isEmpty() && hiddenPayload.isEmpty());
+    require(parked.first().isValid()); // no synchronous delegate destruction
     pooledWall.setViewport(nearby, 1000, 0, 0, true, false, 0, 0, 0, 4);
     require(!parked.first().isValid());
     batchRows.setProperty(changedIndex, QStringLiteral("revisionKey"), QStringLiteral("r1"));

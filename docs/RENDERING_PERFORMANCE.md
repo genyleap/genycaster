@@ -934,6 +934,34 @@ zero estimates for 40 reaction-only revisions, correct growth to 210,
 and stable identity/height through repeated ListView recycling.
 These operation counts and fixture dimensions are not GPU frame times.
 
+## Idle warm-pool revision invalidation
+
+A revision-only source update previously skipped retiring slots, including
+the same-identity parked pool. Numeric geometry knew the new revision, but
+the stale hidden object could remain allocated until a subsequent viewport
+transaction. The native model now emits a dedicated `viewportInvalidated`
+signal when a parked slot's revision differs. The existing owned admission
+timer coalesces that signal; hidden payload bindings are not notified and
+numeric lane geometry is not invalidated. Protected incubations still drain
+through the existing bounded retirement path.
+
+The native regression checks one viewport notification, no hidden payload
+or geometry publication, no synchronous destruction, and eviction on the
+next viewport transaction. The actual QML lifecycle fixture also exercises
+stale parked retirement and fresh revision admission on return. Its warm
+pool phase waits for the prefetch runway rather than only the target card,
+seeds the deterministic fixture heights after the cold-jump measurements,
+and chooses a nearby destination within the real parking interval. These
+are test preconditions, not a change to production cache or prefetch sizes.
+
+Three Release runs reused four original QQuickItems each, retired the
+changed parked identity while idle, and observed 42 motion admissions and
+32 motion retirements per run. Maximum simultaneous slots were 35–36.
+Cold-jump medians were 130.202–135.748 ms on the shared host; this is not
+a controlled frame-time comparison. The randomized 20,000-case retirement
+test retains all assertions, with a 180-second liveness watchdog so an
+instrumented Debug build is not judged against Release throughput.
+
 ## Measure on a real device
 
 For macOS, quit the existing process first and start the actual app binary:

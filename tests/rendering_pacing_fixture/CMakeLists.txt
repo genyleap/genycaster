@@ -78,7 +78,10 @@ add_test(NAME masonry_lifecycle COMMAND genycaster_masonry_lifecycle_fixture
 set_tests_properties(masonry_lifecycle PROPERTIES TIMEOUT 60
   ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QSG_RENDER_LOOP=basic")
 add_test(NAME feed_rows_model COMMAND genycaster_feed_rows_fixture)
-set_tests_properties(viewport_work_budget feed_rows_model PROPERTIES TIMEOUT 30)
+# 20,000 randomized cases must run in full even with Debug ASan/UBSan.
+# This is a liveness watchdog, not a performance threshold.
+set_tests_properties(viewport_work_budget PROPERTIES TIMEOUT 180)
+set_tests_properties(feed_rows_model PROPERTIES TIMEOUT 30)
 add_test(NAME pacing_software COMMAND genycaster_rendering_pacing_fixture --synthetic)
 set_tests_properties(pacing_software PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QSG_RENDER_LOOP=basic" TIMEOUT 20)
 # Keep the standalone cache usable across source revisions. Register
