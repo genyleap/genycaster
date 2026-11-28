@@ -767,6 +767,9 @@ private:
     void flushReferencedCastPreviews();
     QList<PendingReferencePreview> m_pendingReferencePreviews{};
     bool m_referenceFlushScheduled{false};
+    // GUI-thread owned, process-local revision namespace. Never reset this
+    // on a route/account change while retained QML delegates can still exist.
+    quint64 m_referenceRevisionSequence{0};
     void persistReadPreference(const QString& key, const QVariant& value);
     void resetInitialSetupProgress();
     [[nodiscard]] bool consumeRecoveryProbe() noexcept;

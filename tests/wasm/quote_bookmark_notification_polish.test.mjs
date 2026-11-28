@@ -39,9 +39,9 @@ test('direct cast detail hydrates quote and parent context with a distinct prima
   assert.match(source,/runtime->isCurrentPrimaryRequestGeneration\(requestGeneration\)/);
   assert.match(source,/bridge.queueReferencedCastPreview\(/);
   assert.match(bridge,/bool applyReferencePreviewCache\(\s*QVariantMap& row/);
-  assert.match(bridge,/changedDetail = applyReferencePreviewCache\(m_detail, m_referencedPreviewCache\)/);
+  assert.match(bridge,/changedDetail = applyReferencePreviewCache\(m_detail, m_referencedPreviewCache, liveRevision\)/);
   assert.match(bridge,/if \(changedDetail\) emit stateChanged\(\)/);
-  assert.match(bridge,/if \(applyReferencePreviewCache\(reply, cache\)\)/);
+  assert.match(bridge,/if \(applyReferencePreviewCache\(reply, cache, liveRevision\)\)/);
   assert.match(bridge,/m_referencedPreviewCache.insert\(targetKey, preview\)/);
 });
 

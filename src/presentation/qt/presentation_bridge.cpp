@@ -313,7 +313,8 @@ bool clearViewerFields(QVariantList& rows)
 // particular feed snapshot that fetched them. Never overwrite a fully
 // resolved quote when a later cache-first detail response contains only an ID.
 bool applyReferencePreviewCache(
-    QVariantMap& row, const QHash<QString, QVariantMap>& cache)
+    QVariantMap& row, const QHash<QString, QVariantMap>& cache,
+    const QString& liveRevision = {})
 {
     if (cache.isEmpty())
         return false;
@@ -351,11 +352,16 @@ bool applyReferencePreviewCache(
         changed = true;
     }
 
+    // Stamp only this row's changed reference fields, not an ancestor
+    // whose nested replies changed. The live batch owns one compact token.
+    if (changed && !liveRevision.isEmpty())
+        row.insert(QStringLiteral("_referencedRevision"), liveRevision);
+
     QVariantList replies = row.value(QStringLiteral("threadReplies")).toList();
     bool repliesChanged = false;
     for (qsizetype i = 0; i < replies.size(); ++i) {
         QVariantMap reply = replies.at(i).toMap();
-        if (applyReferencePreviewCache(reply, cache)) {
+        if (applyReferencePreviewCache(reply, cache, liveRevision)) {
             replies[i] = std::move(reply);
             repliesChanged = true;
         }
@@ -5176,11 +5182,8 @@ void PresentationBridge::applyReferencedCastPreviews(QList<PendingReferencePrevi
     QElapsedTimer clock;
     if (log.isDebugEnabled()) clock.start();
     QHash<QString, QList<qsizetype>> byKey;
-    QList<QString> revisions;
-    revisions.reserve(updates.size());
     for (qsizetype i = 0; i < updates.size(); ++i) {
         auto& update = updates[i];
-        revisions.append(QString{});
         if (update.isCurrent && !update.isCurrent()) continue;
         update.castId = canonicalCastKey(std::move(update.castId));
         if (update.castId.isEmpty() || update.preview.isEmpty()) continue;
@@ -5191,18 +5194,14 @@ void PresentationBridge::applyReferencedCastPreviews(QList<PendingReferencePrevi
             m_referencedPreviewCache.clear();
         m_referencedPreviewCache.insert(targetKey, preview);
         byKey[targetKey].append(i);
-        revisions[i] = QStringList{
-            targetKey, preview.value(QStringLiteral("text")).toString(),
-            preview.value(QStringLiteral("displayName")).toString(),
-            preview.value(QStringLiteral("avatarUrl")).toString(),
-            QStringLiteral("1"),
-            QString::number(preview.value(QStringLiteral("embeds")).toList().size()),
-            QString::number(preview.value(QStringLiteral("replyCount")).toULongLong()),
-            QString::number(preview.value(QStringLiteral("recastCount")).toULongLong()),
-            QString::number(preview.value(QStringLiteral("likeCount")).toULongLong()),
-        }.join(QChar{0x1f});
     }
     if (byKey.isEmpty()) return;
+    // A revision is an invalidation token, not a lossy serialization of
+    // selected preview fields. Equal embed counts can hide different media,
+    // and viewer-only changes also have to invalidate their exact row.
+    // Share one bounded-size token across changed rows in this transaction;
+    // unchanged rows never receive it, including duplicate completions.
+    const QString liveRevision = QStringLiteral("reference:%1").arg(++m_referenceRevisionSequence);
     const auto patchEmbeds = [](QVariantMap& row, const QString& targetKey,
                                 const QVariantMap& preview) -> bool {
         const QVariantList existing = row.value(QStringLiteral("embeds")).toList();
@@ -5235,7 +5234,7 @@ void PresentationBridge::applyReferencedCastPreviews(QList<PendingReferencePrevi
 
     // One read-only pass per surface. Only rows that actually reference a
     // completed target detach; matching updates keep their arrival order.
-    const auto patchRow = [&](QVariantMap& row, const bool markRevision) {
+    const auto patchRow = [&](QVariantMap& row) {
         const QString parent = canonicalCastKey(row.value(QStringLiteral("parentCastId")).toString());
         QList<qsizetype> matching = byKey.value(parent);
         const auto embeds = row.value(QStringLiteral("embeds")).toList();
@@ -5257,16 +5256,17 @@ void PresentationBridge::applyReferencedCastPreviews(QList<PendingReferencePrevi
                 patched = true;
             }
             patched = patchEmbeds(row, update.castId, update.preview) || patched;
-            if (patched && markRevision) row.insert(QStringLiteral("_referencedRevision"), revisions.at(i));
             changed |= patched;
         }
+        if (changed)
+            row.insert(QStringLiteral("_referencedRevision"), liveRevision);
         return changed;
     };
     const auto patchRows = [&](QVariantList& rows) {
         bool listChanged = false;
         for (qsizetype index = 0; index < rows.size(); ++index) {
             auto row = rows.at(index).toMap();
-            if (patchRow(row, true)) {
+            if (patchRow(row)) {
                 rows[index] = std::move(row);
                 listChanged = true;
             }
@@ -5281,7 +5281,7 @@ void PresentationBridge::applyReferencedCastPreviews(QList<PendingReferencePrevi
     // Apply ordered evidence to nested replies too: an earlier update may
     // carry fields absent from the latest partial preview of the same cast.
     const auto patchDetail = [&](auto&& self, QVariantMap& row) -> bool {
-        bool updated = patchRow(row, false);
+        bool updated = patchRow(row);
         auto replies = row.value(QStringLiteral("threadReplies")).toList();
         bool repliesChanged = false;
         for (qsizetype i = 0; i < replies.size(); ++i) {
@@ -5298,7 +5298,7 @@ void PresentationBridge::applyReferencedCastPreviews(QList<PendingReferencePrevi
     // A quoted cast or parent in a nested reply must invalidate the active
     // detail view even when the root cast itself has no matching reference.
     // Unchanged nested branches retain their existing shared QVariant state.
-    changedDetail = applyReferencePreviewCache(m_detail, m_referencedPreviewCache)
+    changedDetail = applyReferencePreviewCache(m_detail, m_referencedPreviewCache, liveRevision)
         || changedDetail;
 
     // The rows property already owns its own NOTIFY signal. Replaying the

@@ -144,7 +144,7 @@ QtObject {
                     {QStringLiteral("followingKnown"), true}});
     assert(rowSignals == afterRestore + 1);
     assert(bridge.rows().first().toMap().value(QStringLiteral("_referencedRevision"))
-        .toString().contains(QStringLiteral("quoted")));
+        .toString().startsWith(QStringLiteral("reference:")));
 
     bridge.applyViewerReactionDelta(QVariantList{
         QVariantMap{{QStringLiteral("castId"), QStringLiteral("0xrow-0")},
@@ -236,9 +236,15 @@ QtObject {
                 {{QStringLiteral("text"), QString::number(i)}}, [&] { return current; });
         assert(publications == 0);
         QEventLoop loop;
-        QTimer::singleShot(200, &loop, &QEventLoop::quit);
+        // Each batch has its own deadline; a timeout left over from the
+        // preceding batch must not interrupt the next event-loop invocation.
+        QTimer deadline;
+        deadline.setSingleShot(true);
+        QObject::connect(&deadline, &QTimer::timeout, &loop, &QEventLoop::quit);
         QObject::connect(&batched, &PresentationBridge::rowsChanged, &loop, &QEventLoop::quit);
+        deadline.start(5000);
         loop.exec();
+        deadline.stop();
         assert(publications == 1 && statePublications == 0);
         for (int i = 0; i < feed.size(); ++i) {
             const auto quote = batched.rows().at(i).toMap().value(QStringLiteral("embeds")).toList().front().toMap();
@@ -252,7 +258,9 @@ QtObject {
             {{QStringLiteral("text"), QStringLiteral("fresh")}, {QStringLiteral("likeCount"), 3}}, [] { return true; });
         batched.queueReferencedCastPreview(QStringLiteral("0xquote-1"),
             {{QStringLiteral("text"), QStringLiteral("newer")}}, [] { return true; });
+        deadline.start(5000);
         loop.exec(); // rowsChanged exits the second batch.
+        deadline.stop();
         assert(publications == 2 && statePublications == 0);
         const auto rows = batched.rows();
         assert(rows.at(0).toMap().value(QStringLiteral("embeds")).toList().front().toMap()
@@ -261,11 +269,38 @@ QtObject {
         assert(newest.value(QStringLiteral("text")).toString() == QStringLiteral("newer"));
         assert(newest.value(QStringLiteral("likeCount")).toInt() == 3);
 
+        // The previous revision string included only embed count, not
+        // the actual media or viewer evidence. Same-count updates must
+        // invalidate the affected delegate exactly once.
+        const auto firstRevision = [&] {
+            return batched.rows().at(1).toMap().value(QStringLiteral("_referencedRevision")).toString();
+        };
+        const auto unchangedRevision = batched.rows().first().toMap()
+            .value(QStringLiteral("_referencedRevision")).toString();
+        const auto mediaEvidence = [](const QString& url) {
+            return QVariantMap{{"text", "newer"}, {"embeds", QVariantList{
+                QVariantMap{{"kind", "image"}, {"url", url}}}}};
+        };
+        const auto firstMedia = mediaEvidence(QStringLiteral("https://example.invalid/a.png"));
+        const auto secondMedia = mediaEvidence(QStringLiteral("https://example.invalid/b.png"));
+        batched.applyReferencedCastPreview(QStringLiteral("0xquote-1"), firstMedia);
+        const auto revisionA = firstRevision();
+        batched.applyReferencedCastPreview(QStringLiteral("0xquote-1"), secondMedia);
+        const auto revisionB = firstRevision();
+        assert(revisionA != revisionB);
+        assert(batched.rows().first().toMap().value(QStringLiteral("_referencedRevision")).toString()
+            == unchangedRevision);
+        const int beforeDuplicate = publications;
+        batched.applyReferencedCastPreview(QStringLiteral("0xquote-1"), secondMedia);
+        assert(publications == beforeDuplicate && firstRevision() == revisionB);
+
         // A true detail change must still notify its existing QML bindings.
         // Feed-only publications must not emit that broad state notification.
         batched.openCast(QStringLiteral("0xdetail"));
-        batched.applyDetail(QStringLiteral("cast"),
-            castRow(QStringLiteral("0xdetail"), QStringLiteral("0xdetail-quote")),
+        auto detail = castRow(QStringLiteral("0xdetail"), QStringLiteral("0xdetail-quote"));
+        detail.insert(QStringLiteral("threadReplies"), QVariantList{
+            castRow(QStringLiteral("0xreply"), QStringLiteral("0xreply-quote"))});
+        batched.applyDetail(QStringLiteral("cast"), detail,
             {}, {}, {}, false, false, false);
         const int beforeDetailState = statePublications;
         const int beforeDetailRows = publications;
@@ -275,6 +310,21 @@ QtObject {
         assert(publications == beforeDetailRows);
         assert(batched.detail().value(QStringLiteral("embeds")).toList().first().toMap()
             .value(QStringLiteral("text")).toString() == QStringLiteral("Detail quote"));
+        const auto replyRevision = [&] {
+            return batched.detail().value(QStringLiteral("threadReplies")).toList().first().toMap()
+                .value(QStringLiteral("_referencedRevision")).toString();
+        };
+        const auto rootRevision = batched.detail().value(QStringLiteral("_referencedRevision")).toString();
+        batched.applyReferencedCastPreview(QStringLiteral("0xreply-quote"), firstMedia);
+        const auto replyA = replyRevision();
+        batched.applyReferencedCastPreview(QStringLiteral("0xreply-quote"), secondMedia);
+        const auto replyB = replyRevision();
+        assert(!replyA.isEmpty() && replyA != replyB);
+        assert(batched.detail().value(QStringLiteral("_referencedRevision")).toString() == rootRevision);
+        const int beforeReplyDuplicate = statePublications;
+        batched.applyReferencedCastPreview(QStringLiteral("0xreply-quote"), secondMedia);
+        assert(statePublications == beforeReplyDuplicate && replyRevision() == replyB);
+        assert(publications == beforeDetailRows);
     }
 
     const int beforeProfile = rowSignals;
