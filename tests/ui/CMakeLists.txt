@@ -778,8 +778,9 @@ add_executable(farcaster_link_preview_seed_cache_tests
     "${genycasterUiSourceDir}/app/network/link_preview.cpp")
 target_include_directories(farcaster_link_preview_seed_cache_tests PRIVATE
     "${genycasterUiSourceDir}/app")
-target_link_libraries(farcaster_link_preview_seed_cache_tests PRIVATE Qt6::Core Qt6::Network Qt6::Test)
-add_test(NAME ui.link_preview_seed_cache COMMAND farcaster_link_preview_seed_cache_tests)
+target_link_libraries(farcaster_link_preview_seed_cache_tests PRIVATE Qt6::Core Qt6::Network Qt6::Test Qt6::Qml)
+add_test(NAME ui.link_preview_seed_cache COMMAND farcaster_link_preview_seed_cache_tests
+    "${genycasterUiSourceDir}/components/feed/FeedSurface.qml")
 set_tests_properties(ui.link_preview_seed_cache PROPERTIES TIMEOUT 30
     LABELS "ui;network;performance")
 

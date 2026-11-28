@@ -745,19 +745,8 @@ Item {
             return profiles
         }
 
-        const source = []
         const seen = ({})
-        function appendUnique(row) {
-            const value = row || ({})
-            const castId = String(value.castId || value.hash || value.id || "")
-            const key = castId.length > 0 ? castId : "index:" + source.length
-            if (seen[key])
-                return
-            seen[key] = true
-            source.push(value)
-        }
-        for (let index = 0; index < primary.length; ++index)
-            appendUnique(primary[index])
+        let uniqueCount = 0
         // NFT discovery projects exclusively from the active chronological
         // source. Do not merge an older global supplement into Following
         // or insert old indexed results above today's casts.
@@ -765,8 +754,20 @@ Item {
         const result = []
         const previewCache = root.presentationMode === "visuals" && !root.topicFilterActive
             ? new Map() : null
-        for (let index = 0; index < source.length; ++index) {
-            const row = source[index]
+        const following = root.activeFeed === "following"
+        const memo = previewCache && typeof linkPreviewResolver !== "undefined" && linkPreviewResolver
+            && typeof linkPreviewResolver.collectibleDecisionsFor === "function"
+            && typeof mediaClassifier !== "undefined" && mediaClassifier
+        const decisions = memo ? linkPreviewResolver.collectibleDecisionsFor(primary, following) : []
+        // Deduplicate and project in one pass, retaining provider order and
+        // the same fallback identity semantics for rows without a cast ID.
+        for (let index = 0; index < primary.length; ++index) {
+            const row = primary[index] || ({})
+            const castId = String(row.castId || row.hash || row.id || "")
+            const key = castId.length > 0 ? castId : "index:" + uniqueCount
+            if (seen[key]) continue
+            seen[key] = true
+            ++uniqueCount
             if (!root.topicFilterActive
                     && (!root.rowMatchesSignerFilter(row) || !root.rowMatchesAppFilter(row)))
                 continue
@@ -780,7 +781,12 @@ Item {
                 if (root.isRootPost(row))
                     result.push({ payload: row, presentationKind: "conversation" })
             } else if (root.presentationMode === "visuals") {
-                if (root.hasCollectible(row, previewCache))
+                const known = decisions[index]
+                const included = known === 0 || known === 1
+                    ? known === 1 : root.hasCollectible(row, previewCache)
+                if (memo && known !== 0 && known !== 1)
+                    linkPreviewResolver.rememberCollectibleDecision(row, following, included)
+                if (included)
                     result.push({ payload: row, presentationKind: "visual" })
             } else if (root.presentationMode === "devs") {
                 if (root.activeFeed === "developers" || root.looksDeveloper(row))

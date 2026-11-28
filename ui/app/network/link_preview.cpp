@@ -808,6 +808,108 @@ public:
         return *seed->fallback;
     }
 
+    struct CollectibleDecision final {
+        QVariantList evidence;
+        bool included{};
+    };
+
+    [[nodiscard]] static QString collectibleKey(const QVariantMap& row)
+    {
+        for (const auto& key : {QStringLiteral("castId"), QStringLiteral("hash"), QStringLiteral("id")}) {
+            const auto value = row.value(key);
+            if (!value.isValid() || value.isNull()) continue;
+            if (value.metaType().id() != QMetaType::QString) return {};
+            const auto id = value.toString();
+            if (!id.isEmpty()) return id.size() <= 256 ? id : QString{};
+        }
+        return {};
+    }
+
+    [[nodiscard]] std::optional<QVariantList> collectibleEvidence(
+        const QVariantMap& row, const bool following) const
+    {
+        // Keep the classifier policy in one place (FeedSurface). The exact
+        // inputs below cover its semantic, artwork and canonical media tests.
+        // Unsupported QVariant types/oversized evidence bypass memoization.
+        QVariantList result{following};
+        qsizetype characters = 0;
+        const auto appendFields = [&](const QVariantMap& source, const auto& fields) {
+            for (const auto& field : fields) {
+                const QVariant value = source.value(field);
+                const auto type = value.metaType().id();
+                if (value.isValid() && type != QMetaType::QString
+                    && !(field == QStringLiteral("isReply") && type == QMetaType::Bool))
+                    return false;
+                if (type == QMetaType::QString) characters += value.toString().size();
+                if (characters > 4096) return false;
+                result.append(type);
+                result.append(value);
+            }
+            return true;
+        };
+        static const QStringList rowFields{
+            QStringLiteral("text"), QStringLiteral("parentUrl"), QStringLiteral("channelId"),
+            QStringLiteral("castChannel"), QStringLiteral("authorBio"), QStringLiteral("displayName"),
+            QStringLiteral("isReply"), QStringLiteral("parentCastId")};
+        static const QStringList embedFields{
+            QStringLiteral("kind"), QStringLiteral("url"), QStringLiteral("value"),
+            QStringLiteral("providerKind"), QStringLiteral("provider"), QStringLiteral("tokenLocator"),
+            QStringLiteral("locator"), QStringLiteral("tokenId"), QStringLiteral("tokenAddress"),
+            QStringLiteral("contractAddress"), QStringLiteral("assetKind"), QStringLiteral("imageSource"),
+            QStringLiteral("previewImage"), QStringLiteral("mediaType"), QStringLiteral("contentType")};
+        static const QStringList metadataFields{
+            QStringLiteral("providerKind"), QStringLiteral("tokenId"), QStringLiteral("contractAddress"),
+            QStringLiteral("assetKind"), QStringLiteral("previewImage"), QStringLiteral("imageSource"),
+            QStringLiteral("contentType")};
+        if (!appendFields(row, rowFields)) return std::nullopt;
+        const auto rawEmbeds = row.value(QStringLiteral("embeds"));
+        if (rawEmbeds.isValid() && rawEmbeds.metaType().id() != QMetaType::QVariantList)
+            return std::nullopt;
+        const auto embeds = rawEmbeds.toList();
+        if (embeds.size() > 12) return std::nullopt;
+        result.append(embeds.size());
+        for (const auto& entry : embeds) {
+            if (entry.metaType().id() != QMetaType::QVariantMap) return std::nullopt;
+            const auto embed = entry.toMap();
+            if (!appendFields(embed, embedFields)) return std::nullopt;
+            auto url = embed.value(QStringLiteral("url")).toString();
+            if (url.isEmpty()) url = embed.value(QStringLiteral("value")).toString();
+            // Compare actual evidence, not a global metadata revision. An
+            // unrelated completion cannot invalidate every cached decision;
+            // eviction to a seed also changes evidence without special signals.
+            if (!appendFields(url.isEmpty() ? QVariantMap{} : previewFor(url), metadataFields))
+                return std::nullopt;
+        }
+        return result;
+    }
+
+    [[nodiscard]] QVariantList collectibleDecisionsFor(const QVariantList& rows, const bool following) const
+    {
+        QVariantList decisions;
+        decisions.reserve(rows.size());
+        for (const auto& value : rows) {
+            const auto row = value.toMap();
+            const auto key = collectibleKey(row);
+            const auto* cached = key.isEmpty() ? nullptr : collectibleDecisions.object(key);
+            if (!cached) {
+                decisions.append(-1);
+                continue;
+            }
+            const auto evidence = collectibleEvidence(row, following);
+            decisions.append(evidence && *evidence == cached->evidence ? int(cached->included) : -1);
+        }
+        return decisions;
+    }
+
+    void rememberCollectibleDecision(const QVariantMap& row, const bool following, const bool included)
+    {
+        const auto key = collectibleKey(row);
+        if (key.isEmpty()) return;
+        auto evidence = collectibleEvidence(row, following);
+        if (evidence)
+            collectibleDecisions.insert(key, new CollectibleDecision{std::move(*evidence), included});
+    }
+
     void requestPreview(const QString& rawUrl)
     {
         const QString key = normalizedUrl(rawUrl);
@@ -1071,6 +1173,7 @@ public:
     QThreadPool parsePool{};
     QHash<QString, QVariantMap> cache{};
     mutable QCache<QString, PreviewSeed> previewSeeds{maximumPreviewSeedEntries};
+    mutable QCache<QString, CollectibleDecision> collectibleDecisions{768};
     QQueue<QString> cacheOrder{};
     QHash<QString, qint64> observedAt{};
     QQueue<PendingPreview> pending{};
@@ -1096,6 +1199,18 @@ qulonglong LinkPreviewResolver::revision() const noexcept
 QVariantMap LinkPreviewResolver::previewFor(const QString& rawUrl) const
 {
     return m_impl->previewFor(rawUrl);
+}
+
+QVariantList LinkPreviewResolver::collectibleDecisionsFor(
+    const QVariantList& rows, const bool following) const
+{
+    return m_impl->collectibleDecisionsFor(rows, following);
+}
+
+void LinkPreviewResolver::rememberCollectibleDecision(
+    const QVariantMap& row, const bool following, const bool included)
+{
+    m_impl->rememberCollectibleDecision(row, following, included);
 }
 
 QString LinkPreviewResolver::imageSourceForUrl(const QString& rawUrl) const

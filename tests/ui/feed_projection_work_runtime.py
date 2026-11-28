@@ -41,6 +41,9 @@ Item {
     property string profileSortMode: "newest"
     property string popularMetric: "likes"
     readonly property var staticMediaFamilies: new Map()
+    property bool memoEnabled: false
+    property var memoValues: []
+    property int memoWrites: 0
     // PRODUCTION_FUNCTIONS
     QtObject {
         id: renderingController
@@ -68,6 +71,12 @@ Item {
         function previewFor(url) {
             ++calls
             return {contentType: observed}
+        }
+        function collectibleDecisionsFor(rows, following) {
+            return root.memoEnabled ? root.memoValues : rows.map(r=>-1)
+        }
+        function rememberCollectibleDecision(row, following, included) {
+            ++root.memoWrites
         }
     }
     TestCase {
@@ -168,6 +177,26 @@ Item {
             compare(root.sourceRows().length,4)
             compare(linkPreviewResolver.calls,4)
             root.presentationMode = "visuals"
+        }
+        function test_nativeMemoRespectsSourceIndexAndFilters() {
+            root.presentationMode = "visuals"
+            root.activeFeed = "following"
+            root.topicFilterActive = false
+            root.memoEnabled = true
+            root.memoWrites = 0
+            root.rows = [
+                {castId:"one", text:"Ordinary"},
+                {castId:"one", text:"Duplicate"},
+                {castId:"two", text:"Ordinary"},
+                {castId:"three", text:"NFT artwork"}
+            ]
+            root.memoValues = [1,0,0,-1]
+            compare(root.sourceRows().map(r=>r.payload.castId).join(","),"one,three")
+            compare(root.memoWrites,1)
+            root.memoValues = [1,0,1,1]
+            compare(root.sourceRows().map(r=>r.payload.castId).join(","),"one,two,three")
+            compare(root.memoWrites,1)
+            root.memoEnabled = false
         }
         function test_profileRankingLargeTies() {
             const source=[]

@@ -35,8 +35,9 @@ add_executable(genycaster_link_preview_seed_fixture
   "${root}/ui/app/network/link_preview.cpp"
   "${root}/ui/app/network/link_preview.hpp")
 target_compile_features(genycaster_link_preview_seed_fixture PRIVATE cxx_std_23)
-target_link_libraries(genycaster_link_preview_seed_fixture PRIVATE Qt6::Core Qt6::Network Qt6::Test)
-add_test(NAME link_preview_seed_cache COMMAND genycaster_link_preview_seed_fixture)
+target_link_libraries(genycaster_link_preview_seed_fixture PRIVATE Qt6::Core Qt6::Network Qt6::Test Qt6::Qml)
+add_test(NAME link_preview_seed_cache COMMAND genycaster_link_preview_seed_fixture
+  "${root}/ui/components/feed/FeedSurface.qml")
 set_tests_properties(link_preview_seed_cache PROPERTIES TIMEOUT 30)
 add_executable(genycaster_reflection_coordinates_fixture
   "${root}/tests/ui/reflection_coordinates_tests.cpp"

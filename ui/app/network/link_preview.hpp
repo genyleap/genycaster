@@ -17,6 +17,7 @@
 #include <QObject>
 #include <QString>
 #include <QVariantMap>
+#include <QVariantList>
 
 #include <memory>
 
@@ -57,6 +58,17 @@ public:
      * @return Cached/provider-derived preview fields, or an empty map for invalid URLs.
      */
     Q_INVOKABLE [[nodiscard]] QVariantMap previewFor(const QString& rawUrl) const;
+
+    /** @brief Returns -1 (unknown), 0 (excluded) or 1 (included) per input row.
+     * Reuses only exact, bounded classification evidence, including current
+     * resolver metadata. No network requests or new classification rules.
+     */
+    Q_INVOKABLE [[nodiscard]] QVariantList collectibleDecisionsFor(
+        const QVariantList& rows, bool following) const;
+
+    /** @brief Remembers the result of the canonical semantic predicate. */
+    Q_INVOKABLE void rememberCollectibleDecision(
+        const QVariantMap& row, bool following, bool included);
 
     /**
      * @brief Converts a validated public HTTP(S) image URL to Genycaster's C++ image-provider URL.
