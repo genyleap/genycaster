@@ -18,7 +18,14 @@ Item {
         id: current
         routeRequested: false
         retainLoaded: true
-        sourceComponent: Component { Item { width: 100; height: 100 } }
+        visible: routeRequested
+        sourceComponent: Component {
+            Item {
+                width: 100; height: 100
+                property bool visibleAtCompletion: true
+                Component.onCompleted: visibleAtCompletion = visible
+            }
+        }
     }
     RouteSurfaceLoader {
         id: closed
@@ -36,8 +43,23 @@ Item {
         function test_admissionFreeze() {
             verify(!current.active && !closed.active && !transient.active)
             current.routeRequested = true
+            compare(current.status, Loader.Loading)
+            const body = findChild(current, "routeBody")
+            const indicator = findChild(current, "routeLoadingIndicator")
+            verify(body && indicator)
+            verify(!body.visible && !body.enabled && indicator.visible,
+                   "cold route must not expose partially incubated content")
+            // Back before the first frame must neither expose nor cancel a
+            // retained route's existing construction context.
+            current.routeRequested = false
+            verify(current.active)
+            verify(!body.visible && !indicator.visible)
             tryCompare(current, "status", Loader.Ready)
             const original = current.item
+            verify(!original.visibleAtCompletion)
+            current.routeRequested = true
+            verify(body.visible && body.enabled && !indicator.visible)
+            compare(current.item, original)
             current.routeRequested = false
             verify(current.active)
             compare(current.item, original)

@@ -22,6 +22,8 @@ Item {
     property var rows: []
     property bool socialMode: false
     property bool topicFilterActive: false
+    property string topicFilterSlug: ""
+    property string visualFilter: "all"
     property string presentationMode: "visuals"
     property string activeFeed: "following"
     property string signerFilterMode: "all"
@@ -30,7 +32,29 @@ Item {
     property string selectedAppFid: ""
     property bool presentationActive: true
     property bool stableModelSyncPending: false
+    property bool magazineEnabled: false
+    property string stableProjectionScope: ""
+    property int continuationAttemptCount: -1
+    property var stablePayloads: ({})
     property bool previewSyncPending: false
+    function rowKey(row, index) { return row.castId ? "cast:" + row.castId : "cast-index:" + index }
+    function rowRevision(row) { return row.revision || "r1" }
+    function mediaLayoutKind(row) { return "other" }
+    QtObject {
+        id: stableRows
+        property var keys: []
+        readonly property int count: keys.length
+        property int insertCalls: 0
+        function appendContinuation(prefix, suffix) {
+            ++insertCalls
+            if (prefix.join("|") !== keys.join("|")) return false
+            for (let i=0; i<suffix.length; ++i) {
+                if (!root.stablePayloads[suffix[i].stableKey]) throw Error("missing staged payload")
+            }
+            keys = keys.concat(suffix.map(row=>row.stableKey))
+            return true
+        }
+    }
     property int projectionSyncs: 0
     function synchronizeStableModel() { ++projectionSyncs }
     QtObject { id: readList; property bool moving: false }
@@ -137,6 +161,55 @@ Item {
             verify(!root.stableModelSyncPending)
             verify(!root.previewSyncPending)
             verify(!previewSyncDebounce.running)
+        }
+        function test_projectionScopeIncludesActualFilters() {
+            const before = root.projectionScope()
+            root.topicFilterActive = true
+            root.topicFilterSlug = "art"
+            const art = root.projectionScope()
+            verify(art !== before)
+            root.topicFilterSlug = "devs"
+            verify(root.projectionScope() !== art)
+            root.topicFilterActive = false
+            compare(root.projectionScope(), before)
+            root.signerFilterMode = "include"
+            root.selectedSignerKey = "a"
+            const signer = root.projectionScope()
+            root.selectedSignerKey = "b"
+            verify(root.projectionScope() !== signer)
+            root.signerFilterMode = "all"
+            compare(root.projectionScope(), before)
+            root.appFilterMode = "exclude"
+            root.selectedAppFid = "2"
+            const app = root.projectionScope()
+            root.selectedAppFid = "3"
+            verify(root.projectionScope() !== app)
+            root.appFilterMode = "all"
+            compare(root.projectionScope(), before)
+        }
+        function test_movingContinuationPreservesExistingPayloads() {
+            root.presentationMode = "for-you"
+            root.magazineEnabled = true
+            root.topicFilterActive = false
+            root.signerFilterMode = "all"
+            root.appFilterMode = "all"
+            root.stableProjectionScope = root.projectionScope()
+            root.continuationAttemptCount = 1
+            root.stablePayloads = {"cast:a":{castId:"a",revision:"old"}}
+            stableRows.keys = ["cast:a"]
+            stableRows.insertCalls = 0
+            root.rows = [{castId:"a",revision:"new"},{castId:"b"},{castId:"c"}]
+            verify(root.tryAppendMovingContinuation())
+            compare(stableRows.keys.join(","),"cast:a,cast:b,cast:c")
+            compare(root.stablePayloads["cast:a"].revision,"old")
+            compare(stableRows.insertCalls,1)
+            verify(!root.tryAppendMovingContinuation())
+            root.rows = [{castId:"x"},{castId:"a"},{castId:"b"},{castId:"d"}]
+            verify(!root.tryAppendMovingContinuation())
+            compare(stableRows.keys.join(","),"cast:a,cast:b,cast:c")
+            verify(!root.stablePayloads["cast:d"])
+            root.magazineEnabled = false
+            root.presentationMode = "visuals"
         }
         function test_imageEvidenceSkipsUnneededNativeClassification() {
             mediaClassifier.calls = 0
@@ -261,7 +334,7 @@ def main():
     profile=PROFILE.read_text()
     functions=section(feed,"    function embedUrl(","    function incrementFilterPrefetchPages(")
     functions+=section(feed,"    function rowMatchesAppFilter(","    function rowKey(")
-    functions+=section(feed,"    function requestStableModelSync(","    function cancelViewportCorrections(")
+    functions+=section(feed,"    function projectionScope(","    function cancelViewportCorrections(")
     functions+=section(profile,"    function rowTime(","    function rowKey(")
     with tempfile.TemporaryDirectory(prefix="genycaster-projection-") as tmp:
         (Path(tmp)/"tst_projection.qml").write_text(QML.replace("    // PRODUCTION_FUNCTIONS",functions))

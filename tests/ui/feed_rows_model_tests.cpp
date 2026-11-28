@@ -537,6 +537,33 @@ int main(int argc, char** argv)
     require(structuralOutcome.reconcile({}));
     require(!structuralOutcome.reconcile({}));
 
+    // Chronological pagination may publish new rows while Magazine moves,
+    // but must not update the existing prefix, even if its revision changed.
+    FeedRowsModel continuation;
+    continuation.reconcile({outcomeA, outcomeB});
+    QAbstractItemModelTester continuationTester{&continuation,
+        QAbstractItemModelTester::FailureReportingMode::Fatal};
+    QSignalSpy continuationInserts{&continuation, &QAbstractItemModel::rowsInserted};
+    QSignalSpy continuationChanges{&continuation, &QAbstractItemModel::dataChanged};
+    QSignalSpy continuationResets{&continuation, &QAbstractItemModel::modelReset};
+    const QPersistentModelIndex firstContinuation{continuation.index(0, 0)};
+    const QVariantMap outcomeC{{QStringLiteral("stableKey"), QStringLiteral("c")},
+                               {QStringLiteral("revisionKey"), QStringLiteral("r1")}};
+    require(!continuation.appendContinuation({"b", "a"}, {outcomeC}));
+    require(!continuation.appendContinuation({"a", "b"}, {outcomeC, outcomeB}));
+    require(!continuation.appendContinuation({"a", "b"}, {outcomeC, outcomeC}));
+    require(!continuation.appendContinuation({"a", "b"}, {outcomeC, QVariantMap{}}));
+    require(!continuation.appendContinuation({"a"}, {outcomeC}));
+    require(!continuation.appendContinuation({"a", "b"}, {}));
+    require(continuationInserts.isEmpty() && continuation.count() == 2);
+    require(continuation.appendContinuation({"a", "b"}, {outcomeC}));
+    require(continuation.count() == 3 && continuationInserts.size() == 1);
+    require(continuationChanges.isEmpty() && continuationResets.isEmpty());
+    require(firstContinuation.isValid() && firstContinuation.row() == 0);
+    require(firstContinuation.data(FeedRowsModel::RevisionKeyRole) == QStringLiteral("r1"));
+    require(!continuation.reconcile({updatedA, outcomeB, outcomeC}));
+    require(continuationChanges.size() == 1);
+
     // Batch reconciliation preserves rows across hydration, append and
     // reordering; only an unrelated scope replaces the entire model.
     FeedRowsModel incremental{};

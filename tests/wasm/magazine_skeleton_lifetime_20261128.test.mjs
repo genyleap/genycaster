@@ -16,6 +16,6 @@ test('viewport crossings do not cancel or recreate an admitted skeleton',()=>{
     }
     assert.match(placeholder,/active: requested/);
     assert.doesNotMatch(placeholder,/active:[^\n]*item/);
-    assert.match(placeholder,/visible: slot\.intersectsViewport && \(!slot\.cardReady \|\| opacity > 0\.01\)/);
+    assert.match(placeholder,/visible: slot\.intersectsViewport && !slot\.cardReady\s*&& status === Loader\.Ready/);
     assert.match(placeholder,/animate: visiblePlaceholder\.visible && !view\.moving/);
 });

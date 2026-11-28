@@ -589,7 +589,7 @@ Flickable {
                 enabled: false
                 // Admission is latched until the card has been revealed.
                 // Viewport crossings never cancel an in-flight incubator.
-                // Idle cleanup releases only a completed, faded skeleton.
+                // Idle cleanup releases only a completed, hidden skeleton.
                 property bool requested: false
                 readonly property bool needed: slot.placed && slot.intersectsViewport
                     && !slot.cardReady && !slot.retiring
@@ -600,17 +600,14 @@ Flickable {
                 }
                 onNeededChanged: requestIfNeeded()
                 onStatusChanged: if (slot.cardReady) view.schedulePlaceholderCleanup()
-                onOpacityChanged: if (opacity <= 0.01) view.schedulePlaceholderCleanup()
+                onOpacityChanged: if (opacity <= 0.01 && slot.cardReady) view.schedulePlaceholderCleanup()
                 Component.onCompleted: requestIfNeeded()
                 active: requested
-                visible: slot.intersectsViewport && (!slot.cardReady || opacity > 0.01)
-                opacity: slot.cardReady ? 0 : 1
-                Behavior on opacity {
-                    NumberAnimation {
-                        duration: Theme.reduceMotion || view.moving ? 0 : Theme.motionStandard
-                        easing.type: Easing.OutCubic
-                    }
-                }
+                // A hydrated card and its skeleton must never paint together.
+                // Switch both in the same presentation transaction.
+                visible: slot.intersectsViewport && !slot.cardReady
+                    && status === Loader.Ready
+                opacity: visible ? 1 : 0
                 // A visible skeleton is a nontrivial item tree as well.
                 // Incubate it rather than doing all of its construction in
                 // the native model's rowsInserted call stack.
@@ -647,16 +644,13 @@ Flickable {
                     + view.contentY - slot.y
                 width: slot.width
                 active: slot.admitted
-                // Crossfade the hydrated card under the existing skeleton.
-                // Opacity is a scene graph operation; no height animation or
-                // extra image layer is needed for large image-heavy feeds.
+                // Never render a partially incubated subtree. Once Ready,
+                // preserve effective visibility for the real Cast's Layout
+                // bindings (which depend on it), but keep paint/input gated
+                // until its measured slot is committed. No crossfade.
+                visible: status === Loader.Ready
                 opacity: slot.cardReady ? 1 : 0
-                Behavior on opacity {
-                    NumberAnimation {
-                        duration: Theme.reduceMotion || view.moving ? 0 : Theme.motionStandard
-                        easing.type: Easing.OutCubic
-                    }
-                }
+                enabled: slot.cardReady
                 // Incubate costly CastItem trees over multiple frames.
                 asynchronous: true
                 sourceComponent: view.delegate

@@ -6,6 +6,7 @@ import Farcaster.Client
 
 Item {
     id: root
+    clip: true
 
     property var rows
     property var supplementalRows: []
@@ -117,6 +118,9 @@ Item {
     property double accountFid: 0
     property bool loadMorePending: false
     property bool stableModelSyncPending: false
+    // An append-only continuation is allowed through a moving Magazine.
+    // Other projection updates remain deferred until movement settles.
+    property int continuationAttemptCount: -1
     property bool deferredFeedSync: false
     property bool deferredArtPrime: false
     property bool deferredPageCheck: false
@@ -1058,6 +1062,69 @@ Item {
         root.queueViewportRestore(snapshot)
     }
 
+    function projectionScope() {
+        // The provider feed name alone cannot identify a local projection.
+        // Never keep old cards through an empty response for another topic
+        // or signer/application filter.
+        return JSON.stringify([root.activeFeed, root.presentationMode, root.socialMode,
+            root.topicFilterActive, root.topicFilterActive ? root.topicFilterSlug : "",
+            root.signerFilterMode, root.signerFilterMode === "all" ? "" : root.selectedSignerKey,
+            root.appFilterMode, root.appFilterMode === "all" ? "" : root.selectedAppFid,
+            root.presentationMode === "visuals" ? root.visualFilter : ""])
+    }
+
+    function canContinueMagazineDuringMotion() {
+        return root.magazineEnabled && !root.topicFilterActive
+            && (root.presentationMode === "for-you" || root.presentationMode === "following")
+            && root.signerFilterMode === "all" && root.appFilterMode === "all"
+    }
+
+    function tryAppendMovingContinuation() {
+        if (!root.canContinueMagazineDuringMotion()
+                || root.stableProjectionScope !== root.projectionScope())
+            return false
+        const rawCount = (root.rows || []).length
+        if (rawCount <= root.continuationAttemptCount)
+            return false
+        root.continuationAttemptCount = rawCount
+        const source = root.sourceRows()
+        const oldCount = stableRows.count
+        if (source.length <= oldCount) return false
+
+        const prefix = []
+        const suffix = []
+        const payloads = []
+        const addedKeys = new Set()
+        for (let index = 0; index < source.length; ++index) {
+            const entry = source[index]
+            const payload = entry.payload || ({})
+            const key = root.rowKey(payload, index)
+            // An index-based fallback cannot prove stable identity.
+            if (!key.startsWith("cast:")) return false
+            if (index < oldCount) {
+                prefix.push(key)
+                continue
+            }
+            if (addedKeys.has(key) || Object.prototype.hasOwnProperty.call(root.stablePayloads, key))
+                return false
+            addedKeys.add(key)
+            payloads.push(payload)
+            suffix.push({stableKey: key, revisionKey: root.rowRevision(payload),
+                         presentationKind: String(entry.presentationKind || "conversation"),
+                         mediaLayoutKind: root.mediaLayoutKind(payload)})
+        }
+        // The native insert signal can immediately create a delegate. Stage
+        // only new payloads and roll them back if the exact prefix differs.
+        for (let i = 0; i < suffix.length; ++i)
+            root.stablePayloads[suffix[i].stableKey] = payloads[i]
+        if (!stableRows.appendContinuation(prefix, suffix)) {
+            for (let i = 0; i < suffix.length; ++i)
+                delete root.stablePayloads[suffix[i].stableKey]
+            return false
+        }
+        return true
+    }
+
     function requestStableModelSync() {
         if (!root.presentationActive) {
             root.stableModelSyncPending = true
@@ -1065,6 +1132,7 @@ Item {
         }
         if (readList.moving) {
             root.stableModelSyncPending = true
+            root.tryAppendMovingContinuation()
             return
         }
         // A full projection observes current metadata. Consume any pending
@@ -1119,8 +1187,8 @@ Item {
         if (traceStart >= 0)
             renderingController.recordUiOperation("feed.classify", traceStart, (root.rows || []).length)
         // Preserve rows during a refresh of the SAME projection only.
-        // A different topic/audience must never inherit unrelated cards.
-        const scope = root.activeFeed + ":" + root.presentationMode + ":" + root.socialMode
+        // A different topic/audience/filter must never inherit unrelated cards.
+        const scope = root.projectionScope()
         const sameScope = root.stableProjectionScope === scope
         if (source.length === 0 && root.busy && stableRows.count > 0 && sameScope) {
             if (traceStart >= 0)
@@ -1128,6 +1196,7 @@ Item {
             return
         }
         root.stableProjectionScope = scope
+        root.continuationAttemptCount = (root.rows || []).length
 
         // One transfer of primitive roles into the native model. Every move,
         // insertion, revision and removal is reconciled inside C++ instead
@@ -1199,10 +1268,11 @@ Item {
     function scheduleLoadMore() {
         if (!root.presentationActive)
             return
-        // Rich feed delegates may resolve media and change height while a flick is
-        // active. Never append/cache-reconcile a page in the middle of that motion;
-        // movementEnded schedules the same work once the viewport is stable.
-        if (readList.moving && stableRows.count > 0)
+        // A moving Magazine can request its next chronological page before
+        // reaching the shortest lane's end. Only a verified append-only
+        // continuation may be published until movement settles.
+        if (readList.moving && stableRows.count > 0
+                && !root.canContinueMagazineDuringMotion())
             return
         if (!root.cachedMore
                 && (root.offline || root.sourceUnavailable || root.errorText.length > 0)) {
@@ -1212,7 +1282,7 @@ Item {
         }
         if (!root.canAutomaticallyPage())
             return
-        if (root.needsFilteredPrefetch()) {
+        if (!readList.moving && root.needsFilteredPrefetch()) {
             filterPrefetchDebounce.restart()
             return
         }
@@ -1467,7 +1537,8 @@ Item {
         interval: 240
         repeat: false
         onTriggered: {
-            if (!root.needsFilteredPrefetch() || !root.canAutomaticallyPage())
+            if (!root.presentationActive || readList.moving
+                    || !root.needsFilteredPrefetch() || !root.canAutomaticallyPage())
                 return
             root.incrementFilterPrefetchPages()
             root.loadMorePending = true
@@ -1481,7 +1552,9 @@ Item {
         interval: 90
         repeat: false
         onTriggered: {
-            if (root.loadMorePending || root.busy || !root.hasMore || !root.isNearEnd()
+            if (!root.presentationActive
+                    || (readList.moving && !root.canContinueMagazineDuringMotion())
+                    || root.loadMorePending || root.busy || !root.hasMore || !root.isNearEnd()
                     || (!root.cachedMore && (root.offline || root.sourceUnavailable
                                              || root.errorText.length > 0))
                     || !root.canAutomaticallyPage())
@@ -1586,10 +1659,9 @@ Item {
             }
             root.scheduleLoadMore()
         }
-        // Kinetic scrolling itself performs no pagination work. MovementEnded
-        // is the single scroll-triggered admission point; geometry/viewport changes
-        // only schedule work while the view is already at rest. This removes a
-        // periodic JavaScript timer from every active flick.
+        // Geometry changes and stopped movement share the same debounce.
+        // While flicking, only the chronological Magazine may request a
+        // continuation, at most once per scroll-work throttle interval.
         function onContentHeightChanged() {
             if (!readList.moving) {
                 if (!scrollWorkThrottle.running)
@@ -1597,6 +1669,11 @@ Item {
             }
         }
         function onContentYChanged() {
+            if (readList.moving && root.canContinueMagazineDuringMotion()
+                    && root.presentationActive && root.hasMore
+                    && !root.busy && !root.loadMorePending
+                    && !scrollWorkThrottle.running)
+                scrollWorkThrottle.start()
             // Wheel/browser fallback/scrollbar input can change contentY without
             // moving. It must cancel corrections even while their timer is queued.
             if (!readList.moving && !root.applyingGeometryAnchor
@@ -2096,10 +2173,12 @@ Item {
             // be scrolled into view on phones. Populated feeds retain a fixed
             // footer height, independent of asynchronous pagination.
             height: stableRows.count === 0
-                    ? Math.max(feedEmptyState.implicitHeight,
+                    ? Math.max(firstRowsLoader.active ? firstRowsLoader.implicitHeight
+                                                       : feedEmptyState.implicitHeight,
                                readList.height - (readList.headerItem
-                                  ? readList.headerItem.implicitHeight : 0), 280)
+                                  ? readList.headerItem.height : 0), 280)
                     : (root.compact ? 116 : 56)
+            clip: true
             readonly property bool moreFiltered: root.presentationFilterActive && root.hasMore
                 && (root.filterPrefetchPages >= root.filterPrefetchLimit
                     || !root.canAutomaticallyPage())
@@ -2158,11 +2237,30 @@ Item {
                 onTrendingRequested: root.trendingRequested()
             }
 
-            GenySpinner {
-                anchors.centerIn: parent
-                visible: root.busy && stableRows.count > 0
-                running: visible && !readList.moving
-                Accessible.name: qsTrId("genycaster.feed_surface.loading_more")
+            // Initial placeholders belong to scroll content, below the
+            // actual header. Never instantiate a second overlay skeleton.
+            // Populated pagination uses the single viewport refresh line.
+            Loader {
+                id: firstRowsLoader
+                objectName: "feedInitialSkeleton"
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.top: parent.top
+                active: root.presentationActive && stableRows.count === 0
+                    && root.waitingForFirstRows
+                visible: active && status === Loader.Ready
+                sourceComponent: Component {
+                    Column {
+                        Repeater {
+                            model: root.presentationMode === "visuals" ? 2 : 3
+                            delegate: CastSkeleton {
+                                width: parent.width
+                                mediaPreview: root.presentationMode === "visuals"
+                                animate: !readList.moving
+                            }
+                        }
+                    }
+                }
             }
         }
     }
@@ -2238,29 +2336,13 @@ Item {
         }
     }
 
-    Column {
-        anchors.left: parent.left
-        anchors.right: parent.right
-        anchors.top: parent.top
-        anchors.bottom: parent.bottom
-        anchors.topMargin: readList.headerItem ? readList.headerItem.implicitHeight : 0
-        visible: stableRows.count === 0 && root.waitingForFirstRows
-        Repeater {
-            model: root.presentationMode === "visuals" ? 2 : 3
-            delegate: CastSkeleton {
-                width: root.width
-                mediaPreview: root.presentationMode === "visuals"
-            }
-        }
-    }
-
-
     ContentRefreshIndicator {
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.top: parent.top
         z: 50
-        active: root.busy && root.rows.length > 0
+        active: root.presentationActive && stableRows.count > 0
+            && (root.busy || root.loadMorePending)
     }
 
 }

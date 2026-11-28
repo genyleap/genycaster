@@ -83,6 +83,14 @@ public:
     /** @brief Reconciles a snapshot; returns true if stable row order/count changed. */
     Q_INVOKABLE bool reconcile(const QVariantList& rows);
 
+    /** @brief Append a continuation without mutating or notifying existing rows.
+     * The complete projected prefix must match the current stable identities
+     * in order. Invalid, empty or duplicate suffix identities reject the
+     * entire transaction. The caller publishes only new payloads beforehand.
+     */
+    Q_INVOKABLE bool appendContinuation(const QStringList& prefixKeys,
+                                        const QVariantList& suffix);
+
     /** @brief Collects canonical signer keys and verified application FIDs in
      * one read-only traversal of the unfiltered source. Unchanged option
      * lists do not notify QML controls (including their selection models).

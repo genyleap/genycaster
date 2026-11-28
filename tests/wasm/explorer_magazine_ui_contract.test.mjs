@@ -176,9 +176,10 @@ test("semantic tabs leave skeleton state after a bounded deadline and offer retr
     assert.match(surface, /readonly property bool waitingForFirstRows: root\.runtimeReady\s+&& !root\.semanticWaitExpired/);
     assert.match(surface, /id: semanticLoadDeadline\s+interval: 12000\s+repeat: false\s+onTriggered: root\.semanticWaitExpired = true/);
     assert.match(surface, /onPresentationModeChanged: \{\s*root\.restartSemanticDeadline\(\)/);
-    assert.match(surface, /onActiveFeedChanged: \{\s*root\.restartSemanticDeadline\(\)/);
+    assert.match(surface, /onActiveFeedChanged: \{\s*if \(root\.staticMediaFamilies\)\s*root\.staticMediaFamilies\.clear\(\)\s*root\.restartSemanticDeadline\(\)/);
     assert.match(surface, /onRuntimeReadyChanged: \{\s*if \(root\.runtimeReady\) root\.restartSemanticDeadline\(\)/);
-    assert.match(surface, /visible: stableRows\.count === 0 && root\.waitingForFirstRows/);
+    assert.match(surface, /active: root\.presentationActive && stableRows\.count === 0\s+&& root\.waitingForFirstRows/);
+    assert.match(surface, /id: firstRowsLoader[\s\S]*?visible: active && status === Loader\.Ready/);
     assert.match(surface, /visible: stableRows\.count === 0 && !root\.waitingForFirstRows/);
     assert.match(surface, /timedOut: root\.semanticWaitExpired && stableRows\.count === 0/);
     assert.match(empty, /property bool timedOut: false/);

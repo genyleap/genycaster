@@ -2799,6 +2799,7 @@ Item {
                                                 explorerLayout: root.explorerDisplayLayout
                                                 bottomOverlayInset: root.readingOverlayInset(feedSurfaceLoader)
                                                 presentationActive: feedSurfaceLoader.surfaceRequested
+                                                    && feedSurfaceLoader.status === Loader.Ready
                                                 rows: root.withoutMutedActors(
                                                     root.topicBrowseActive && root.topicBrowseScope==="explorer"
                                                     ? root.topicInlineRows() : presentationBridge.rows)
@@ -4717,30 +4718,49 @@ Item {
     // Retain the owner after first use (including pending feedback state).
     // Heavy pages incubate across Qt Quick frames. Keep already-loaded
     // retained pages alive for Back, but never instantiate a new one on quit.
-    component RouteSurfaceLoader: Loader {
+    component RouteSurfaceLoader: Item {
         id: routeLoader
         property string diagnosticRoute: ""
         property bool routeRequested: false
         property bool retainLoaded: false
-        active: false
-        asynchronous: true
-        // Freeze admission at shutdown, including an already Loading route.
-        // The native teardown drains admitted incubation while its contexts
-        // still live. Do not cancel the Loader from a visibility binding.
-        Binding {
-            target: routeLoader
-            property: "active"
-            value: routeLoader.routeRequested || (routeLoader.retainLoaded && routeLoader.item !== null)
-            when: !root.shuttingDown
-            restoreMode: Binding.RestoreNone
+        property alias sourceComponent: bodyLoader.sourceComponent
+        property alias asynchronous: bodyLoader.asynchronous
+        readonly property alias active: bodyLoader.active
+        readonly property alias status: bodyLoader.status
+        readonly property alias item: bodyLoader.item
+        signal loaded()
+        clip: true
+
+        // Qt's asynchronous Loader can paint partially constructed children
+        // before status becomes Ready. The route owns the loading UI, while
+        // its actual scene stays invisible and noninteractive until complete.
+        Loader {
+            id: bodyLoader
+            objectName: "routeBody"
+            anchors.fill: parent
+            active: false
+            asynchronous: true
+            visible: status === Loader.Ready
+            enabled: visible
+            onLoaded: routeLoader.loaded()
+            // Freeze admission at shutdown, including already Loading routes.
+            Binding {
+                target: bodyLoader
+                property: "active"
+                value: routeLoader.routeRequested || (routeLoader.retainLoaded
+                    && (routeLoader.item !== null || routeLoader.status === Loader.Loading))
+                when: !root.shuttingDown
+                restoreMode: Binding.RestoreNone
+            }
         }
         GenySpinner {
+            objectName: "routeLoadingIndicator"
             anchors.centerIn: parent
             width: 28
             height: 28
+            z: 1
             visible: routeLoader.visible && routeLoader.status === Loader.Loading
-                && !(typeof renderingController !== "undefined" && renderingController
-                     && renderingController.shuttingDown === true)
+                && !root.shuttingDown
         }
         onStatusChanged: {
             if (typeof renderingController !== "undefined" && renderingController

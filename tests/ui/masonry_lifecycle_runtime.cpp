@@ -224,13 +224,23 @@ Window {
         maximumColumns: 3
         cacheBuffer: 400
         property bool holdFixtureCards: false
+        function appendFixtureContinuation() {
+            const prefix = []
+            for (let i = 0; i < source.count; ++i) prefix.push(source.keyAt(i))
+            return source.appendContinuation(prefix, [
+                {stableKey: "replacement:200", revisionKey: "1", presentationKind: "conversation", mediaLayoutKind: "other"},
+                {stableKey: "replacement:201", revisionKey: "1", presentationKind: "conversation", mediaLayoutKind: "other"}])
+        }
         estimateHeight: function(key,kind,media,width) {
             return Number(key.split(":")[1]) % 2 === 0 ? 140 : 260
         }
         delegate: Component {
             Item {
                 objectName: "fixtureCard"
-                implicitHeight: parent && parent.rowIndex % 2 === 0 ? 140 : 260
+                // Real CastItem contains visibility-dependent text and Layout
+                // bindings. Measuring an explicitly hidden ready card would
+                // never yield its actual paint extent.
+                implicitHeight: visible ? (parent && parent.rowIndex % 2 === 0 ? 140 : 260) : 0
                 height: implicitHeight
                 property real magazinePaintHeight: implicitHeight
                 property bool incubating: wall.holdFixtureCards && parent && parent.rowIndex === 250
@@ -280,8 +290,17 @@ Window {
                     if (slot->isVisible() || slot->isEnabled()) return false;
                     continue;
                 }
-                if(slot->property("sourceIndex").toInt()==index)
+                if(slot->property("sourceIndex").toInt()==index) {
                     targetReady=slot->property("cardReady").toBool();
+                    if (targetReady) {
+                        const auto* card = slot->findChild<QQuickItem*>("masonryCast");
+                        const auto* skeleton = slot->findChild<QQuickItem*>("masonrySkeleton");
+                        require(card && card->isVisible() && card->isEnabled()
+                                && card->opacity() == 1);
+                        require(skeleton && !skeleton->isVisible()
+                                && skeleton->opacity() == 0);
+                    }
+                }
             }
             return targetReady;
         };
@@ -499,7 +518,10 @@ Window {
                     || !loader->property("item").value<QObject*>()) continue;
                 heldSlot=slot;
                 heldCard=qobject_cast<QQuickItem*>(loader->property("item").value<QObject*>());
-                return heldCard && !slot->property("cardReady").toBool();
+                if (!heldCard || slot->property("cardReady").toBool()) return false;
+                require(loader->opacity() == 0 && !loader->isEnabled());
+                require(skeleton->isVisible() && skeleton->opacity() == 1);
+                return true;
             }
             return false;
         },5000));
@@ -543,6 +565,16 @@ Window {
             && layout->geometryAt(0).value("stableKey").toString()=="replacement:0";},5000));
         for(auto* slot:slotItems())
             require(slot->property("stableKey").toString().startsWith("replacement:"));
+        QPointer<QQuickItem> retainedPrefix;
+        for (auto* slot : slotItems())
+            if (slot->property("stableKey").toString() == "replacement:0") retainedPrefix = slot;
+        require(!retainedPrefix.isNull());
+        QVariant appended;
+        require(QMetaObject::invokeMethod(wall, "appendFixtureContinuation", Q_RETURN_ARG(QVariant, appended)));
+        require(appended.toBool() && source->count() == 202);
+        require(QTest::qWaitFor([&]{return settled(0) && layout->geometryAt(201).value("stableKey").toString()=="replacement:201";},5000));
+        require(!retainedPrefix.isNull() && slotItems().contains(retainedPrefix.data()));
+        qInfo() << "QML/native continuation: 2 appended rows, retained prefix slot";
         wall->setVisible(false);
         require(QTest::qWaitFor([&]{return layout->count()==0&&slotItems().isEmpty();},5000));
         controller->insert("shuttingDown",true);

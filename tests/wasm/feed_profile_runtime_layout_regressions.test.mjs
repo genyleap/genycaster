@@ -40,10 +40,15 @@ test('Magazine shows a bounded skeleton for truly visible slots awaiting their d
     assert.match(placeholder, /needed: slot\.placed && slot\.intersectsViewport\s*&& !slot\.cardReady/);
     assert.match(placeholder, /visible: slot\.intersectsViewport/);
     assert.match(wall, /y \+ height > view\.contentY && y < view\.contentY \+ view\.height/);
-    assert.match(placeholder, /!slot\.cardReady \|\| opacity > 0\.01/);
+    assert.match(placeholder, /!slot\.cardReady\s*&& status === Loader\.Ready/);
     assert.match(wall, /readonly property bool contentReady: cardLoader\.status === Loader\.Ready[\s\S]*?paintedHeight > 0/);
     assert.match(wall, /readonly property bool cardReady: cardLoader\.status === Loader\.Ready\s*&& loadedCard !== null && cardPresented/);
-    assert.match(placeholder, /opacity: slot\.cardReady \? 0 : 1/);
+    assert.match(placeholder, /opacity: visible \? 1 : 0/);
+    const actual = wall.slice(wall.indexOf('id: cardLoader'), wall.indexOf('function scheduleHeightMeasurement'));
+    assert.match(actual, /visible: status === Loader\.Ready/);
+    assert.match(actual, /opacity: slot\.cardReady \? 1 : 0/);
+    assert.match(actual, /enabled: slot\.cardReady/);
+    assert.doesNotMatch(actual, /Behavior on opacity/);
     assert.match(placeholder, /sourceComponent: Component \{\s*Item \{/);
     assert.match(placeholder, /Superellipse \{\s*anchors\.fill: parent\s*fillColor: Theme\.surfaceRaised/);
     assert.match(placeholder, /CastSkeleton \{[\s\S]*?height: Math\.min\(parent\.height, implicitHeight\)/);

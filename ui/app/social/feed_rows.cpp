@@ -10,6 +10,8 @@
 #include <QElapsedTimer>
 #include <QLoggingCategory>
 
+#include <limits>
+
 namespace {
 Q_LOGGING_CATEGORY(masonryWorkLog, "genycaster.render.masonry", QtWarningMsg)
 Q_LOGGING_CATEGORY(feedModelWorkLog, "genycaster.render.feedmodel", QtWarningMsg)
@@ -258,6 +260,37 @@ void FeedRowsModel::setProperty(const int index, const QString& role, const QVar
     *destination = updated;
     const QModelIndex changed = createIndex(index, 0);
     emit dataChanged(changed, changed, {roleId});
+}
+
+bool FeedRowsModel::appendContinuation(const QStringList& prefixKeys,
+                                       const QVariantList& suffix)
+{
+    if (prefixKeys.size() != m_rows.size() || suffix.isEmpty())
+        return false;
+    QSet<QString> keys;
+    keys.reserve(prefixKeys.size() + suffix.size());
+    for (qsizetype i = 0; i < prefixKeys.size(); ++i) {
+        if (prefixKeys.at(i) != m_rows.at(i).stableKey)
+            return false;
+        keys.insert(prefixKeys.at(i));
+    }
+    QList<Row> additions;
+    additions.reserve(suffix.size());
+    for (const QVariant& value : suffix) {
+        Row row = fromMap(value.toMap());
+        if (row.stableKey.isEmpty() || keys.contains(row.stableKey))
+            return false;
+        keys.insert(row.stableKey);
+        additions.append(std::move(row));
+    }
+    const int first = count();
+    if (additions.size() > std::numeric_limits<int>::max() - first)
+        return false;
+    beginInsertRows({}, first, first + static_cast<int>(additions.size()) - 1);
+    m_rows.append(additions);
+    endInsertRows();
+    emit countChanged();
+    return true;
 }
 
 bool FeedRowsModel::reconcile(const QVariantList& rows)

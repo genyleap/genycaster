@@ -21,15 +21,13 @@ Item {
         fillColor: Theme.accent
         curveDepth: 2
 
-        SequentialAnimation on x {
+        XAnimator on x {
             running: root.visible && !Theme.reduceMotion
             loops: Animation.Infinite
-            NumberAnimation {
-                from: -sweep.width
-                to: root.width
-                duration: 1100
-                easing.type: Easing.InOutSine
-            }
+            from: -sweep.width
+            to: root.width
+            duration: 1100
+            easing.type: Easing.InOutSine
         }
     }
 }

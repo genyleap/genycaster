@@ -995,6 +995,29 @@ CPU/GPU timing in the platform profiler, not a guessed FPS at rest.
 Check memory after repeated navigation and require no visual regression.
 Do not equate a synthetic Qt fixture with application-level GPU benchmarks.
 
+## Explorer loading presentation and continuation
+
+A route Loader may construct visible children before reaching Ready. Keep the
+route body hidden and disabled until Ready, with one separate loading indicator.
+Retain admitted route construction across navigation and freeze admission on
+shutdown. The Magazine card handoff keeps a Ready delegate measurable (some
+CastItem layouts depend on effective visibility), while opacity and input remain
+gated until geometry is committed. The placeholder and final card do not run
+competing fades. Initial-feed placeholders belong to the scrolling footer below
+the actual header; populated pagination uses one viewport progress line and a
+fixed footer extent. Profile pagination also considers the shortest column.
+
+While moving, an unfiltered chronological Explorer Magazine may request and
+publish an append-only continuation. FeedRowsModel::appendContinuation verifies
+the exact existing stable-key prefix, rejects invalid/duplicate suffix keys,
+and publishes one insertion range without changing prior rows or revisions.
+Payloads are staged before native insertion. Other changes remain deferred to
+settle; topic, semantic, signer and application filter scopes are not mixed.
+The actual QML lifecycle fixture exercises the native append API and retained
+prefix identity. This is a correctness guarantee, not a bound on network
+response time or GPU frame time. No reflection-quality or NEON architecture
+change is required for this path.
+
 ## Lightweight regressions
 
 ```sh

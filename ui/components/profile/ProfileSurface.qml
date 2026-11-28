@@ -950,6 +950,7 @@ Item {
     property real viewportAnchorOffset: 0
     property bool restoringViewport: false
     property bool applyingViewportPosition: false
+    property bool applyingMagazineLayout: false
     property bool stableModelSyncPending: false
     property string pendingRestoreKey: ""
     property real pendingRestoreOffset: 0
@@ -1531,6 +1532,10 @@ Item {
     function isNearEnd() {
         if (root.readList.count === 0 || root.readList.contentHeight <= 0)
             return false
+        if (root.profileMagazineEnabled
+                && profileMagazineView.shortestColumnBottom - root.readList.contentY
+                    < root.readList.height + Math.max(240, root.readList.height * 0.3))
+            return true
         const normalizedY = Math.max(0, root.readList.contentY - root.readOriginY())
         const preloadDistance = Math.max(520, root.readList.height * 0.7)
         return root.readList.atYEnd
@@ -1540,7 +1545,7 @@ Item {
     function scheduleLoadMore() {
         // Never append while kinetic scrolling is active. Variable-height cast
         // delegates can otherwise move under the pointer when the model grows.
-        if (root.readList.moving || root.loadMorePending || root.busy || !root.hasMore
+        if (!root.visible || root.readList.moving || root.loadMorePending || root.busy || !root.hasMore
                 || !root.isNearEnd())
             return
         root.loadMorePending = true
@@ -1549,7 +1554,8 @@ Item {
 
     function requestScheduledLoadMore() {
         root.loadMorePending = false
-        if (!root.busy && root.hasMore && root.readList.count > 0)
+        if (root.visible && !root.readList.moving
+                && !root.busy && root.hasMore && root.readList.count > 0)
             root.loadMoreRequested()
     }
 
@@ -3484,14 +3490,17 @@ Item {
           id: profileFooterComponent
           Item {
             width: root.readList.width
-            height: emptyProfileState.visible ? 176 : (root.busy ? 72 : (root.compact ? 112 : 52))
+            // A pagination state change must not shift the scroll extent.
+            height: profileRowsModel.count === 0 && emptyProfileState.visible
+                ? 176 : (root.compact ? 112 : 72)
 
             ColumnLayout {
                 id: emptyProfileState
                 x: root.profileContentX
                 width: root.profileContentWidth
                 anchors.verticalCenter: parent.verticalCenter
-                visible: (!root.rows || root.rows.length === 0) && !root.busy && root.runtimeReady
+                visible: profileRowsModel.count === 0 && (!root.rows || root.rows.length === 0)
+                         && !root.busy && root.runtimeReady
                          && root.errorText.length === 0
                 spacing: Theme.space2
 
@@ -3527,8 +3536,8 @@ Item {
 
             GenySpinner {
                 anchors.centerIn: parent
-                visible: root.busy
-                running: visible && !root.readList.moving
+                visible: root.visible && profileRowsModel.count === 0 && root.busy
+                running: visible
                 Accessible.name: qsTrId("genycaster.profile.loading_more_profile_posts")
             }
           }
@@ -3588,6 +3597,12 @@ Item {
                 onAuthenticationRequested: root.authenticationRequested()
             }
         }
+        onLayoutStarted: root.applyingMagazineLayout = true
+        onLayoutFinished: {
+            root.applyingMagazineLayout = false
+            if (visible && !moving && !scrollWorkThrottle.running)
+                scrollWorkThrottle.start()
+        }
         onMovementStarted: {
             root.cancelViewportCorrections()
         }
@@ -3596,7 +3611,8 @@ Item {
             root.scheduleLoadMore()
         }
         onContentYChanged: {
-            if (!profileMagazineView.moving && !root.applyingViewportPosition) {
+            if (!profileMagazineView.moving && !root.applyingViewportPosition
+                    && !root.applyingMagazineLayout) {
                 root.cancelViewportCorrections()
                 scrollWorkThrottle.restart()
             }
@@ -4742,7 +4758,8 @@ Item {
         anchors.right: parent.right
         anchors.top: parent.top
         z: 50
-        active: root.busy && root.rows && root.rows.length > 0
+        active: root.visible && profileRowsModel.count > 0
+            && (root.busy || root.loadMorePending)
     }
 
 }
