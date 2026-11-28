@@ -43,11 +43,59 @@ struct StallFrameTrace final {
   quint64 sequence{0};
   quint64 lastMediaGeneration{0};
   bool newMediaTicket{false};
+  std::optional<TraceTime> swapFrameBegin, previousSwap, lastGapReport;
+  quint64 previousMotionEpoch{0};
+  quint64 previousEpoch{0};
+  double previousBudget{0.0};
+  quint64 suppressedGaps{0};
+
+  // frameSwapped is a presentation-queue signal, not a hardware scanout
+  // timestamp. Correlate missed delivery opportunities only during motion.
+  void observeSwap(quint64 motionEpoch, double budget, quint64 epoch) {
+    const auto now = TraceClock::now();
+    const bool moving = (motionEpoch & 1u) != 0;
+    if (epoch != previousEpoch || budget != previousBudget
+        || motionEpoch != previousMotionEpoch) {
+      previousSwap.reset();
+      lastGapReport.reset();
+      suppressedGaps = 0;
+    }
+    previousEpoch = epoch;
+    previousMotionEpoch = motionEpoch;
+    previousBudget = budget;
+    const double interval = phaseMs(previousSwap, now);
+    const double beforeBegin = phaseMs(previousSwap, swapFrameBegin);
+    const double beginToSwap = phaseMs(swapFrameBegin, now);
+    if (moving && interval >= budget * 1.5 && interval <= 250.0) {
+      if (!lastGapReport || now - *lastGapReport >= std::chrono::milliseconds(250)) {
+        qCDebug(stallTraceLog) << "motionFrameGap"
+            << "atMs" << QString::number(traceMs(now), 'f', 3)
+            << "intervalMs" << interval << "budgetMs" << budget
+            << "previousSwapToBeginMs" << beforeBegin
+            << "beginToSwapMs" << beginToSwap
+            << "syncMs" << (swapFrameBegin ? phaseMs(syncBegin, syncEnd) : -1.0)
+            << "preMainPassMs" << (swapFrameBegin ? phaseMs(recordBegin, mainPassBegin) : -1.0)
+            << "mainPassMs" << (swapFrameBegin ? phaseMs(mainPassBegin, mainPassEnd) : -1.0)
+            << "suppressed" << suppressedGaps;
+        lastGapReport = now;
+        suppressedGaps = 0;
+      } else {
+        ++suppressedGaps;
+      }
+    }
+    if (!moving) {
+      lastGapReport.reset();
+      suppressedGaps = 0;
+    }
+    previousSwap = now;
+    swapFrameBegin.reset();
+  }
 
   void begin() noexcept {
     ++sequence;
     newMediaTicket = false;
     frameBegin = TraceClock::now();
+    swapFrameBegin = frameBegin;
     syncBegin.reset();
     syncEnd.reset();
     recordBegin.reset();
@@ -280,6 +328,14 @@ void RenderingController::recordUiMarker(const QString &operation) const {
         << "atMs" << QString::number(diagnosticClockMs(), 'f', 3);
 }
 
+void RenderingController::setInteractiveMotion(bool moving) noexcept {
+  if (!m_renderHandshake) return;
+  auto& epoch = m_renderHandshake->interactiveMotionEpoch;
+  const auto current = epoch.load(std::memory_order_relaxed);
+  if (((current & 1u) != 0) != moving)
+    epoch.store(current + 1, std::memory_order_relaxed);
+}
+
 void RenderingController::recordRasterGeometry(const QString &category,
     int requestedWidth, int requestedHeight, double sourceWidth, double sourceHeight,
     double viewWidth, double viewHeight) const {
@@ -357,6 +413,11 @@ void RenderingController::attachWindow(QQuickWindow *window) {
         [trace] { trace->recordEnd = TraceClock::now(); }, Qt::DirectConnection);
     connect(window, &QQuickWindow::afterFrameEnd, this,
         [trace] { trace->finish(); }, Qt::DirectConnection);
+    connect(window, &QQuickWindow::frameSwapped, this, [trace, state] {
+      trace->observeSwap(state->interactiveMotionEpoch.load(std::memory_order_relaxed),
+                         state->frameBudgetMs.load(std::memory_order_relaxed),
+                         state->observationEpoch.load(std::memory_order_acquire));
+    }, Qt::DirectConnection);
     const auto traceSize = [this] {
       if (m_window)
         qCDebug(stallTraceLog) << "windowSize" << m_window->width() << m_window->height()
@@ -496,6 +557,10 @@ void RenderingController::updateStaticTelemetry() {
   m_graphicsApi = nextApi;
   m_devicePixelRatio = nextDpr;
   m_refreshRate = nextRefresh;
+  if (m_renderHandshake)
+    m_renderHandshake->frameBudgetMs.store(nextRefresh > 1.0 ? 1000.0 / nextRefresh
+                                                            : 1000.0 / 60.0,
+                                           std::memory_order_relaxed);
   m_activeSampleCount = nextSamples;
   if (changed)
     emit telemetryChanged();
@@ -576,7 +641,7 @@ void RenderingController::recordFrame(const FrameTime timestamp) {
   if (m_frameIntervalMs <= 0.0 ||
       std::abs(m_smoothedFrameIntervalMs - m_frameIntervalMs) >= meaningfulDeltaMs) {
     m_frameIntervalMs = m_smoothedFrameIntervalMs;
-    emit telemetryChanged();
+    emit frameIntervalChanged();
   }
 }
 

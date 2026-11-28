@@ -45,8 +45,10 @@
 #include <QQuickStyle>
 #include <QQuickWindow>
 #include <QSGRendererInterface>
-#if defined(Q_OS_ANDROID)
+#if !defined(Q_OS_WASM)
 #include "media/android_icon.hpp"
+#endif
+#if defined(Q_OS_ANDROID)
 #include "media/android_document_picker.hpp"
 #include <QtMultimedia/private/qplatformmediaintegration_p.h>
 #endif
@@ -1335,13 +1337,14 @@ int main(int argc, char* argv[])
         presentationBridge.finishBrowserAccountRestore();
 #endif
     }
-#if defined(Q_OS_ANDROID)
-    // Android GPUs may render Qt Quick MultiEffect colorization as a filled
-    // rectangle instead of preserving each SVG's alpha mask. Rasterize the
-    // approved local Genyleap icon SVG with QtSvg and tint via SourceIn,
-    // avoiding a second, device-dependent postprocessing shader pass.
+#if !defined(Q_OS_WASM)
+    // The native SVG raster path preserves the semantic icon alpha mask and
+    // uses ordinary cached Image textures instead of per-icon MultiEffect
+    // nodes. Browser builds keep the original portable effect path.
     engine.addImageProvider(QStringLiteral("genycaster-icons"),
-                            new AndroidTintedIconProvider{});
+                            new NativeTintedIconProvider{});
+#endif
+#if defined(Q_OS_ANDROID)
     engine.addImageProvider(QStringLiteral("genycaster-brand"),
                             new AndroidBrandImageProvider{});
 #endif

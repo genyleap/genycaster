@@ -734,13 +734,18 @@ target_compile_definitions(genycaster
         GENYCASTER_CAST_VIEWS_ENABLED=$<BOOL:${FARCASTER_ENABLE_DERIVED_CAST_VIEWS}>
 )
 
+if(NOT EMSCRIPTEN)
+    find_package(Qt6 6.12 REQUIRED COMPONENTS Svg)
+    target_link_libraries(genycaster PRIVATE Qt6::Svg)
+endif()
+
 if(ANDROID)
     # QAndroidActivityResultReceiver opens scoped ACTION_OPEN_DOCUMENT
     # without asking for broad Android media or storage permissions.
-    find_package(Qt6 6.12 REQUIRED COMPONENTS Svg CorePrivate MultimediaPrivate)
+    find_package(Qt6 6.12 REQUIRED COMPONENTS CorePrivate MultimediaPrivate)
     genycaster_android_configure_media_backend(genycaster)
     target_sources(genycaster PRIVATE app/media/android_document_picker.hpp)
-    target_link_libraries(genycaster PRIVATE Qt6::Svg Qt6::CorePrivate Qt6::MultimediaPrivate)
+    target_link_libraries(genycaster PRIVATE Qt6::CorePrivate Qt6::MultimediaPrivate)
 endif()
 
 if(ANDROID AND TARGET Qt6Keychain::Qt6Keychain)

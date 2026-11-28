@@ -49,7 +49,7 @@ class RenderingController final : public QObject {
   Q_PROPERTY(QString effectiveQuality READ effectiveQuality NOTIFY adaptiveQualityChanged)
   Q_PROPERTY(QString graphicsApi READ graphicsApi NOTIFY telemetryChanged)
   Q_PROPERTY(QString energyMode READ energyMode NOTIFY adaptiveQualityChanged)
-  Q_PROPERTY(double frameIntervalMs READ frameIntervalMs NOTIFY telemetryChanged)
+  Q_PROPERTY(double frameIntervalMs READ frameIntervalMs NOTIFY frameIntervalChanged)
   Q_PROPERTY(double refreshRate READ refreshRate NOTIFY telemetryChanged)
   Q_PROPERTY(double devicePixelRatio READ devicePixelRatio NOTIFY telemetryChanged)
   Q_PROPERTY(int activeSampleCount READ activeSampleCount NOTIFY telemetryChanged)
@@ -92,6 +92,8 @@ public:
   /** Logs slow, fixed-name UI work only. No media or account payloads. */
   Q_INVOKABLE void recordUiOperation(const QString &operation, double startMs, int rows) const;
   Q_INVOKABLE void recordUiMarker(const QString &operation) const;
+  /** @brief Marks interactive scrolling independently of reflection settings. */
+  Q_INVOKABLE void setInteractiveMotion(bool moving) noexcept;
 
   /** Reports raster geometry, not physical GPU memory or upload duration. */
   Q_INVOKABLE void recordRasterGeometry(const QString &category,
@@ -128,6 +130,7 @@ signals:
   void renderingChanged();
   void adaptiveQualityChanged();
   void telemetryChanged();
+  void frameIntervalChanged();
   void shutdownStarted();
 
   /** @brief Observes a granted ticket for native instrumentation and tests. */
@@ -175,6 +178,10 @@ private:
     std::atomic<quint64> m_synchronizedMediaPresentationGeneration{0};
     std::atomic<quint64> lastQueuedAcknowledgment{0};
     std::atomic<quint64> observationEpoch{0};
+    // Monotonic transition counter; odd means moving. A stop/restart
+    // between swaps is still a new observation burst.
+    std::atomic<quint64> interactiveMotionEpoch{0};
+    std::atomic<double> frameBudgetMs{1000.0 / 60.0};
     FrameObservationQueue frameObservations;
   };
   std::shared_ptr<RenderHandshake> m_renderHandshake{};

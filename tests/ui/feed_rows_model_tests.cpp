@@ -306,19 +306,29 @@ int main(int argc, char** argv)
     require(!debt && retiredWall.windowIndexForSource(400) >= 0);
 
     // Simulate a slow model observer, not a slow machine. Once removal
-    // consumes the deadline, at most one nearest newcomer is published.
+    // consumes the deadline, the freed position funds a separate admission
+    // turn, even if many departed slots still await retirement.
     retiredWall.setViewport(0, 1000, 1200, 1600, true);
     const auto slowRemoval = QObject::connect(&retiredWall, &QAbstractItemModel::rowsRemoved,
         &retiredWall, [] { QThread::msleep(12); });
     QSignalSpy slowAdmissions{&retiredWall, &QAbstractItemModel::rowsInserted};
+    retirementRemoves.clear();
+    const int beforeSlow = retiredWall.count();
     debt = retiredWall.setViewport(distant, 1000, 1200, 1600, true, false, 3, 4, 5);
-    QObject::disconnect(slowRemoval);
+    require(retirementRemoves.size() == 1);
+    require(retiredWall.count() == beforeSlow - 1);
     require(debt && retiredWall.windowIndexForSource(0) < 0);
     int admittedAfterSlowRemoval = 0;
     for (const auto& signal : slowAdmissions)
         admittedAfterSlowRemoval += signal.at(2).toInt() - signal.at(1).toInt() + 1;
-    require(admittedAfterSlowRemoval == 1);
+    require(admittedAfterSlowRemoval == 0);
+    require(retiredWall.windowIndexForSource(400) < 0);
+    retirementRemoves.clear();
+    debt = retiredWall.setViewport(distant, 1000, 1200, 1600, true, false, 3, 4, 5);
+    require(debt && retirementRemoves.isEmpty() && slowAdmissions.size() == 1);
+    require(retiredWall.count() == beforeSlow);
     require(retiredWall.windowIndexForSource(400) >= 0);
+    QObject::disconnect(slowRemoval);
     drainPasses = 0;
     while (debt && drainPasses++ < 100)
         debt = retiredWall.setViewport(distant, 1000, 1200, 1600, true, false, 3, 4, 5);

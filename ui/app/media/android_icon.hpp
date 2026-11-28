@@ -1,10 +1,10 @@
 /*!
  * @file        ui/app/media/android_icon.hpp
- * @brief       Android adaptive icon tinting image provider.
+ * @brief       Native semantic icon tinting and Android brand image providers.
  *
  * @details
  * Creates themed Qt Quick icon images while preserving alpha and SVG
- * geometry in an Android-specific presentation adapter.
+ * geometry in the native Qt presentation adapter.
  *
  * @author      Kambiz Asadzadeh
  * @since       29 Oct 2026
@@ -31,9 +31,9 @@
  * QtSvg into an alpha-preserving image and apply the theme tint before the
  * image is sent to the GPU. Only embedded Genyleap icon resources are accepted.
  */
-class AndroidTintedIconProvider final : public QQuickImageProvider {
+class NativeTintedIconProvider final : public QQuickImageProvider {
 public:
-    AndroidTintedIconProvider() : QQuickImageProvider(QQuickImageProvider::Image) {}
+    NativeTintedIconProvider() : QQuickImageProvider(QQuickImageProvider::Image) {}
 
     [[nodiscard]] QImage requestImage(
         const QString& id, QSize* const size, const QSize& requestedSize) override
@@ -53,7 +53,7 @@ public:
             QStringLiteral(":/qt/qml/Farcaster/Client/assets/icons/genyleap/icons/") + path;
         QSvgRenderer svg{resource};
         if (!svg.isValid()) {
-            qWarning().noquote() << "Android icon SVG resource unavailable:" << resource;
+            qWarning().noquote() << "Native icon SVG resource unavailable:" << resource;
             return {};
         }
 

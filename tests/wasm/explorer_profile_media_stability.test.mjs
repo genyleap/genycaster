@@ -157,7 +157,8 @@ test('Profile shares its one header, footer and native identity model between tw
   assert.match(profile, /header: !root\.profileMagazineEnabled \|\| root\.timelineHeaderRetained\s*\? profileHeaderComponent : null/);
   assert.match(profile, /header: root\.profileMagazineEnabled \|\| root\.magazineHeaderRetained\s*\? profileHeaderComponent : null/);
   assert.match(profile, /function retainSelectedHeader\(\)/);
-  assert.equal((profile.match(/footer: profileFooterComponent/g) || []).length, 2);
+  assert.match(profile, /footer: !root\.profileMagazineEnabled \? profileFooterComponent : null/);
+  assert.match(profile, /footer: root\.profileMagazineEnabled \? profileFooterComponent : null/);
   assert.match(profile, /model: profileRowsModel/);
   assert.match(profile, /model: root\.profileMagazineEnabled \? null : profileRowsModel/);
   assert.match(profile, /modelData: \{\s*\/\/ Native role notification[\s\S]*?const revision = parent\.revisionKey/);

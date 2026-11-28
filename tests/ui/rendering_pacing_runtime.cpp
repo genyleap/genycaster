@@ -243,6 +243,11 @@ int main(int argc, char** argv) {
         // recorded interval must come from signal time, not drain time.
         drain(controller);
         const auto beforeBurst = counter.count;
+        unsigned staticPublications = 0, intervalPublications = 0;
+        const auto staticSignal = QObject::connect(&controller, &RenderingController::telemetryChanged,
+            &replacement, [&] { ++staticPublications; });
+        const auto intervalSignal = QObject::connect(&controller, &RenderingController::frameIntervalChanged,
+            &replacement, [&] { ++intervalPublications; });
         QTest::qSleep(300);
         for (int i = 0; i < 85; ++i) {
             replacement.frameSwapped();
@@ -251,6 +256,9 @@ int main(int argc, char** argv) {
         QTest::qSleep(100);
         drain(controller);
         CHECK(counter.count == beforeBurst + 1);
+        CHECK(staticPublications == 0 && intervalPublications == 1);
+        QObject::disconnect(staticSignal);
+        QObject::disconnect(intervalSignal);
         const double interval = controller.frameIntervalMs();
         CHECK(interval > 5.0 && interval < 45.0);
         CHECK(controller.effectScale() == 0.88);
@@ -384,10 +392,35 @@ QtObject {
         controller.recordUiOperation(QStringLiteral("fixture.fast"),
                                      controller.diagnosticClockMs(), 0);
         CHECK(traceMessages.size() == 4);
+        controller.setInteractiveMotion(true);
+        traceWindow.beforeFrameBegin();
+        traceWindow.frameSwapped();
+        QTest::qSleep(35);
+        traceWindow.beforeFrameBegin();
+        traceWindow.frameSwapped();
+        CHECK(traceMessages.size() == 5);
+        CHECK(traceMessages.last().startsWith("motionFrameGap "));
+        CHECK(traceField(traceMessages.last(), QStringLiteral("intervalMs")) >= 30.0);
+        CHECK(traceField(traceMessages.last(), QStringLiteral("previousSwapToBeginMs")) >= 30.0);
+        CHECK(traceField(traceMessages.last(), QStringLiteral("beginToSwapMs")) >= 0.0);
+        controller.setInteractiveMotion(false);
+        QTest::qSleep(35);
+        traceWindow.frameSwapped();
+        CHECK(traceMessages.size() == 5); // demand-driven idle is not a motion gap
+        controller.setInteractiveMotion(true);
+        traceWindow.beforeFrameBegin();
+        traceWindow.frameSwapped();
+        controller.setInteractiveMotion(false);
+        QTest::qSleep(35);
+        controller.setInteractiveMotion(true);
+        traceWindow.beforeFrameBegin();
+        traceWindow.frameSwapped();
+        CHECK(traceMessages.size() == 5); // separate gestures, even without an idle swap
+        controller.setInteractiveMotion(false);
         controller.attachWindow(nullptr);
         traceWindow.beforeFrameBegin();
         traceWindow.afterFrameEnd();
-        CHECK(traceMessages.size() == 4);
+        CHECK(traceMessages.size() == 5);
         qInstallMessageHandler(previous);
         QLoggingCategory::setFilterRules(QString{});
         qInfo("PASS: opt-in frame phase diagnostics, incomplete sync, duplicate and detached frame rejection");

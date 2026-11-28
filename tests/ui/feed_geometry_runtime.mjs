@@ -15,7 +15,7 @@ assert.ok(start >= 0 && end > start);
 const feedRow = source.slice(start, end);
 const profile = readFileSync(new URL('../../ui/components/profile/ProfileSurface.qml', import.meta.url), 'utf8');
 const profileStart = profile.indexOf('        delegate: Item {\n            id: profileCastDelegate');
-const profileEnd = profile.indexOf('\n        footer: profileFooterComponent', profileStart);
+const profileEnd = profile.indexOf('\n        footer:', profileStart);
 assert.ok(profileStart >= 0 && profileEnd > profileStart);
 const profileRow = profile.slice(profileStart, profileEnd);
 const directory = mkdtempSync(join(tmpdir(), 'genycaster-feed-geometry-'));
@@ -165,6 +165,8 @@ ${profileRow}
             })
             const row = profileList.itemAtIndex(20)
             console.info("Profile ready geometry: " + row.height + " / " + row.resolvedHeight)
+            const skeleton = findChild(row, "profileLoadingSkeleton")
+            verify(skeleton && !skeleton.active && skeleton.item === null)
             const before = root.estimateCalls["p20"] || 0
             for (let i = 0; i < 40; ++i) {
                 root.payloads["profile:20"] = {castId: "p20", measuredHeight: 120, likes: i + 1}
@@ -203,6 +205,8 @@ ${profileRow}
             readList.positionViewAtIndex(20, ListView.Beginning)
             tryVerify(function() { const row = readList.itemAtIndex(20); return row && !row.incubating })
             const row = readList.itemAtIndex(20)
+            const skeleton = findChild(row, "timelineLoadingSkeleton")
+            verify(skeleton && !skeleton.active && skeleton.item === null)
             const before = root.estimateCalls["20"] || 0
             for (let i = 0; i < 40; ++i) {
                 root.payloads["cast:20"] = {castId: "20", measuredHeight: 90, likes: i + 1}

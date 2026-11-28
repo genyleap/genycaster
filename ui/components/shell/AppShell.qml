@@ -2264,11 +2264,13 @@ Item {
                     && profileSurfaceLoader.item.readList.moving)
                     || (homeDashboard.visible && homeDashboard.scrolling))
                 onMotionActiveChanged: {
-                    if (capturing && typeof renderingController !== "undefined"
-                            && renderingController && renderingController.stallDiagnosticsEnabled
-                            && !renderingController.shuttingDown)
-                        renderingController.recordUiMarker(motionActive
-                            ? "reflection.motion.begin" : "reflection.motion.end")
+                    if (typeof renderingController !== "undefined"
+                            && renderingController && !renderingController.shuttingDown) {
+                        renderingController.setInteractiveMotion(motionActive)
+                        if (capturing && renderingController.stallDiagnosticsEnabled)
+                            renderingController.recordUiMarker(motionActive
+                                ? "reflection.motion.begin" : "reflection.motion.end")
+                    }
                 }
                 blurRadius: root.mobile ? 24 : Theme.reflectionBlurRadius
             }

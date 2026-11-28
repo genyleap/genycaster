@@ -1018,6 +1018,59 @@ prefix identity. This is a correctness guarantee, not a bound on network
 response time or GPU frame time. No reflection-quality or NEON architecture
 change is required for this path.
 
+## Motion delivery gaps, separated retirement and native semantic icons
+
+The post-Explorer trace on Apple M1/60 Hz reported only two frame stalls
+(startup 41.2634 ms and feed entry 17.8618 ms), but rolling swap-interval
+P95 still reached 36.3761 ms during motion. A swap signal is not a physical
+display timestamp. Do not force a swap interval, disable vsync, or replace
+Qt's render loop on this evidence.
+
+Opt-in `genycaster.render.stalls.debug=true` now records `motionFrameGap`
+for consecutive swaps in the same scrolling epoch with intervals at least
+1.5 nominal refresh periods and at most 250 ms. The direct scene-graph
+callback correlates the previous swap-to-next-begin and begin-to-swap CPU
+intervals with sync/pre-main/main-pass durations; missing/out-of-order
+phases are -1. Reports are throttled to one per 250 ms, with suppressed
+count. Independent motion transitions, visibility and screen refresh
+changes reset the correlation. A 35 ms synthetic pre-begin delay and
+separate motion bursts exercise the diagnostic. Frame interval changes
+publish only frameIntervalChanged, not static device telemetry. These
+changes neither request extra frames nor identify actual scanout misses.
+
+When paced retirement exhausts its 5 ms cooperative deadline, defer all
+new slot admissions to a separate turn. The freed slots fund bounded
+admission-only transactions, with one nearest newcomer each; no new
+capacity is added during the backlog. Retained rows still receive their
+geometry and retiring rows remain invisible. The deterministic slow
+observer fixture injects a 12 ms removal and requires zero same-turn
+insertions, one insertion next turn without another removal, and bounded
+working set. Three real QML Magazine runs retained the existing lifecycle,
+4 warm objects, 42 motion admissions and 32 retirements, max 35 slots;
+settled-jump medians 109.106–110.890 ms. This is not a controlled physical
+GPU comparison. Splitting costly transactions can extend admission
+latency by one timer turn; recheck long high-speed flicks on hardware.
+
+Opaque semantic icons in native builds now use the existing local QtSvg
+alpha-mask provider and ordinary cached Image nodes rather than a separate
+MultiEffect per icon. The browser and translucent non-Android tints retain
+the original shader semantics; Android retains its existing alpha-aware
+raster path. A pixel experiment found a translucent tint mismatch
+(max channel delta 111), so it is not converted. The actual Icon.qml
+fixture compares check and duotone Geny SVGs across four tints with the
+previous MultiEffect in real software OpenGL RHI: all eight cases exactly
+match (max channel delta 0). This proves those sampled visual cases, not
+Metal frame time, every icon, or native package linkage. QtSvg is linked
+for native targets only.
+
+Timeline and Profile release completed skeleton subtrees instead of
+retaining them hidden in ready or pooled rows. Only the selected Profile
+footer is instantiated. Permanently invisible legacy sort/topic controls
+were removed from the Profile header after confirming the active filter
+sheet owns both behaviors. Real QML geometry tests assert ready skeleton
+loaders have no item, measured heights and reused identities remain
+correct. No change to NEON materials or reflection capture fidelity.
+
 ## Lightweight regressions
 
 ```sh

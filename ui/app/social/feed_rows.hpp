@@ -249,6 +249,9 @@ private:
     QHash<QString, int> m_indexByKey{};
     QVector<Slot> m_window{};
     QSet<QString> m_retirementProtected{};
+    // Previously freed slots fund an admission-only turn after an expensive
+    // retirement. No extra transient card capacity is granted.
+    int m_deferredAdmissionCredit{0};
     QVector<QVector<int>> m_lanes{};
     QHash<QString, qreal> m_heightSamples{};
     // The transient map contains only the current resize width. Do not evict

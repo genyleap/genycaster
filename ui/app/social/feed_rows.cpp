@@ -554,6 +554,7 @@ void MasonryWindowModel::setSourceModel(FeedRowsModel* const model)
     if (m_source == model) return;
     if (m_source) disconnect(m_source, nullptr, this, nullptr);
     m_source = model;
+    m_deferredAdmissionCredit = 0;
     m_forceRepack = true;
     if (model) {
         connect(model, &QAbstractItemModel::rowsInserted, this,
@@ -1067,10 +1068,22 @@ bool MasonryWindowModel::synchronizeWindow(const int admissionBudget, const int 
     // Unremoved departed slots remain in their old position, marked retiring;
     // they cannot paint, receive input or be returned by index lookup.
     const bool pacedEviction = evictionTimeBudgetMs > 0;
+    const auto hasNewcomer = [&] {
+        QSet<QString> present;
+        present.reserve(m_window.size());
+        for (const auto& slot : std::as_const(m_window)) present.insert(slot.key);
+        return std::ranges::any_of(admitted, [&](const int i) {
+            return !present.contains(m_geometry.at(i).key);
+        });
+    };
+    if (!pacedEviction || !m_active || (m_deferredAdmissionCredit > 0 && !hasNewcomer()))
+        m_deferredAdmissionCredit = 0;
+    const bool admissionOnly = m_deferredAdmissionCredit > 0;
     QElapsedTimer evictionClock;
     if (pacedEviction) evictionClock.start();
     const qint64 deadlineNs = static_cast<qint64>(evictionTimeBudgetMs) * 1'000'000;
-    removed = genycaster::ui::detail::evictDepartedRanges(
+    if (!admissionOnly)
+        removed = genycaster::ui::detail::evictDepartedRanges(
         static_cast<int>(m_window.size()), evictionBudget,
         [&](int index) {
             const auto& key = m_window.at(index).key;
@@ -1085,13 +1098,15 @@ bool MasonryWindowModel::synchronizeWindow(const int admissionBudget, const int 
         }, pacedEviction ? 1 : 0, [&] {
             return pacedEviction && evictionClock.nsecsElapsed() >= deadlineNs;
         });
-    // A slow retirement must not be followed by an entire new batch of
-    // rich delegate admissions in the same event turn. Keep one nearest
-    // newcomer for forward progress even on a completely disjoint jump.
-    // Existing rows still receive their geometry and retirement state now.
+    // A 6–10 ms destruction followed by a rich insertion can consume the
+    // entire 60 Hz budget. Do not compound a retirement that exhausted the
+    // soft deadline. Reserve freed positions for the next admission-only
+    // turn, so forward progress cannot starve behind a retirement backlog.
     const bool admissionThrottled = pacedEviction && removed > 0
         && evictionClock.nsecsElapsed() >= deadlineNs;
-    if (admissionThrottled) {
+    if (admissionThrottled && m_active && hasNewcomer())
+        m_deferredAdmissionCredit = removed;
+    if (admissionThrottled || admissionOnly) {
         QSet<QString> present;
         present.reserve(m_window.size());
         for (const auto& slot : std::as_const(m_window)) present.insert(slot.key);
@@ -1104,7 +1119,7 @@ bool MasonryWindowModel::synchronizeWindow(const int admissionBudget, const int 
         const auto previousSize = admitted.size();
         admitted.erase(std::remove_if(admitted.begin(), admitted.end(),
             [&](const int sourceIndex) {
-                return sourceIndex != nearest
+                return (admissionThrottled || sourceIndex != nearest)
                     && !present.contains(m_geometry.at(sourceIndex).key);
             }), admitted.end());
         morePending = morePending || admitted.size() != previousSize;
@@ -1157,10 +1172,11 @@ bool MasonryWindowModel::synchronizeWindow(const int admissionBudget, const int 
         }
         // If the time budget freed fewer slots than the admission budget,
         // use those positions for the closest cards, not earliest source IDs.
-        if (entering.size() > removed) {
-            std::partial_sort(entering.begin(), entering.begin() + removed,
+        const int allowance = admissionOnly ? m_deferredAdmissionCredit : removed;
+        if (entering.size() > allowance) {
+            std::partial_sort(entering.begin(), entering.begin() + allowance,
                 entering.end(), nearer);
-            entering.resize(removed);
+            entering.resize(allowance);
         }
         std::sort(entering.begin(), entering.end());
         if (!entering.isEmpty()) {
@@ -1176,12 +1192,15 @@ bool MasonryWindowModel::synchronizeWindow(const int admissionBudget, const int 
             });
             inserted += static_cast<int>(entering.size());
         }
+        if (admissionOnly)
+            m_deferredAdmissionCredit = std::max(0, m_deferredAdmissionCredit - inserted);
         if (previousCount != m_window.size()) emit countChanged();
         if (tracing && workClock.elapsed() >= 8)
             qCDebug(masonryWorkLog) << "window" << "planningMs" << static_cast<double>(planningNs) / 1e6
                 << "evictionMs" << static_cast<double>(evictionNs) / 1e6 << "publishMs" << static_cast<double>(updateNs) / 1e6
                 << "removed" << removed << "inserted" << inserted
                 << "admissionThrottled" << admissionThrottled
+                << "admissionOnly" << admissionOnly
                 << "retirementPending" << true << "slots" << m_window.size();
         return true;
     }
@@ -1239,13 +1258,17 @@ bool MasonryWindowModel::synchronizeWindow(const int admissionBudget, const int 
         m_window.resize(index);
         endRemoveRows();
     }
+    if (admissionOnly)
+        m_deferredAdmissionCredit = morePending
+            ? std::max(0, m_deferredAdmissionCredit - inserted) : 0;
     if (previousCount != m_window.size())
         emit countChanged();
     if (tracing && workClock.elapsed() >= 8)
         qCDebug(masonryWorkLog) << "window" << "planningMs" << static_cast<double>(planningNs) / 1e6
             << "evictionMs" << static_cast<double>(evictionNs) / 1e6 << "publishMs" << static_cast<double>(updateNs) / 1e6
             << "removed" << removed << "inserted" << inserted
-                << "admissionThrottled" << admissionThrottled
+            << "admissionThrottled" << admissionThrottled
+            << "admissionOnly" << admissionOnly
             << "retirementPending" << false << "slots" << m_window.size();
     return morePending;
 }

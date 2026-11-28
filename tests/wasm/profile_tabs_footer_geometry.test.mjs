@@ -12,9 +12,10 @@ test('profile sort/filter shares the existing tab row instead of reserving an em
     assert.ok(headerStart >= 0 && delegateStart > headerStart);
     const header = profile.slice(headerStart, delegateStart);
 
-    assert.equal((header.match(/id: profileSortFilter/g) || []).length, 1);
+    assert.doesNotMatch(header, /id: profileSortFilter|id: profileTopicPicker/);
     assert.equal((header.match(/id: profileTabs/g) || []).length, 1);
-    assert.match(header, /RowLayout \{\s+anchors\.fill: parent[\s\S]*?GenyTabStrip \{\s+id: profileTabs[\s\S]*?FilterDropdown \{\s+id: profileSortFilter/);
+    assert.match(header, /RowLayout \{\s+anchors\.fill: parent[\s\S]*?GenyTabStrip \{\s+id: profileTabs[\s\S]*?objectName: "mobileProfileFilterTrigger"/);
+    assert.match(header, /objectName: "profileDesktopFilterTrigger"[\s\S]*?onClicked: profileFilterSheet\.open\(\)/);
     assert.doesNotMatch(header, /implicitHeight: 34 \+ Theme\.space1/);
     assert.match(header, /distribute: !root\.compact \|\| root\.profileContentWidth >= 530/);
     assert.match(header, /minimumTabWidth: root\.compact \? Theme\.scaleUi\(64\) : 68/);
@@ -24,11 +25,11 @@ test('profile sort/filter shares the existing tab row instead of reserving an em
 
 test('both chronological and popular metrics keep their original effective actions', () => {
     const profile = read('ProfileSurface.qml');
-    assert.match(profile, /id: profileSortFilter[\s\S]*?model: root\.profileFeed === "user-popular"/);
-    assert.match(profile, /root\.profileSortMode === "oldest" \? 1 : 0/);
-    assert.match(profile, /root\.popularMetric = index === 1 \? "likes"/);
-    assert.match(profile, /root\.profileSortMode = index === 1 \? "oldest" : "newest"/);
-    assert.match(profile, /objectName: "profileSortFilter"/);
+    const sheet = profile.slice(profile.indexOf('id: profileFilterSheet'), profile.indexOf('function openProfileEditor'));
+    assert.match(sheet, /value:root\.profileFeed === "user-popular"\s*\? root\.popularMetric : root\.profileSortMode/);
+    assert.match(sheet, /root\.popularMetric = \["all","likes","recasts","replies"\]\.includes\(values\.order\)/);
+    assert.match(sheet, /root\.profileSortMode = values\.order === "oldest" \? "oldest" : "newest"/);
+    assert.match(sheet, /root\.topicRequested\(String\(values\.topic \|\| ""\)/);
 });
 
 test('mobile floating dock preserves scroll clearance without a painted footer', () => {

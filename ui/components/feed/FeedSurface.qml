@@ -2073,8 +2073,10 @@ Item {
             anchors.left: parent.left
             anchors.right: parent.right
             anchors.top: parent.top
+            objectName: "timelineLoadingSkeleton"
             active: !rowDelegate.magazineRow && !rowDelegate.sectionRow
-            visible: rowDelegate.incubating
+                && rowDelegate.incubating
+            visible: active && status === Loader.Ready
             sourceComponent: Component {
                 CastSkeleton {
                     mediaPreview: rowDelegate.mediaLayoutKind !== "other"

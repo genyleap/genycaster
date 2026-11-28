@@ -16,6 +16,11 @@ Control {
     property real preferredSize: 0
     readonly property url source: Theme.iconSource(root.text, root.filled)
     readonly property bool useAndroidRaster: Qt.platform.os === "android"
+    // RHI pixel comparisons qualify opaque tinting only. Keep the existing
+    // MultiEffect semantics for translucent desktop tints and all browser
+    // icons. Android already uses the alpha-aware native provider.
+    readonly property bool useNativeRaster: root.useAndroidRaster
+        || (Qt.platform.os !== "wasm" && root.color.a === 1)
     readonly property string iconRelativePath: {
         const prefix = "qrc:/qt/qml/Farcaster/Client/assets/icons/genyleap/icons/"
         const value = root.source.toString()
@@ -31,62 +36,67 @@ Control {
     background: null
 
     contentItem: Item {
-        // Semantic SVG source; equivalent to the Controls path `icon.source: root.source`.
-        // SVG assets intentionally come from multiple upstream families. Some use
-        // currentColor while others contain literal black strokes. MultiEffect's
-        // colorization preserves source luminance, so first lift every opaque source
-        // pixel to white and then apply the semantic theme color. Alpha/duotone
-        // opacity remains untouched and therefore works in both light and dark themes.
-        Image {
-            id: androidIcon
+        // Instantiate only the renderer that can actually be used. Native
+        // icons are standard cached image nodes (no colorization effect).
+        Loader {
+            id: iconRenderer
+            objectName: "semanticIconRenderer"
             anchors.centerIn: parent
             width: root.iconPixelSize
             height: root.iconPixelSize
-            visible: root.useAndroidRaster && root.iconRelativePath.length > 0
-            source: visible ? "image://genycaster-icons/" + root.iconRelativePath
-                              + "?color=" + encodeURIComponent(root.color.toString()) : ""
-            sourceSize.width: root.rasterSize
-            sourceSize.height: root.rasterSize
-            fillMode: Image.PreserveAspectFit
-            asynchronous: false
-            cache: true
-            smooth: true
-            mipmap: false
+            active: root.source.toString().length > 0
+            sourceComponent: root.useNativeRaster ? nativeIconComponent : portableIconComponent
         }
 
-        Image {
-            id: vectorSource
-            anchors.centerIn: parent
-            width: root.iconPixelSize
-            height: root.iconPixelSize
-            source: root.useAndroidRaster ? "" : root.source
-            sourceSize.width: root.rasterSize
-            sourceSize.height: root.rasterSize
-            fillMode: Image.PreserveAspectFit
-            asynchronous: false
-            cache: true
-            smooth: true
-            mipmap: false
-            visible: false
+        Component {
+            id: nativeIconComponent
+            Image {
+                source: root.iconRelativePath.length > 0
+                    ? "image://genycaster-icons/" + root.iconRelativePath
+                        + "?color=" + encodeURIComponent(root.color.toString()) : ""
+                sourceSize.width: root.rasterSize
+                sourceSize.height: root.rasterSize
+                fillMode: Image.PreserveAspectFit
+                asynchronous: false
+                cache: true
+                smooth: true
+                mipmap: false
+            }
         }
 
-        MultiEffect {
-            anchors.centerIn: parent
-            width: root.iconPixelSize
-            height: root.iconPixelSize
-            source: vectorSource
-            visible: !root.useAndroidRaster && root.source.toString().length > 0
-            brightness: 1.0
-            colorization: 1.0
-            colorizationColor: root.color
-            autoPaddingEnabled: false
-            antialiasing: true
+        Component {
+            id: portableIconComponent
+            Item {
+                Image {
+                    id: vectorSource
+                    anchors.fill: parent
+                    source: root.source
+                    sourceSize.width: root.rasterSize
+                    sourceSize.height: root.rasterSize
+                    fillMode: Image.PreserveAspectFit
+                    asynchronous: false
+                    cache: true
+                    smooth: true
+                    mipmap: false
+                    visible: false
+                }
+                MultiEffect {
+                    anchors.fill: parent
+                    source: vectorSource
+                    brightness: 1.0
+                    colorization: 1.0
+                    colorizationColor: root.color
+                    autoPaddingEnabled: false
+                    antialiasing: true
+                }
+            }
         }
 
         Text {
             anchors.fill: parent
             visible: root.source.toString().length === 0
-                     || (root.useAndroidRaster && androidIcon.status === Image.Error)
+                     || (root.useNativeRaster && (root.iconRelativePath.length === 0
+                         || (iconRenderer.item && iconRenderer.item.status === Image.Error)))
             text: Theme.iconGlyph(root.text)
             color: root.color
             font.family: Theme.iconFamily(root.text)

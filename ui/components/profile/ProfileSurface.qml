@@ -3324,39 +3324,6 @@ Item {
                             text: qsTrId("genycaster.filters.profile")
                             onClicked: profileFilterSheet.open()
                         }
-                        FilterDropdown {
-                            id: profileSortFilter
-                            objectName: "profileSortFilter"
-                            Layout.alignment: Qt.AlignVCenter
-                            Layout.preferredWidth: implicitWidth
-                            visible: false
-                            Layout.maximumWidth: 136
-                            model: root.profileFeed === "user-popular"
-                                   ? [
-                                       qsTrId("genycaster.profile.sort_all"),
-                                       qsTrId("genycaster.profile.sort_likes"),
-                                       qsTrId("genycaster.profile.sort_recasts"),
-                                       qsTrId("genycaster.profile.sort_replies")
-                                     ]
-                                   : [
-                                       qsTrId("genycaster.profile.sort_newest"),
-                                       qsTrId("genycaster.profile.sort_oldest")
-                                     ]
-                            currentIndex: root.profileFeed === "user-popular"
-                                          ? (root.popularMetric === "likes" ? 1
-                                             : root.popularMetric === "recasts" ? 2
-                                             : root.popularMetric === "replies" ? 3 : 0)
-                                          : (root.profileSortMode === "oldest" ? 1 : 0)
-                            onActivated: index => {
-                                if (root.profileFeed === "user-popular") {
-                                    root.popularMetric = index === 1 ? "likes"
-                                                       : index === 2 ? "recasts"
-                                                       : index === 3 ? "replies" : "all"
-                                } else {
-                                    root.profileSortMode = index === 1 ? "oldest" : "newest"
-                                }
-                            }
-                        }
                     }
                 }
             }
@@ -3371,28 +3338,6 @@ Item {
                 font.pixelSize: Theme.typeMetaSize
                 font.weight: Theme.weightDemiBold
                 horizontalAlignment: Theme.textStartAlignment
-            }
-            RowLayout {
-                layoutDirection: Theme.uiDirection
-                visible: false
-                Layout.fillWidth: true
-                Layout.leftMargin: root.profileContentX
-                Layout.rightMargin: root.profileContentX
-                Layout.preferredHeight: visible ? Theme.controlHeight + Theme.space2 : 0
-                spacing: Theme.space2
-                TopicFilterPicker {
-                    id: profileTopicPicker
-                    Layout.preferredWidth: root.compact ? 164 : 204
-                    Layout.maximumWidth: root.compact ? 164 : 204
-                    Layout.preferredHeight: Theme.controlHeight
-                    catalog: root.topicCatalog
-                    compact: root.compact
-                    onTopicRequested: slug => {
-                        if(slug.length > 0)
-                            root.topicRequested(slug,Number(root.activeDetail.fid || 0))
-                    }
-                }
-                Item { Layout.fillWidth: true }
             }
         }
 
@@ -3441,13 +3386,19 @@ Item {
             onStableKeyChanged: profileCastDelegate.committedHeight = root.rowIncubationHeight(
                 root.payloadForStableKey(profileCastDelegate.stableKey), profileCastDelegate.width)
 
-            CastSkeleton {
+            Loader {
+                objectName: "profileLoadingSkeleton"
                 anchors.left: parent.left
                 anchors.right: parent.right
                 anchors.top: parent.top
-                visible: profileCastLoader.status !== Loader.Ready
-                mediaPreview: profileCastDelegate.reservedHeight > 320
-                animate: !profileList.moving
+                active: profileCastLoader.status !== Loader.Ready
+                visible: active && status === Loader.Ready
+                sourceComponent: Component {
+                    CastSkeleton {
+                        mediaPreview: profileCastDelegate.reservedHeight > 320
+                        animate: !profileList.moving
+                    }
+                }
             }
 
             Loader {
@@ -3485,7 +3436,7 @@ Item {
             }
         }
 
-        footer: profileFooterComponent
+        footer: !root.profileMagazineEnabled ? profileFooterComponent : null
         Component {
           id: profileFooterComponent
           Item {
@@ -3553,7 +3504,7 @@ Item {
         model: profileRowsModel
         header: root.profileMagazineEnabled || root.magazineHeaderRetained
                 ? profileHeaderComponent : null
-        footer: profileFooterComponent
+        footer: root.profileMagazineEnabled ? profileFooterComponent : null
         targetCardWidth: Theme.scaleUi(420)
         maximumColumns: 3
         // The same breathing room is kept between columns and consecutive
