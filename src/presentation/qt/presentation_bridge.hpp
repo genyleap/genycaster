@@ -21,6 +21,7 @@
 #include <QVariantList>
 #include <QVariantMap>
 #include <vector>
+#include <functional>
 #include "profile_row_order.hpp"
 
 /** @brief QML presentation facade for verified-session state and feature-scoped models. */
@@ -629,6 +630,13 @@ public:
     /** @brief Patches a hydrated parent/quoted cast preview into visible rows without exposing raw ids. */
     void applyReferencedCastPreview(QString castId, QVariantMap preview);
 
+    /** @brief Queues background reference evidence for one bounded GUI publication.
+     * The validity predicate is rechecked at delivery (navigation/account epoch).
+     * Call on the owning GUI thread. Direct synchronous updates remain supported.
+     */
+    void queueReferencedCastPreview(QString castId, QVariantMap preview,
+                                    std::function<bool()> isCurrent);
+
     /** @brief Commits normalized profile or cast detail presentation data. */
     void applyDetail(QString view, QVariantMap detail, QString status, QString error, QString diagnostic,
         bool busy, bool stale, bool sourceUnavailable);
@@ -750,6 +758,15 @@ private:
     void beginIntent(QString status);
     void retryCurrent(bool allowRecoveryProbe);
     void publishRowsChanged();
+    struct PendingReferencePreview {
+        QString castId;
+        QVariantMap preview;
+        std::function<bool()> isCurrent;
+    };
+    void applyReferencedCastPreviews(QList<PendingReferencePreview> updates);
+    void flushReferencedCastPreviews();
+    QList<PendingReferencePreview> m_pendingReferencePreviews{};
+    bool m_referenceFlushScheduled{false};
     void persistReadPreference(const QString& key, const QVariant& value);
     void resetInitialSetupProgress();
     [[nodiscard]] bool consumeRecoveryProbe() noexcept;

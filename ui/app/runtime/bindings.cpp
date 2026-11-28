@@ -5865,7 +5865,10 @@ void connectRuntime(
                                     &bridge,
                                     [&bridge, runtime, surfaceGeneration, castId, preview] {
                                         if (runtime->isCurrentFeedSurfaceGeneration(surfaceGeneration)) {
-                                            bridge.applyReferencedCastPreview(castId, preview);
+                                            bridge.queueReferencedCastPreview(castId, preview,
+                                                [runtime, surfaceGeneration] {
+                                                    return runtime->isCurrentFeedSurfaceGeneration(surfaceGeneration);
+                                                });
                                         }
                                     },
                                     Qt::QueuedConnection);
@@ -6185,8 +6188,11 @@ void connectRuntime(
                                     &bridge,
                                     [&bridge, runtime, requestGeneration, referencedId, preview] {
                                         if (runtime->isCurrentPrimaryRequestGeneration(requestGeneration))
-                                            bridge.applyReferencedCastPreview(
-                                                QString::fromStdString(referencedId.value), preview);
+                                            bridge.queueReferencedCastPreview(
+                                                QString::fromStdString(referencedId.value), preview,
+                                                [runtime, requestGeneration] {
+                                                    return runtime->isCurrentPrimaryRequestGeneration(requestGeneration);
+                                                });
                                     },
                                     Qt::QueuedConnection);
                             },

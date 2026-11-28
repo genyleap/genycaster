@@ -1,4 +1,7 @@
 #include <QCoreApplication>
+#include <QElapsedTimer>
+#include <QEventLoop>
+#include <QTimer>
 #include <QMetaProperty>
 #include <QQmlComponent>
 #include <QQmlContext>
@@ -209,6 +212,55 @@ QtObject {
     });
     assert(rowSignals == afterPagination + 3);
     assert(bridge.rows().first().toMap().value(QStringLiteral("likedByMe")).toBool());
+
+    // Burst of background context hydrations: publish one QML update for
+    // 24 targets, preserve arrival order for repeated evidence, reject stale
+    // epochs and leave nonmatching rows unchanged.
+    {
+        PresentationBridge batched;
+        QVariantList feed;
+        for (int i = 0; i < 2048; ++i)
+            feed.append(castRow(QStringLiteral("0xfeed-%1").arg(i),
+                QStringLiteral("0xquote-%1").arg(i % 24)));
+        batched.applyList(QStringLiteral("feed"), QStringLiteral("trending"),
+            feed, {}, {}, {}, {}, false, false, false, false);
+        int publications = 0;
+        int statePublications = 0;
+        QObject::connect(&batched, &PresentationBridge::rowsChanged, &batched, [&] { ++publications; });
+        QObject::connect(&batched, &PresentationBridge::stateChanged, &batched, [&] { ++statePublications; });
+        bool current = true;
+        QElapsedTimer clock;
+        clock.start();
+        for (int i = 0; i < 24; ++i)
+            batched.queueReferencedCastPreview(QStringLiteral("0xquote-%1").arg(i),
+                {{QStringLiteral("text"), QString::number(i)}}, [&] { return current; });
+        assert(publications == 0);
+        QEventLoop loop;
+        QTimer::singleShot(200, &loop, &QEventLoop::quit);
+        QObject::connect(&batched, &PresentationBridge::rowsChanged, &loop, &QEventLoop::quit);
+        loop.exec();
+        assert(publications == 1 && statePublications == 1);
+        for (int i = 0; i < feed.size(); ++i) {
+            const auto quote = batched.rows().at(i).toMap().value(QStringLiteral("embeds")).toList().front().toMap();
+            assert(quote.value(QStringLiteral("text")).toString() == QString::number(i % 24));
+        }
+        qInfo("24 reference updates / 2048 rows: one publication in %.3f ms including timer", clock.nsecsElapsed()/1e6);
+        batched.queueReferencedCastPreview(QStringLiteral("0xquote-0"),
+            {{QStringLiteral("text"), QStringLiteral("stale")}}, [&] { return current; });
+        current = false;
+        batched.queueReferencedCastPreview(QStringLiteral("0xquote-1"),
+            {{QStringLiteral("text"), QStringLiteral("fresh")}, {QStringLiteral("likeCount"), 3}}, [] { return true; });
+        batched.queueReferencedCastPreview(QStringLiteral("0xquote-1"),
+            {{QStringLiteral("text"), QStringLiteral("newer")}}, [] { return true; });
+        loop.exec(); // rowsChanged exits the second batch.
+        assert(publications == 2 && statePublications == 2);
+        const auto rows = batched.rows();
+        assert(rows.at(0).toMap().value(QStringLiteral("embeds")).toList().front().toMap()
+            .value(QStringLiteral("text")).toString() == QStringLiteral("0"));
+        const auto newest = rows.at(1).toMap().value(QStringLiteral("embeds")).toList().front().toMap();
+        assert(newest.value(QStringLiteral("text")).toString() == QStringLiteral("newer"));
+        assert(newest.value(QStringLiteral("likeCount")).toInt() == 3);
+    }
 
     const int beforeProfile = rowSignals;
     bridge.openProfileFid(77);

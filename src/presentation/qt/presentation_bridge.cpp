@@ -4,6 +4,9 @@
 #include <QByteArray>
 #include <QFile>
 #include <QDateTime>
+#include <QTimer>
+#include <QElapsedTimer>
+#include <QLoggingCategory>
 #include <QClipboard>
 #include <QJsonDocument>
 #include <QInputMethodEvent>
@@ -4202,6 +4205,9 @@ void PresentationBridge::applyAuthenticationState(
         || (!previousAccountIssuer.isEmpty() && !identityIssuer.isEmpty()
             && previousAccountIssuer != identityIssuer);
     if (accountRowsChanged) {
+        // No delayed hydration may reintroduce viewer fields from the former
+        // principal after the existing cache has been scrubbed.
+        m_pendingReferencePreviews.clear();
         if (m_profileIsOwnAccount)
             emit ownProfileReadAffinityRequested(false, nativeCustodyAccount());
         m_profileIsOwnAccount = false;
@@ -5136,19 +5142,69 @@ void PresentationBridge::applyExplorerArtRows(QVariantList rows, const bool busy
 
 void PresentationBridge::applyReferencedCastPreview(QString castId, QVariantMap preview)
 {
-    const QString targetKey = canonicalCastKey(std::move(castId));
-    if (targetKey.isEmpty() || preview.isEmpty()) {
-        return;
-    }
-    // A successfully supplied preview is authoritative even when the cast is
-    // media-only and therefore has an empty text body. QML uses this marker to
-    // distinguish resolved empty content from an ID-only hydration placeholder.
-    preview.insert(QStringLiteral("resolved"), true);
-    if (m_referencedPreviewCache.size() >= 256)
-        m_referencedPreviewCache.clear();
-    m_referencedPreviewCache.insert(targetKey, preview);
+    applyReferencedCastPreviews({PendingReferencePreview{std::move(castId), std::move(preview), {}}});
+}
 
-    auto patchEmbeds = [&targetKey, &preview](QVariantMap& row) -> bool {
+void PresentationBridge::queueReferencedCastPreview(
+    QString castId, QVariantMap preview, std::function<bool()> isCurrent)
+{
+    if (castId.isEmpty() || preview.isEmpty() || (isCurrent && !isCurrent())) return;
+    m_pendingReferencePreviews.append({std::move(castId), std::move(preview), std::move(isCurrent)});
+    // Yield to input and render delivery between bounded publication batches.
+    if (m_referenceFlushScheduled) return;
+    m_referenceFlushScheduled = true;
+    QTimer::singleShot(12, this, [this] { flushReferencedCastPreviews(); });
+}
+
+void PresentationBridge::flushReferencedCastPreviews()
+{
+    m_referenceFlushScheduled = false;
+    constexpr qsizetype maximumBatch = 24;
+    const auto count = std::min(maximumBatch, m_pendingReferencePreviews.size());
+    auto batch = m_pendingReferencePreviews.first(count);
+    m_pendingReferencePreviews.remove(0, count);
+    applyReferencedCastPreviews(std::move(batch));
+    if (!m_pendingReferencePreviews.isEmpty() && !m_referenceFlushScheduled) {
+        m_referenceFlushScheduled = true;
+        QTimer::singleShot(12, this, [this] { flushReferencedCastPreviews(); });
+    }
+}
+
+void PresentationBridge::applyReferencedCastPreviews(QList<PendingReferencePreview> updates)
+{
+    static const QLoggingCategory log{"genycaster.render.feedmodel", QtWarningMsg};
+    QElapsedTimer clock;
+    if (log.isDebugEnabled()) clock.start();
+    QHash<QString, QList<qsizetype>> byKey;
+    QList<QString> revisions;
+    revisions.reserve(updates.size());
+    for (qsizetype i = 0; i < updates.size(); ++i) {
+        auto& update = updates[i];
+        revisions.append(QString{});
+        if (update.isCurrent && !update.isCurrent()) continue;
+        update.castId = canonicalCastKey(std::move(update.castId));
+        if (update.castId.isEmpty() || update.preview.isEmpty()) continue;
+        auto& preview = update.preview;
+        const auto& targetKey = update.castId;
+        preview.insert(QStringLiteral("resolved"), true);
+        if (!m_referencedPreviewCache.contains(targetKey) && m_referencedPreviewCache.size() >= 256)
+            m_referencedPreviewCache.clear();
+        m_referencedPreviewCache.insert(targetKey, preview);
+        byKey[targetKey].append(i);
+        revisions[i] = QStringList{
+            targetKey, preview.value(QStringLiteral("text")).toString(),
+            preview.value(QStringLiteral("displayName")).toString(),
+            preview.value(QStringLiteral("avatarUrl")).toString(),
+            QStringLiteral("1"),
+            QString::number(preview.value(QStringLiteral("embeds")).toList().size()),
+            QString::number(preview.value(QStringLiteral("replyCount")).toULongLong()),
+            QString::number(preview.value(QStringLiteral("recastCount")).toULongLong()),
+            QString::number(preview.value(QStringLiteral("likeCount")).toULongLong()),
+        }.join(QChar{0x1f});
+    }
+    if (byKey.isEmpty()) return;
+    const auto patchEmbeds = [](QVariantMap& row, const QString& targetKey,
+                                const QVariantMap& preview) -> bool {
         const QVariantList existing = row.value(QStringLiteral("embeds")).toList();
         if (existing.isEmpty())
             return false;
@@ -5177,32 +5233,41 @@ void PresentationBridge::applyReferencedCastPreview(QString castId, QVariantMap 
         return changed;
     };
 
-    const QString previewRevision = QStringList{
-        targetKey,
-        preview.value(QStringLiteral("text")).toString(),
-        preview.value(QStringLiteral("displayName")).toString(),
-        preview.value(QStringLiteral("avatarUrl")).toString(),
-        preview.value(QStringLiteral("resolved")).toBool() ? QStringLiteral("1") : QStringLiteral("0"),
-        QString::number(preview.value(QStringLiteral("embeds")).toList().size()),
-        QString::number(preview.value(QStringLiteral("replyCount")).toULongLong()),
-        QString::number(preview.value(QStringLiteral("recastCount")).toULongLong()),
-        QString::number(preview.value(QStringLiteral("likeCount")).toULongLong()),
-    }.join(QChar{0x1f});
-
+    // One read-only pass per surface. Only rows that actually reference a
+    // completed target detach; matching updates keep their arrival order.
+    const auto patchRow = [&](QVariantMap& row, const bool markRevision) {
+        const QString parent = canonicalCastKey(row.value(QStringLiteral("parentCastId")).toString());
+        QList<qsizetype> matching = byKey.value(parent);
+        const auto embeds = row.value(QStringLiteral("embeds")).toList();
+        for (const auto& value : embeds) {
+            const auto embed = value.toMap();
+            if (embed.value(QStringLiteral("kind")).toString() == QStringLiteral("cast-reference"))
+                matching.append(byKey.value(canonicalCastKey(embed.value(QStringLiteral("castId")).toString())));
+        }
+        if (matching.isEmpty()) return false;
+        std::sort(matching.begin(), matching.end());
+        matching.erase(std::unique(matching.begin(), matching.end()), matching.end());
+        bool changed = false;
+        for (const auto i : std::as_const(matching)) {
+            const auto& update = updates.at(i);
+            bool patched = false;
+            if (parent == update.castId
+                && row.value(QStringLiteral("parentPreview")).toMap() != update.preview) {
+                row.insert(QStringLiteral("parentPreview"), update.preview);
+                patched = true;
+            }
+            patched = patchEmbeds(row, update.castId, update.preview) || patched;
+            if (patched && markRevision) row.insert(QStringLiteral("_referencedRevision"), revisions.at(i));
+            changed |= patched;
+        }
+        return changed;
+    };
     bool changed = false;
     const auto patchRows = [&](QVariantList& rows) {
         bool listChanged = false;
         for (qsizetype index = 0; index < rows.size(); ++index) {
-            QVariantMap row = rows[index].toMap();
-            bool rowChanged = false;
-            if (canonicalCastKey(row.value(QStringLiteral("parentCastId")).toString()) == targetKey
-                && row.value(QStringLiteral("parentPreview")).toMap() != preview) {
-                row.insert(QStringLiteral("parentPreview"), preview);
-                rowChanged = true;
-            }
-            rowChanged = patchEmbeds(row) || rowChanged;
-            if (rowChanged) {
-                row.insert(QStringLiteral("_referencedRevision"), previewRevision);
+            auto row = rows.at(index).toMap();
+            if (patchRow(row, true)) {
                 rows[index] = std::move(row);
                 listChanged = true;
             }
@@ -5216,12 +5281,23 @@ void PresentationBridge::applyReferencedCastPreview(QString castId, QVariantMap 
     // parent/quote previews must patch the pending buffer as well as visible rows.
     changed = patchRows(m_pendingFeedRows) || changed;
 
-    if (canonicalCastKey(m_detail.value(QStringLiteral("parentCastId")).toString()) == targetKey
-        && m_detail.value(QStringLiteral("parentPreview")).toMap() != preview) {
-        m_detail.insert(QStringLiteral("parentPreview"), preview);
-        changed = true;
-    }
-    changed = patchEmbeds(m_detail) || changed;
+    // Apply ordered evidence to nested replies too: an earlier update may
+    // carry fields absent from the latest partial preview of the same cast.
+    const auto patchDetail = [&](auto&& self, QVariantMap& row) -> bool {
+        bool updated = patchRow(row, false);
+        auto replies = row.value(QStringLiteral("threadReplies")).toList();
+        bool repliesChanged = false;
+        for (qsizetype i = 0; i < replies.size(); ++i) {
+            auto reply = replies.at(i).toMap();
+            if (self(self, reply)) {
+                replies[i] = std::move(reply);
+                repliesChanged = true;
+            }
+        }
+        if (repliesChanged) row.insert(QStringLiteral("threadReplies"), std::move(replies));
+        return updated || repliesChanged;
+    };
+    changed = patchDetail(patchDetail, m_detail) || changed;
     // A quoted cast or parent in a nested reply must invalidate the active
     // detail view even when the root cast itself has no matching reference.
     // Unchanged nested branches retain their existing shared QVariant state.
@@ -5232,6 +5308,10 @@ void PresentationBridge::applyReferencedCastPreview(QString castId, QVariantMap 
         if (changedRows) publishRowsChanged();
         emit stateChanged();
     }
+    if (clock.isValid())
+        qCDebug(log) << "referenceBatch" << "updates" << updates.size()
+                     << "targets" << byKey.size() << "rows" << m_rows.size()
+                     << "published" << changedRows << "durationMs" << clock.nsecsElapsed() / 1e6;
 }
 
 void PresentationBridge::applyDetail(QString view, QVariantMap detail, QString status,

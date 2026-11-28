@@ -37,7 +37,7 @@ test('direct cast detail hydrates quote and parent context with a distinct prima
   assert.match(source,/for \(const auto& embed : state.cast->embeds\)/);
   assert.match(source,/for \(const auto& referencedId : detailReferences\)/);
   assert.match(source,/runtime->isCurrentPrimaryRequestGeneration\(requestGeneration\)/);
-  assert.match(source,/bridge.applyReferencedCastPreview\(/);
+  assert.match(source,/bridge.queueReferencedCastPreview\(/);
   assert.match(bridge,/bool applyReferencePreviewCache\(\s*QVariantMap& row/);
   assert.match(bridge,/changed = applyReferencePreviewCache\(m_detail, m_referencedPreviewCache\)/);
   assert.match(bridge,/if \(applyReferencePreviewCache\(reply, cache\)\)/);
@@ -72,7 +72,7 @@ test('bookmarks persist on-device per verified account and have a navigable rout
   assert.match(c,/bookmarks\/account_%1/);
   assert.match(c,/previousAccountFid != m_accountFid/);
   assert.match(c,/canonicalProtocolCastId\(cast.value\(QStringLiteral\("castId"\)\)/);
-  assert.match(shell,/active: root.shellRoute === "bookmarks"/);
+  assert.match(shell,/routeRequested: root.shellRoute === "bookmarks"/);
   assert.match(shell,/BookmarksSurface \{/);
   assert.match(ui,/objectName: "bookmarkRichCast"/);
   assert.match(ui,/onOpenRequested: castId => root.castRequested\(castId\)/);
