@@ -30,6 +30,39 @@ int main(int argc, char** argv)
     QSignalSpy resets{&model, &QAbstractItemModel::modelReset};
     QSignalSpy counts{&model, &FeedRowsModel::countChanged};
 
+    // Filter choices are canonical presentation values, independent of the
+    // selected semantic subset and unchanged by reaction-only revisions.
+    QSignalSpy signerChanges{&model, &FeedRowsModel::signerKeysChanged};
+    QSignalSpy appChanges{&model, &FeedRowsModel::appFidsChanged};
+    const QString signerA = QStringLiteral("0x") + QString(64, u'a');
+    const QString signerB = QStringLiteral("0x") + QString(64, u'b');
+    QVariantList options{
+        QVariantMap{{"signerPublicKeyHex", signerB.toUpper()}, {"sourceAppFid", "18446744073709551615"}},
+        QVariantMap{{"signerPublicKeyHex", signerA}, {"sourceAppFid", "10"}},
+        QVariantMap{{"signerPublicKeyHex", signerA}, {"sourceAppFid", "2"}},
+        QVariantMap{{"signerPublicKeyHex", "0x123"}, {"sourceAppFid", "02"}},
+        QVariantMap{{"signerPublicKeyHex", QStringLiteral("0x") + QString(64, u'g')}, {"sourceAppFid", "-1"}},
+        QVariantMap{{"sourceAppFid", "0"}},
+        QVariantMap{{"sourceAppFid", QStringLiteral("۱٢")}},
+    };
+    model.updateFilterOptions(options);
+    require(model.signerKeys() == QStringList{signerA, signerB});
+    require(model.appFids() == QStringList{"2", "10", "18446744073709551615"});
+    require(signerChanges.size() == 1 && appChanges.size() == 1);
+    auto firstOption = options.first().toMap();
+    firstOption.insert("likeCount", 100);
+    options[0] = firstOption;
+    std::reverse(options.begin(), options.end());
+    model.updateFilterOptions(options);
+    require(signerChanges.size() == 1 && appChanges.size() == 1);
+    options.append(QVariantMap{{"sourceAppFid", "3"}});
+    model.updateFilterOptions(options);
+    require(signerChanges.size() == 1 && appChanges.size() == 2);
+    require(model.appFids() == QStringList{"2", "3", "10", "18446744073709551615"});
+    model.updateFilterOptions({});
+    require(model.signerKeys().isEmpty() && model.appFids().isEmpty());
+    require(signerChanges.size() == 2 && appChanges.size() == 3);
+
     constexpr int n = 10000;
     for (int i = 0; i < n; ++i) {
         model.append({

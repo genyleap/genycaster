@@ -109,7 +109,10 @@ Flickable {
     property real committedCardWidth: 1
     // Bound Repeater/Loader construction, not geometry or media quality.
     readonly property int newSlotsPerPass: 3
-    readonly property int retiredSlotsPerPass: 4
+    // A single retirement commonly costs several milliseconds. During a
+    // flick, give input/scene synchronization a turn between destructions.
+    // Idle work retains the cooperative deadline and larger drain budget.
+    readonly property int retiredSlotsPerPass: moving ? 1 : 4
     // A single rich card may exceed this soft deadline; yield before the next.
     readonly property int retirementTimeBudgetMs: 5
     function viewportResized() {

@@ -870,6 +870,42 @@ warning are not conclusively attributed by this trace. Verify the next
 hardware run with genycaster.qml.teardown.debug enabled. The fixture host
 has no physical GPU; no NEON material or shader changes were made here.
 
+## Feed-only notifications and single active reader chrome
+
+The post-batching Metal trace reported a 57.4347 ms maximum GUI delivery
+delay (previous observed maximum 779.966 ms), one slow render frame at
+startup, and no engine-destruction/dispatcher warnings. The runs differ in
+duration and interaction; this is not a controlled device A/B result.
+Magazine eviction still took approximately 8 ms for most logged passes.
+
+Feed-only reference hydration now emits rowsChanged without the broad
+stateChanged notification; pending-buffer hydration changes no visible
+count. A real detail mutation still emits its existing state notification.
+The 2048-row/24-target runtime test verifies one row publication, zero
+global publications, and correct detail notification. Reference batch
+diagnostics include detailChanged and pendingChanged independently.
+
+FeedRowsModel collects signer and app-FID options from the unfiltered source
+in one native traversal at the settled feed reconciliation boundary. Separate
+NOTIFY signals fire only for actual sorted-list changes; viewer reaction
+updates with unchanged options cannot rebuild either picker. Decimal-string
+FIDs are sorted by length then lexically, without lossy floating-point
+conversion. Timeline and Magazine only instantiate the selected layout's
+header/footer. Picker indices derive from the existing root selection so
+recreating a header cannot silently reset the active filter. The Qt Quick
+fixture uses the production header/footer bindings and both real view types.
+
+The moving Magazine budget now permits one retirement per pass rather than
+four; idle retirement retains its prior count cap and 5 ms cooperative
+deadline. This caps destructive work per transaction rather than claiming
+that a single QML destruction is cheap. Fast disjoint jumps, same-identity
+pooling, protected incubation and destination-first admission remain covered
+by the native lifecycle fixture. The short flick produced ten admissions
+but no retirements; a longer motion-retirement test was not completed on
+the contended host. The actual retirement cost and long-flick readiness
+must therefore be measured separately. No cross-identity rich-object
+reassignment or NEON material change is introduced.
+
 ## Measure on a real device
 
 For macOS, quit the existing process first and start the actual app binary:

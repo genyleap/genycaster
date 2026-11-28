@@ -43,10 +43,11 @@ Item {
     // never treated as proof for include/exclude decisions.
     property string signerFilterMode: "all"
     property string selectedSignerKey: ""
-    readonly property var knownSignerKeys: root.collectSignerKeys()
+    readonly property var knownSignerKeys: stableRows.signerKeys
+    property bool filterOptionsDirty: true
     property string appFilterMode: "all"
     property string selectedAppFid: ""
-    readonly property var knownAppFids: root.collectAppFids()
+    readonly property var knownAppFids: stableRows.appFids
     property bool identityAvailable: false
     property bool feedStarted: false
     property bool interactionsAvailable: false
@@ -681,39 +682,6 @@ Item {
         root.resetAutomaticPageBudget()
     }
 
-    function collectSignerKeys() {
-        const items = root.rows || []
-        const seen = ({})
-        const keys = []
-        for (let index = 0; index < items.length; ++index) {
-            const key = String((items[index] || ({})).signerPublicKeyHex || "").toLowerCase()
-            if (/^0x[0-9a-f]{64}$/.test(key) && !seen[key]) {
-                seen[key] = true
-                keys.push(key)
-            }
-        }
-        keys.sort()
-        return keys
-    }
-
-    function collectAppFids() {
-        const found = ({})
-        const values = []
-        const rows = root.rows || []
-        for (let i = 0; i < rows.length; ++i) {
-            const fid = String((rows[i] || ({})).sourceAppFid || "")
-            if (/^[1-9][0-9]*$/.test(fid) && !found[fid]) {
-                found[fid] = true
-                values.push(fid)
-            }
-        }
-        values.sort(function(a, b) {
-            return a.length === b.length ? (a < b ? -1 : a > b ? 1 : 0)
-                : a.length - b.length
-        })
-        return values
-    }
-
     function rowMatchesAppFilter(row) {
         if (root.appFilterMode === "all")
             return true
@@ -1141,6 +1109,12 @@ Item {
         const traceStart = typeof renderingController !== "undefined" && renderingController
                 && renderingController.stallDiagnosticsEnabled === true
                 ? renderingController.diagnosticClockMs() : -1
+        // The options are derived from unfiltered rows, once per source
+        // change, in the same settled projection turn as the row model.
+        if (root.filterOptionsDirty) {
+            root.filterOptionsDirty = false
+            stableRows.updateFilterOptions(root.socialMode ? [] : (root.rows || []))
+        }
         const source = root.sourceRows()
         if (traceStart >= 0)
             renderingController.recordUiOperation("feed.classify", traceStart, (root.rows || []).length)
@@ -1273,7 +1247,10 @@ Item {
         feedWorkTimer.restart()
     }
 
-    onRowsChanged: root.deferFeedWork(true, false, true)
+    onRowsChanged: {
+        root.filterOptionsDirty = true
+        root.deferFeedWork(true, false, true)
+    }
     onTopicFilterActiveChanged: root.deferFeedWork(true, false, true)
     onSupplementalRowsChanged: {
         if (root.presentationMode === "visuals")
@@ -1284,6 +1261,7 @@ Item {
             root.deferFeedWork(false, false, true)
     }
     onSocialModeChanged: {
+        root.filterOptionsDirty = true
         stableRows.clear()
         root.resetAllFilterPrefetchBudgets()
         root.deferFeedWork(true, false, false)
@@ -1567,8 +1545,8 @@ Item {
 
         // The relationship screen already owns its header in AppShell.
         // Never reserve the cached discovery feed header inside social rows.
-        header: root.socialMode ? null : feedHeaderComponent
-        footer: feedFooterComponent
+        header: !root.magazineEnabled && !root.socialMode ? feedHeaderComponent : null
+        footer: !root.magazineEnabled ? feedFooterComponent : null
 
         // Pool structurally similar rows separately. Reusing an image row for
         // a link (and back) synchronously tears down/rebuilds its media subtree
@@ -1642,8 +1620,8 @@ Item {
         model: stableRows
         // The relationship screen already owns its header in AppShell.
         // Never reserve the cached discovery feed header inside social rows.
-        header: root.socialMode ? null : feedHeaderComponent
-        footer: feedFooterComponent
+        header: root.magazineEnabled && !root.socialMode ? feedHeaderComponent : null
+        footer: root.magazineEnabled ? feedFooterComponent : null
         // The compact editorial card width is the stable Explorer default.
         // Columns reflow automatically as the central reading pane resizes.
         targetCardWidth: Theme.scaleUi(420)
@@ -1805,6 +1783,8 @@ Item {
 
                     ComboBox {
                         id: signerModePicker
+                        currentIndex: root.signerFilterMode === "include" ? 1
+                            : root.signerFilterMode === "exclude" ? 2 : 0
                         width: Math.max(110, (parent.width - parent.spacing) * 0.45)
                         height: 34
                         font.pixelSize: Theme.typeCaptionSize
@@ -1824,6 +1804,9 @@ Item {
                     }
                     ComboBox {
                         id: signerKeyPicker
+                        currentIndex: root.selectedSignerKey
+                            ? root.knownSignerKeys.indexOf(root.selectedSignerKey)
+                            : (root.knownSignerKeys.length > 0 ? 0 : -1)
                         width: parent.width - signerModePicker.width - parent.spacing
                         height: 34
                         enabled: root.signerFilterMode !== "all"
@@ -1863,6 +1846,8 @@ Item {
                     spacing: Theme.space2
                     ComboBox {
                         id: appModePicker
+                        currentIndex: root.appFilterMode === "include" ? 1
+                            : root.appFilterMode === "exclude" ? 2 : 0
                         width: Math.max(110, (parent.width - parent.spacing) * 0.45)
                         height: 34
                         font.pixelSize: Theme.typeCaptionSize
@@ -1880,6 +1865,9 @@ Item {
                     }
                     ComboBox {
                         id: appFidPicker
+                        currentIndex: root.selectedAppFid
+                            ? root.knownAppFids.indexOf(root.selectedAppFid)
+                            : (root.knownAppFids.length > 0 ? 0 : -1)
                         width: parent.width - appModePicker.width - parent.spacing
                         height: 34
                         enabled: root.appFilterMode !== "all"

@@ -71,6 +71,41 @@ struct FeedModelTrace final {
 
 FeedRowsModel::FeedRowsModel(QObject* const parent) : QAbstractListModel(parent) {}
 
+void FeedRowsModel::updateFilterOptions(const QVariantList& source)
+{
+    QSet<QString> signers;
+    QSet<QString> apps;
+    const auto asciiDigit = [](QChar c) { return c >= u'0' && c <= u'9'; };
+    const auto asciiHex = [&asciiDigit](QChar c) {
+        return asciiDigit(c) || (c >= u'a' && c <= u'f');
+    };
+    for (const auto& value : source) {
+        const auto row = value.toMap();
+        auto signer = row.value(QStringLiteral("signerPublicKeyHex")).toString().toLower();
+        if (signer.size() == 66 && signer.startsWith(QStringLiteral("0x"))
+            && std::all_of(signer.cbegin() + 2, signer.cend(), asciiHex))
+            signers.insert(std::move(signer));
+        auto fid = row.value(QStringLiteral("sourceAppFid")).toString();
+        if (!fid.isEmpty() && fid.front() >= u'1' && fid.front() <= u'9'
+            && std::all_of(fid.cbegin() + 1, fid.cend(), asciiDigit))
+            apps.insert(std::move(fid));
+    }
+    auto nextSigners = signers.values();
+    std::sort(nextSigners.begin(), nextSigners.end());
+    auto nextApps = apps.values();
+    // FIDs are decimal strings at the presentation boundary. Sort by
+    // magnitude without converting through QML's floating-point numbers.
+    std::sort(nextApps.begin(), nextApps.end(), [](const QString& a, const QString& b) {
+        return a.size() == b.size() ? a < b : a.size() < b.size();
+    });
+    const bool signersChanged = m_signerKeys != nextSigners;
+    const bool appsChanged = m_appFids != nextApps;
+    m_signerKeys = std::move(nextSigners);
+    m_appFids = std::move(nextApps);
+    if (signersChanged) emit signerKeysChanged();
+    if (appsChanged) emit appFidsChanged();
+}
+
 int FeedRowsModel::count() const noexcept { return static_cast<int>(m_rows.size()); }
 
 int FeedRowsModel::rowCount(const QModelIndex& parent) const

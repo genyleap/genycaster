@@ -4,11 +4,13 @@
 #include <QElapsedTimer>
 #include <QFile>
 #include <QFileInfo>
+#include <QDir>
 #include <QGuiApplication>
 #include <QPointer>
 #include <QQmlComponent>
 #include <QQmlContext>
 #include <QQmlEngine>
+#include <QJSValue>
 #include <QQmlPropertyMap>
 #include <QQuickItem>
 #include <QQuickWindow>
@@ -123,6 +125,83 @@ ScrollBar {}
         controller->insert("stallDiagnosticsEnabled",false);
         QQmlEngine engine;
         engine.rootContext()->setContextProperty("renderingController",controller.get());
+        // Extract the actual production chrome bindings, then exercise them
+        // with both real view types. The inactive reader must own neither
+        // header nor footer, including after repeated layout switches.
+        QFile feedSurface{QFileInfo(wallPath).dir().filePath("FeedSurface.qml")};
+        require(feedSurface.open(QIODevice::ReadOnly));
+        const QString feedQml = QString::fromUtf8(feedSurface.readAll());
+        const auto chromeBindings = [&](const QString& marker) {
+            const auto start = feedQml.indexOf(marker);
+            require(start >= 0);
+            const auto footer = feedQml.indexOf(QStringLiteral("        footer:"), start);
+            require(footer > start);
+            const auto end = feedQml.indexOf(u'\n', footer);
+            require(end > footer);
+            return feedQml.mid(start, end - start);
+        };
+        auto chromeQml = QStringLiteral(R"QML(
+import QtQuick
+import Farcaster.Client 1.0
+import Fixture 1.0
+Window {
+    id: root
+    visible: true
+    width: 640
+    height: 480
+    property bool magazineEnabled: true
+    property bool socialMode: false
+    Component { id: feedHeaderComponent; Item { implicitHeight: 50; height: implicitHeight } }
+    Component { id: feedFooterComponent; Item { implicitHeight: 30; height: implicitHeight } }
+    ListView {
+        objectName: "timelineChrome"
+        anchors.fill: parent
+        visible: !root.magazineEnabled
+        // TIMELINE_CHROME
+    }
+    FeedMasonryView {
+        objectName: "magazineChrome"
+        anchors.fill: parent
+        visible: root.magazineEnabled
+        // MAGAZINE_CHROME
+    }
+}
+)QML");
+        chromeQml.replace(QStringLiteral("        // TIMELINE_CHROME"),
+                          chromeBindings(QStringLiteral("        header: !root.magazineEnabled")));
+        chromeQml.replace(QStringLiteral("        // MAGAZINE_CHROME"),
+                          chromeBindings(QStringLiteral("        header: root.magazineEnabled")));
+        {
+            QQmlComponent chrome{&engine};
+            chrome.setData(chromeQml.toUtf8(), QUrl{});
+            if (chrome.isError()) qWarning().noquote() << chrome.errorString();
+            require(chrome.isReady());
+            std::unique_ptr<QObject> shell{chrome.create()};
+            require(bool(shell));
+            auto* timeline = shell->findChild<QQuickItem*>("timelineChrome");
+            auto* magazine = shell->findChild<QQuickItem*>("magazineChrome");
+            require(timeline && magazine);
+            const auto item = [](QObject* view, const char* name) {
+                return view->property(name).value<QObject*>();
+            };
+            for (const bool magazineEnabled : {true, false, true, false}) {
+                require(shell->setProperty("magazineEnabled", magazineEnabled));
+                auto* active = magazineEnabled ? magazine : timeline;
+                auto* inactive = magazineEnabled ? timeline : magazine;
+                require(QTest::qWaitFor([&] {
+                    return item(active, "headerItem") && item(active, "footerItem")
+                        && !item(inactive, "headerItem") && !item(inactive, "footerItem");
+                }, 3000));
+                require(item(active, "headerItem")->property("height").toReal() == 50);
+                require(item(active, "footerItem")->property("height").toReal() == 30);
+            }
+            require(shell->setProperty("socialMode", true));
+            require(QTest::qWaitFor([&] {
+                return !item(timeline, "headerItem") && !item(magazine, "headerItem")
+                    && item(timeline, "footerItem");
+            }, 3000));
+            qInfo("Feed chrome: exactly one active header/footer across four layout switches");
+        }
         QQmlComponent component{&engine};
         component.setData(R"QML(
 import QtQuick
@@ -134,6 +213,8 @@ Window {
     width: 1040
     height: 600
     FeedRowsModel { id: source; objectName: "sourceRows" }
+    property var signerLabels: source.signerKeys.map(key => key.slice(0, 12))
+    property int selectedAppIndex: source.appFids.indexOf("18446744073709551615")
     FeedMasonryView {
         id: wall
         objectName: "wall"
@@ -178,6 +259,12 @@ Window {
         auto* wall=window->findChild<QQuickItem*>("wall");
         auto* source=window->findChild<FeedRowsModel*>("sourceRows");
         require(wall&&source);
+        source->updateFilterOptions({QVariantMap{
+            {"signerPublicKeyHex", QStringLiteral("0x") + QString(64, u'a')},
+            {"sourceAppFid", "18446744073709551615"}}, QVariantMap{{"sourceAppFid", "2"}}});
+        require(window->property("selectedAppIndex").toInt() == 1);
+        require(window->property("signerLabels").value<QJSValue>().toVariant().toList()
+            == QVariantList{QStringLiteral("0xaaaaaaaaaa")});
         auto* layout=wall->findChild<MasonryWindowModel*>("masonryWindowModel");
         require(layout&&layout->sourceModel()==source);
         require(QTest::qWaitFor([&]{return window->isExposed();},3000));
@@ -272,6 +359,14 @@ Window {
         const auto idleBuffer = wall->property("cacheBuffer").toReal();
         const auto retentionBuffer = wall->property("retentionBuffer").toReal();
         int motionAdmissions{0};
+        int motionRetirements{0};
+        const auto observeRetirement = QObject::connect(layout, &QAbstractItemModel::rowsRemoved,
+            wall, [&](const QModelIndex&, int first, int last) {
+                if (!wall->property("moving").toBool()) return;
+                require(wall->property("retiredSlotsPerPass").toInt() == 1);
+                require(last == first);
+                ++motionRetirements;
+            });
         const auto observeMotion = QObject::connect(layout, &QAbstractItemModel::rowsInserted,
             wall, [&](const QModelIndex&, int first, int last) {
                 if (!wall->property("moving").toBool()) return;
@@ -298,7 +393,10 @@ Window {
         require(wall->property("motionAdmissionBuffer").toReal() == idleBuffer);
         QObject::disconnect(observeMotion);
         require(motionAdmissions > 0);
-        qInfo() << "Magazine flick motionAdmissions" << motionAdmissions;
+        QObject::disconnect(observeRetirement);
+        qInfo() << "Magazine flick motionAdmissions" << motionAdmissions
+                << "motionRetirements" << motionRetirements;
+        require(wall->property("retiredSlotsPerPass").toInt() == 4);
         jump(0);
         require(QTest::qWaitFor([&]{return settled(0);},5000));
         // Force a real skeleton to become ready before its card. After the

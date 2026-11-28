@@ -21,6 +21,7 @@
 #include <QHash>
 #include <QPointer>
 #include <QSet>
+#include <QStringList>
 #include <QVector>
 #include <QVariantList>
 #include <QVariantMap>
@@ -37,6 +38,8 @@ class FeedRowsModel : public QAbstractListModel {
     Q_OBJECT
     QML_NAMED_ELEMENT(FeedRowsModel)
     Q_PROPERTY(int count READ count NOTIFY countChanged)
+    Q_PROPERTY(QStringList signerKeys READ signerKeys NOTIFY signerKeysChanged)
+    Q_PROPERTY(QStringList appFids READ appFids NOTIFY appFidsChanged)
 
 public:
     explicit FeedRowsModel(QObject* parent = nullptr);
@@ -80,8 +83,18 @@ public:
     /** @brief Reconciles a snapshot; returns true if stable row order/count changed. */
     Q_INVOKABLE bool reconcile(const QVariantList& rows);
 
+    /** @brief Collects canonical signer keys and verified application FIDs in
+     * one read-only traversal of the unfiltered source. Unchanged option
+     * lists do not notify QML controls (including their selection models).
+     */
+    Q_INVOKABLE void updateFilterOptions(const QVariantList& source);
+    [[nodiscard]] QStringList signerKeys() const { return m_signerKeys; }
+    [[nodiscard]] QStringList appFids() const { return m_appFids; }
+
 signals:
     void countChanged();
+    void signerKeysChanged();
+    void appFidsChanged();
 
 private:
     friend class MasonryWindowModel;
@@ -95,6 +108,8 @@ private:
     [[nodiscard]] static QVariantMap toMap(const Row& row);
 
     QList<Row> m_rows{};
+    QStringList m_signerKeys{};
+    QStringList m_appFids{};
 };
 
 /*!
