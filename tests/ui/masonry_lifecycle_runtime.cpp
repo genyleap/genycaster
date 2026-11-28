@@ -152,7 +152,7 @@ Window {
                 implicitHeight: parent && parent.rowIndex % 2 === 0 ? 140 : 260
                 height: implicitHeight
                 property real magazinePaintHeight: implicitHeight
-                property bool incubating: wall.holdFixtureCards
+                property bool incubating: wall.holdFixtureCards && parent && parent.rowIndex === 250
                 Loader {
                     asynchronous: true
                     sourceComponent: Component {
@@ -329,7 +329,19 @@ Window {
         },5000));
         // Releasing the skeleton must not rebuild the already presented card.
         require(heldCard && heldSlot);
+        // Hold a nested card incubation across a distant jump. The old
+        // context stays alive, invisible and excluded from viewport lookup
+        // until its completion; no additional slot can replace it early.
+        require(wall->setProperty("holdFixtureCards",true));
+        require(heldSlot->property("retirementProtected").toBool());
         jump(0);
+        require(heldSlot && heldCard && heldSlot->property("retiring").toBool());
+        require(!heldSlot->isVisible() && !heldSlot->isEnabled());
+        require(layout->windowIndexForSource(250) < 0);
+        QTest::qWait(100);
+        require(heldSlot && heldCard);
+        require(wall->setProperty("holdFixtureCards",false));
+        require(QTest::qWaitFor([&]{return !heldSlot && !heldCard;},5000));
         require(QTest::qWaitFor([&]{return settled(0);},5000));
         // Exercise rapid crossings before admission has settled.
         for(const int index:{350,0,470,5,460,0}) jump(index);

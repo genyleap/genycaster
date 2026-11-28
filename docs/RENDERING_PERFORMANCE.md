@@ -826,6 +826,50 @@ Actual Metal timings and the wider Qt engine creation counter remain subject
 to native verification; neither a synthetic fixture nor a warm pool proves
 that all macOS stalls are eliminated.
 
+## GUI backlog: reference hydration and collectible projection
+
+The next Metal trace isolated bursts of QEvent::MetaCall (43) deliveries to
+PresentationBridge: 779.966 ms maximum GUI delivery delay while the
+120-frame pacing P95 remained near 17.72 ms. QEvent::UpdateRequest (77) at
+roughly 16.67 ms includes normal threaded render-loop synchronization and
+cannot be interpreted as 16 ms of application CPU work. Event IDs alone do
+not establish which bridge method caused each delay.
+
+- Background quote/parent hydration now queues ordered, generation-checked
+  evidence for a 12 ms owned timer, at most 24 updates per publication.
+  One pass over each retained feed surface selects only matching references;
+  unmatched rows retain their shared QVariant state. Nested replies and
+  buffered rows receive the evidence too. A principal change clears queued
+  evidence before viewer fields are scrubbed. The synchronous public C++
+  entry point remains available. With 24 targets and 2048 rows, the fixture
+  verifies exactly one rowsChanged and one stateChanged, ordered partial
+  evidence and rejection of an expired generation. Enable
+  genycaster.render.feedmodel.debug for referenceBatch counts and duration.
+- The resolver's native 768-entry collectible decision memo validates the
+  exact semantic fields and actual current per-URL metadata. Non-string
+  evidence (except the boolean reply flag), oversized rows and unsupported
+  variants fall back to the existing predicate. No network work is
+  scheduled by the memo. The 280-row fixture reused 238 decisions after a
+  40-row append and two semantic changes; the native validation took
+  3.010–4.224 ms on the shared Linux host. These are not Metal frame times.
+  FeedSurface deduplicates and projects in one provider-order pass. The
+  canonical QML classification rules and scope semantics are unchanged.
+  The combined production-function QML/native-resolver fixture processed 280
+  rows with identical filter output in 52.921 ms cold and 5.961 ms warm;
+  full predicate calls fell from 280 to zero. This synthetic warm-cache
+  measurement is not a device-frame benchmark.
+- An admitted Magazine slot can protect its identity while its outer card,
+  skeleton or exposed nested incubation is pending. A departed protected
+  slot is still marked retiring, hidden and disabled, and does not free
+  capacity for another card until its protection ends. This preserves the
+  owning QML context across a fast jump; it is not an unbounded offscreen
+  pool. Native model and real QML lifecycle fixtures exercise the boundary.
+
+The macOS engine-destruction counter and the separate worker dispatcher
+warning are not conclusively attributed by this trace. Verify the next
+hardware run with genycaster.qml.teardown.debug enabled. The fixture host
+has no physical GPU; no NEON material or shader changes were made here.
+
 ## Measure on a real device
 
 For macOS, quit the existing process first and start the actual app binary:

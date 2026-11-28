@@ -836,6 +836,18 @@ bool MasonryWindowModel::setViewport(const qreal top, const qreal height,
     return synchronizeWindow(admissionBudget, evictionBudget, evictionTimeBudgetMs, parkedBudget);
 }
 
+void MasonryWindowModel::setRetirementProtected(const QString& key, const bool pending)
+{
+    if (key.isEmpty()) return;
+    if (!pending) {
+        m_retirementProtected.remove(key);
+        return;
+    }
+    // Protection belongs to a live model identity, not a future admission.
+    if (std::ranges::any_of(m_window, [&key](const Slot& slot) { return slot.key == key; }))
+        m_retirementProtected.insert(key);
+}
+
 bool MasonryWindowModel::synchronizeWindow(const int admissionBudget, const int evictionBudget,
                                            const int evictionTimeBudgetMs, const int parkedBudget)
 {
@@ -982,7 +994,10 @@ bool MasonryWindowModel::synchronizeWindow(const int admissionBudget, const int 
     const qint64 deadlineNs = static_cast<qint64>(evictionTimeBudgetMs) * 1'000'000;
     removed = genycaster::ui::detail::evictDepartedRanges(
         static_cast<int>(m_window.size()), evictionBudget,
-        [&](int index) { return desiredKeys.contains(m_window.at(index).key); },
+        [&](int index) {
+            const auto& key = m_window.at(index).key;
+            return desiredKeys.contains(key) || m_retirementProtected.contains(key);
+        },
         [&](int first, int last) {
             measure(evictionNs, [&] {
                 beginRemoveRows({}, first, last);

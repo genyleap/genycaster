@@ -180,6 +180,22 @@ int main(int argc, char** argv)
     pooledWall.setViewport(0, 0, 0, 0, false, false, 0, 0, 0, 4);
     require(pooledWall.count() == 0);
 
+    // A protected departing identity remains in the bounded window, but is
+    // hidden and excluded from lookup until QML signals completion.
+    MasonryWindowModel incubatingWall;
+    incubatingWall.setSourceModel(&batchRows);
+    incubatingWall.relayout(2, 320, 12, 12, 12, false);
+    incubatingWall.setViewport(0, 1000, 0, 0, true);
+    const auto protectedSlot = QPersistentModelIndex{incubatingWall.index(
+        incubatingWall.windowIndexForSource(0), 0)};
+    incubatingWall.setRetirementProtected(QStringLiteral("0"), true);
+    require(incubatingWall.setViewport(distant, 1000, 0, 0, true, false, 3, 4, 5, 4));
+    require(protectedSlot.isValid() && protectedSlot.data(MasonryWindowModel::RetiringRole).toBool());
+    require(incubatingWall.windowIndexForSource(0) < 0);
+    incubatingWall.setRetirementProtected(QStringLiteral("0"), false);
+    for (int pass = 0; pass < 100 && incubatingWall.setViewport(distant, 1000, 0, 0, true, false, 3, 4, 5, 4); ++pass) {}
+    require(!protectedSlot.isValid());
+
     // Production admission budget: visible rows precede prefetch and no
     // transaction creates more than three slots, even after a large jump.
     MasonryWindowModel pacedWall;

@@ -405,6 +405,20 @@ Flickable {
             property bool placed: true
             property bool admitted: true
             readonly property var loadedCard: cardLoader.item
+            // A departed slot must not destroy a QQmlContext that still
+            // owns an asynchronous card or skeleton. Finish the admitted
+            // incubation invisibly, then release its bounded model slot.
+            readonly property bool retirementProtected: cardLoader.status === Loader.Loading
+                || visiblePlaceholder.status === Loader.Loading
+                || (!!loadedCard && loadedCard.incubating === true)
+            function publishRetirementProtection() {
+                if (!stableKey || (typeof renderingController !== "undefined" && renderingController
+                        && renderingController.shuttingDown === true))
+                    return
+                layoutModel.setRetirementProtected(stableKey, retirementProtected)
+                if (!retirementProtected && retiring && !parked) view.scheduleAdmission()
+            }
+            onRetirementProtectedChanged: publishRetirementProtection()
             readonly property real paintedHeight: !loadedCard ? 0
                 : loadedCard.resolvedHeight !== undefined
                   ? Number(loadedCard.resolvedHeight || 0)
@@ -507,6 +521,7 @@ Flickable {
                 }
             }
             Component.onCompleted: {
+                publishRetirementProtection()
                 if (intersectsViewport) markExposed()
                 if (presentationEligible) presentationCommit.start()
                 // Avoid a synchronous QVariant/JS height estimate inside
@@ -573,7 +588,7 @@ Flickable {
                 // Idle cleanup releases only a completed, faded skeleton.
                 property bool requested: false
                 readonly property bool needed: slot.placed && slot.intersectsViewport
-                    && !slot.cardReady
+                    && !slot.cardReady && !slot.retiring
                 function requestIfNeeded() {
                     if (needed && !(typeof renderingController !== "undefined"
                             && renderingController && renderingController.shuttingDown === true))

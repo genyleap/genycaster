@@ -20,6 +20,7 @@
 #include <QList>
 #include <QHash>
 #include <QPointer>
+#include <QSet>
 #include <QVector>
 #include <QVariantList>
 #include <QVariantMap>
@@ -158,6 +159,12 @@ public:
                                  int admissionBudget = 0, int evictionBudget = 0,
                                  int evictionTimeBudgetMs = 0, int parkedBudget = 0);
 
+    /** @brief Defers eviction of an admitted identity until its QML incubation settles.
+     * The retiring delegate remains invisible and disabled; no replacement
+     * can consume its slot until this protection is released.
+     */
+    Q_INVOKABLE void setRetirementProtected(const QString& key, bool pending);
+
     /** @brief Records a width/revision-specific estimate or exact painted height. */
     Q_INVOKABLE bool retainHeight(const QString& key, const QString& revision,
                                  qreal width, qreal height, bool measured, bool transient = false);
@@ -216,6 +223,7 @@ private:
     QVector<Slot> m_geometry{};
     QHash<QString, int> m_indexByKey{};
     QVector<Slot> m_window{};
+    QSet<QString> m_retirementProtected{};
     QVector<QVector<int>> m_lanes{};
     QHash<QString, qreal> m_heightSamples{};
     // The transient map contains only the current resize width. Do not evict
