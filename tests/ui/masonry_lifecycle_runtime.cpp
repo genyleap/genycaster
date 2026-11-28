@@ -381,8 +381,10 @@ Window {
                     ++motionAdmissions;
                 }
             });
+        // Exercise eviction, not just admission inside the retention margin.
+        require(wall->setProperty("flickDeceleration", 650.0));
         require(QMetaObject::invokeMethod(wall, "flick", Q_ARG(qreal, 0.0),
-                                          Q_ARG(qreal, -1800.0)));
+                                          Q_ARG(qreal, -2200.0)));
         require(QTest::qWaitFor([&] {
             return wall->property("moving").toBool()
                 && wall->property("motionAdmissionBuffer").isValid()
@@ -392,7 +394,7 @@ Window {
         require(QTest::qWaitFor([&] { return !wall->property("moving").toBool(); }, 5000));
         require(wall->property("motionAdmissionBuffer").toReal() == idleBuffer);
         QObject::disconnect(observeMotion);
-        require(motionAdmissions > 0);
+        require(motionAdmissions > 0 && motionRetirements > 0);
         QObject::disconnect(observeRetirement);
         qInfo() << "Magazine flick motionAdmissions" << motionAdmissions
                 << "motionRetirements" << motionRetirements;

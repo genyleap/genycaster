@@ -1918,9 +1918,13 @@ Item {
         }
         readonly property bool sectionRow: Boolean(payload && payload._genySection)
         readonly property bool incubating: status === Loader.Loading || item === null
-        readonly property real reservedHeight: root.rowIncubationHeight(
-                                                   payload, presentationKind,
-                                                   mediaLayoutKind, width)
+        // The estimate is only evidence until a real content height exists.
+        // Do not re-scan text/embeds and call the media classifier on every
+        // reaction, hydrated preview, theme metric or width change of a
+        // loaded card. Its measured geometry remains authoritative.
+        readonly property real reservedHeight: !rowDelegate.incubating && rowDelegate.resolvedHeight > 0
+            ? rowDelegate.resolvedHeight : root.rowIncubationHeight(
+                payload, presentationKind, mediaLayoutKind, width)
         readonly property real resolvedHeight: item
             ? Math.max(0, Number(item.implicitHeight || 0),
                 rowDelegate.magazineRow ? Number(item.magazinePaintHeight || 0) : 0)
@@ -1973,7 +1977,14 @@ Item {
         onReservedHeightChanged: rowDelegate.synchronizeHeight()
         onResolvedHeightChanged: rowDelegate.synchronizeHeight()
         onLoaded: rowDelegate.synchronizeHeight()
-        onStableKeyChanged: rowDelegate.committedHeight = rowDelegate.reservedHeight
+        onStableKeyChanged: {
+            // A pooled delegate may still report the outgoing cast's measured
+            // height while its roles are being assigned. Reserve the incoming
+            // identity explicitly; the loaded/reused content then owns height.
+            rowDelegate.committedHeight = root.rowIncubationHeight(
+                root.payloadForStableKey(rowDelegate.stableKey),
+                rowDelegate.presentationKind, rowDelegate.mediaLayoutKind, rowDelegate.width)
+        }
 
         // An asynchronous delegate may still be incubating when a fast
         // flick brings its slot on screen. Show a real cast-shaped loading

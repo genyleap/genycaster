@@ -3400,9 +3400,9 @@ Item {
                 const revision = profileCastDelegate.revisionKey
                 return root.payloadForStableKey(profileCastDelegate.stableKey)
             }
-            readonly property real reservedHeight: root.rowIncubationHeight(
-                                                       profileCastDelegate.modelData,
-                                                       profileCastDelegate.width)
+            readonly property real reservedHeight: profileCastLoader.status === Loader.Ready
+                && profileCastDelegate.resolvedHeight > 0 ? profileCastDelegate.resolvedHeight
+                : root.rowIncubationHeight(profileCastDelegate.modelData, profileCastDelegate.width)
             readonly property real resolvedHeight: profileCastLoader.item
                                                    && profileCastLoader.item.implicitHeight > 0
                                                    ? profileCastLoader.item.implicitHeight : 0
@@ -3426,10 +3426,14 @@ Item {
             width: root.compact ? profileList.width : root.profileContentWidth
             height: Math.max(1, committedHeight)
             ListView.onPooled: profileCastDelegate.visible = false
-            ListView.onReused: profileCastDelegate.visible = true
+            ListView.onReused: {
+                profileCastDelegate.visible = true
+                profileCastDelegate.synchronizeHeight()
+            }
             onReservedHeightChanged: profileCastDelegate.synchronizeHeight()
             onResolvedHeightChanged: profileCastDelegate.synchronizeHeight()
-            onStableKeyChanged: profileCastDelegate.committedHeight = profileCastDelegate.reservedHeight
+            onStableKeyChanged: profileCastDelegate.committedHeight = root.rowIncubationHeight(
+                root.payloadForStableKey(profileCastDelegate.stableKey), profileCastDelegate.width)
 
             CastSkeleton {
                 anchors.left: parent.left
@@ -3444,6 +3448,7 @@ Item {
                 id: profileCastLoader
                 anchors.fill: parent
                 asynchronous: true
+                onLoaded: profileCastDelegate.synchronizeHeight()
                 sourceComponent: Component {
                     CastItem {
                         implicitWidth: profileCastDelegate.width
@@ -3466,7 +3471,7 @@ Item {
             }
 
             Connections {
-                target: profileList
+                target: profileCastDelegate.visible ? profileList : null
                 function onMovingChanged() {
                     if (!profileList.moving)
                         profileCastDelegate.synchronizeHeight()

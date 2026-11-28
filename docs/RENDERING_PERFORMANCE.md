@@ -900,11 +900,39 @@ four; idle retirement retains its prior count cap and 5 ms cooperative
 deadline. This caps destructive work per transaction rather than claiming
 that a single QML destruction is cheap. Fast disjoint jumps, same-identity
 pooling, protected incubation and destination-first admission remain covered
-by the native lifecycle fixture. The short flick produced ten admissions
-but no retirements; a longer motion-retirement test was not completed on
-the contended host. The actual retirement cost and long-flick readiness
-must therefore be measured separately. No cross-identity rich-object
-reassignment or NEON material change is introduced.
+by the native lifecycle fixture. The extended real Flickable test uses
+2200 px/s and a 650 px/s² test-only deceleration. Three consecutive runs
+each retired 32 identities during motion, with one removal per transaction
+and a maximum of 35 slots. Settled 500-row jump median readiness was
+109.675–116.775 ms on that host; workload and load differ from earlier
+runs, so this is not a controlled frame-time speedup. No cross-identity
+rich-object reassignment or NEON material change is introduced.
+
+## Reference revisions and measured delegate geometry
+
+Live reference hydration now stamps actual changed rows with a compact
+process-local transaction revision rather than concatenating selected quote
+fields. The previous string conflated two different media URLs with equal
+embed count and omitted viewer-only changes. The runtime regression first
+failed on the old implementation, then passed for feed rows and nested
+thread replies. Unchanged unrelated rows and duplicate completions remain
+inert; a reply change does not unnecessarily stamp its root cast. This
+change covers live batches, including their cache-overlay fallback; it
+does not redesign structural revisions for provider snapshots.
+
+The production FeedRow and Profile timeline delegate no longer evaluate
+the text/embed height estimator once real content is ready. The incoming
+identity still receives a provisional reservation on reuse; the measured
+height wins on load/reuse and later content growth. Pooled profile rows
+no longer subscribe to the active reader's movement signal.
+
+The actual QML-engine fixture observed 40 redundant estimates for 40
+reaction-only revisions before the FeedRow fix, and zero afterwards.
+The extended Profile fixture reproduced a stale 600-pixel reservation
+on a ready 120-pixel reused card; after the fix it reports 120/120,
+zero estimates for 40 reaction-only revisions, correct growth to 210,
+and stable identity/height through repeated ListView recycling.
+These operation counts and fixture dimensions are not GPU frame times.
 
 ## Measure on a real device
 

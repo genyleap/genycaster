@@ -13,6 +13,11 @@ const start = source.indexOf('    component FeedRow: Loader {');
 const end = source.indexOf('\n\n    Component {\n        id: feedFooterComponent', start);
 assert.ok(start >= 0 && end > start);
 const feedRow = source.slice(start, end);
+const profile = readFileSync(new URL('../../ui/components/profile/ProfileSurface.qml', import.meta.url), 'utf8');
+const profileStart = profile.indexOf('        delegate: Item {\n            id: profileCastDelegate');
+const profileEnd = profile.indexOf('\n        footer: profileFooterComponent', profileStart);
+assert.ok(profileStart >= 0 && profileEnd > profileStart);
+const profileRow = profile.slice(profileStart, profileEnd);
 const directory = mkdtempSync(join(tmpdir(), 'genycaster-feed-geometry-'));
 try {
     writeFileSync(join(directory, 'qmldir'), 'singleton Theme 1.0 Theme.qml\n');
@@ -58,6 +63,7 @@ Item {
     signal mediaRequested(var mediaItems, int index)
     signal authenticationRequested()
 }`);
+    writeFileSync(join(directory, 'CastItem.qml'), 'import QtQuick\nSemanticFeedItem {}');
     writeFileSync(join(directory, 'tst_FeedGeometry.qml'), `import QtQuick
 import QtTest
 Item {
@@ -70,9 +76,18 @@ Item {
     property real accountFid: 0
     property string geometryAnchorKey: ""
     property var payloads: ({})
+    property bool profileTesting: false
+    property real profileContentX: 0
+    property real profileContentWidth: 420
     QtObject { id: magazineView }
+    QtObject { id: profileMagazineView }
     function payloadForStableKey(key) { return payloads[key] || ({}) }
-    function rowIncubationHeight() { return 600 }
+    property var estimateCalls: ({})
+    function rowIncubationHeight(payload) {
+        const key = String(payload.castId || "")
+        estimateCalls[key] = (estimateCalls[key] || 0) + 1
+        return 600
+    }
     function rememberVisibleGeometry() {}
     function sectionTitle(key) { return key }
     Timer { id: geometryRestoreTimer }
@@ -86,6 +101,17 @@ Item {
         delegate: FeedRow {}
 ${feedRow}
     }
+    ListModel { id: profileRows }
+    ListView {
+        id: profileList
+        width: 420; height: 600
+        z: 1
+        visible: root.profileTesting
+        model: root.profileTesting ? profileRows : null
+        reuseItems: true
+        cacheBuffer: 100
+${profileRow}
+    }
     TestCase {
         name: "ProductionFeedRowGeometry"
         when: windowShown
@@ -98,7 +124,11 @@ ${feedRow}
             tryCompare(readList, "count", 120)
             tryVerify(function() { const row = readList.itemAtIndex(0); return row && !row.incubating })
         }
-        function cleanup() { readList.cancelFlick() }
+        function cleanup() {
+            readList.cancelFlick()
+            profileList.cancelFlick()
+            root.profileTesting = false
+        }
         function test_measured_height_replaces_reservation_during_flick() {
             readList.positionViewAtIndex(40, ListView.Beginning)
             tryVerify(function() { const row = readList.itemAtIndex(40); return row && !row.incubating })
@@ -120,6 +150,69 @@ ${feedRow}
             stableRows.setProperty(60, "revisionKey", "hydrated")
             tryCompare(row, "resolvedHeight", 410)
             compare(row.height, 410, "outer row and loaded content share one measured height")
+        }
+        function test_profile_ready_revision_and_reuse() {
+            for (let i = 0; i < 120; ++i) {
+                root.payloads["profile:" + i] = {castId: "p" + i, measuredHeight: 120}
+                profileRows.append({stableKey: "profile:" + i, revisionKey: "initial"})
+            }
+            root.profileTesting = true
+            tryCompare(profileList, "count", 120)
+            profileList.positionViewAtIndex(20, ListView.Beginning)
+            tryVerify(function() {
+                const row = profileList.itemAtIndex(20)
+                return row && row.resolvedHeight > 0
+            })
+            const row = profileList.itemAtIndex(20)
+            console.info("Profile ready geometry: " + row.height + " / " + row.resolvedHeight)
+            const before = root.estimateCalls["p20"] || 0
+            for (let i = 0; i < 40; ++i) {
+                root.payloads["profile:20"] = {castId: "p20", measuredHeight: 120, likes: i + 1}
+                profileRows.setProperty(20, "revisionKey", "reaction:" + i)
+                compare(row.modelData.likes, i + 1)
+            }
+            compare(row.height, 120)
+            const calls = (root.estimateCalls["p20"] || 0) - before
+            console.info("Ready profile row: 40 revisions, " + calls + " height estimates")
+            compare(calls, 0)
+            root.payloads["profile:20"] = {castId: "p20", measuredHeight: 210}
+            profileRows.setProperty(20, "revisionKey", "expanded")
+            tryCompare(row, "height", 210)
+
+            const observed = []
+            let reused = false
+            for (const index of [0,8,16,24,32,40,48,32,16,0]) {
+                profileList.positionViewAtIndex(index, ListView.Beginning)
+                tryVerify(function() {
+                    const current = profileList.itemAtIndex(index)
+                    return current && current.resolvedHeight > 0 && current.height === current.resolvedHeight
+                })
+                const current = profileList.itemAtIndex(index)
+                for (const previous of observed)
+                    if (previous.row === current && previous.key !== current.stableKey) reused = true
+                observed.push({row: current, key: current.stableKey})
+                compare(current.stableKey, "profile:" + index)
+                compare(current.modelData.castId, "p" + index)
+                compare(current.height, 120)
+                verify(current.visible)
+                wait(25)
+            }
+            verify(reused, "profile fixture must exercise the real ListView reuse pool")
+        }
+        function test_ready_revision_does_not_reestimate_height() {
+            readList.positionViewAtIndex(20, ListView.Beginning)
+            tryVerify(function() { const row = readList.itemAtIndex(20); return row && !row.incubating })
+            const row = readList.itemAtIndex(20)
+            const before = root.estimateCalls["20"] || 0
+            for (let i = 0; i < 40; ++i) {
+                root.payloads["cast:20"] = {castId: "20", measuredHeight: 90, likes: i + 1}
+                stableRows.setProperty(20, "revisionKey", "reaction:" + i)
+                compare(row.item.modelData.likes, i + 1)
+            }
+            compare(row.height, row.resolvedHeight)
+            const calls = (root.estimateCalls["20"] || 0) - before
+            console.info("Ready row: 40 revisions, " + calls + " height estimates")
+            compare(calls, 0, "a measured row needs no estimate for reaction-only revisions")
         }
         function test_reused_rows_match_current_identity_and_geometry() {
             const observed = []
