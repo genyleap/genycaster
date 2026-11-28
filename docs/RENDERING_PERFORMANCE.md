@@ -1071,6 +1071,44 @@ sheet owns both behaviors. Real QML geometry tests assert ready skeleton
 loaders have no item, measured heights and reused identities remain
 correct. No change to NEON materials or reflection capture fidelity.
 
+## Separate slot publication from rich Loader activation
+
+The stable 572675ac device trace contained a 64.7687 ms aggregate
+`publishMs` (with planning 0.018083 ms, eviction 4.91671 ms) followed
+by a 67.0332 ms delivery gap. The aggregate did not identify which
+observer dominated. The model now logs separate `roleMs`, `insertMs`,
+and `moveMs` (moves are now included in publishMs). These are synchronous
+CPU/model observer spans, not exclusive GPU measurements.
+
+A real Qt Repeater can begin both asynchronous Loader incubations within
+endInsertRows. The new regression observed active Loaders during
+rowsInserted on the previous implementation and failed as intended.
+Slots now start with both rich Loaders inactive. A view-owned, coalesced
+Qt.callLater starts the nearest live candidates only after the model
+transaction returns. If publication used the cooperative 5 ms budget,
+or the start batch has more work remaining, a 16 ms Timer yields before
+continuation. The batch starts at most three cards and stops after a
+slow activation, using a steady-clock C++ timestamp. Hidden/retiring
+unstarted slots are not admitted, and existing incubation is not
+canceled. Height estimates on identity/revision notifications are also
+deferred through the existing measurement timer. Slow start batches are
+reported as magazine.startCard; as with all cooperative scheduling, one
+individual synchronous activation can exceed its budget.
+
+Three baseline Release fixture runs gave settled jump medians
+111.365/111.345/110.108 ms. One-start-per-tick experiment regressed to
+157.214/156.766/158.768 ms and was discarded. The timer-only three-start
+batch varied from 125.255 to 160.294 ms and was refined. The final
+coalesced initial start gave 121.330/121.778/121.226 ms, 117 newly
+published slots with both loaders inactive per run, four warm objects
+reused, 42 motion admissions and 32 retirements, max 35–36 slots.
+The approximately 10 ms observed readiness cost is a scheduling tradeoff,
+not a demonstrated device speedup. Deterministic supplemental tests inject
+a 12 ms start and verify that only one candidate starts before yielding,
+then the next turn admits no more than three, in viewport-distance order.
+Physical Metal qualification and the attribution of the original 64 ms
+span remain open. No NEON or VSync settings changed.
+
 ## Lightweight regressions
 
 ```sh

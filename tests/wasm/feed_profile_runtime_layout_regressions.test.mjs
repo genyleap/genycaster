@@ -37,7 +37,9 @@ test('Magazine shows a bounded skeleton for truly visible slots awaiting their d
     const placeholder = wall.slice(wall.indexOf('id: visiblePlaceholder'),
         wall.indexOf('id: cardLoader'));
     assert.match(placeholder, /active: requested/);
-    assert.match(placeholder, /needed: slot\.placed && slot\.intersectsViewport\s*&& !slot\.cardReady/);
+    assert.match(placeholder, /needed: slot\.admitted && slot\.placed && slot\.intersectsViewport\s*&& !slot\.cardReady/);
+    assert.match(wall, /property bool admitted: false/);
+    assert.match(wall, /onItemAdded: \(index, item\) => view\.scheduleCardStart\(\)/);
     assert.match(placeholder, /visible: slot\.intersectsViewport/);
     assert.match(wall, /y \+ height > view\.contentY && y < view\.contentY \+ view\.height/);
     assert.match(placeholder, /!slot\.cardReady\s*&& status === Loader\.Ready/);

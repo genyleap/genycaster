@@ -202,11 +202,16 @@ Flickable {
                 && renderingController.stallDiagnosticsEnabled === true
                 ? renderingController.diagnosticClockMs() : -1
         admissionTimer.stop()
+        const publicationStart = layoutModel.admissionClockMs()
         const more = layoutModel.setViewport(contentY, height, motionAdmissionBuffer, retentionBuffer,
                                 view.visible && positioned && height > 0,
                                 view.resizeInProgress, view.newSlotsPerPass,
                                 view.retiredSlotsPerPass, view.retirementTimeBudgetMs,
                                 Qt.platform.os === "wasm" ? 2 : 4)
+        // If publishing the slot shells already exhausted the budget, do
+        // not start their rich subtrees before yielding to the frame clock.
+        if (cardStartQueued && layoutModel.admissionClockMs() - publicationStart >= retirementTimeBudgetMs)
+            cardStartTimer.start()
         if (more)
             scheduleAdmission()
         if (admissionStart >= 0)
@@ -318,6 +323,7 @@ Flickable {
         if (!visible) {
             resizeSettleTimer.stop()
             admissionTimer.stop()
+            cardStartTimer.stop()
             layoutTimer.stop()
             placeholderCleanupTimer.stop()
             resizeInProgress = false
@@ -326,6 +332,7 @@ Flickable {
             scheduleAdmission()
         } else {
             scheduleLayout()
+            scheduleCardStart()
         }
     }
     onCacheBufferChanged: scheduleAdmission()
@@ -341,6 +348,55 @@ Flickable {
     // Yield between bounded admission transactions; explicit geometry
     // commits can still admit an initial batch without waiting for a timer.
     Timer { id: admissionTimer; interval: 16; onTriggered: view.updateAdmissions() }
+
+    // Repeater publishes only inexpensive slot shells. Begin the two rich
+    // Loader incubations after the native model transaction has returned.
+    // Coalesce the first request without an extra frame of latency; a
+    // costly publication or unfinished start batch yields to the frame clock.
+    // Neither callback retains individual slots across event turns.
+    property bool cardStartQueued: false
+    function scheduleCardStart() {
+        if (!visible || cardStartQueued || cardStartTimer.running
+                || (typeof renderingController !== "undefined" && renderingController
+                    && renderingController.shuttingDown === true))
+            return
+        cardStartQueued = true
+        Qt.callLater(view.startCards)
+    }
+    Timer { id: cardStartTimer; interval: 16; onTriggered: view.startCards() }
+    function startCards() {
+        cardStartQueued = false
+        if (!view.visible || cardStartTimer.running || (typeof renderingController !== "undefined"
+                && renderingController && renderingController.shuttingDown === true))
+            return
+        const turnStart = layoutModel.admissionClockMs()
+        const candidates = []
+        for (let i = 0; i < slots.count; ++i) {
+            const candidate = slots.itemAt(i)
+            if (!candidate || candidate.retiring || candidate.admitted) continue
+            const distance = Math.max(0, view.contentY - candidate.y - candidate.height,
+                candidate.y - view.contentY - view.height)
+            candidates.push({ slot: candidate, distance: distance })
+        }
+        candidates.sort((a, b) => a.distance - b.distance
+            || a.slot.sourceIndex - b.slot.sourceIndex)
+        const start = typeof renderingController !== "undefined" && renderingController
+                && renderingController.stallDiagnosticsEnabled === true
+            ? renderingController.diagnosticClockMs() : -1
+        let started = 0
+        for (let i = 0; i < candidates.length && started < view.newSlotsPerPass; ++i) {
+            const slot = candidates[i].slot
+            if (!slot || slot.retiring || slot.admitted) continue
+            if (!view.visible) break
+            slot.admitted = true
+            ++started
+            if (layoutModel.admissionClockMs() - turnStart >= view.retirementTimeBudgetMs)
+                break
+        }
+        if (start >= 0 && started > 0)
+            renderingController.recordUiOperation("magazine.startCard", start, started)
+        if (candidates.length > started && view.visible) cardStartTimer.start()
+    }
 
     // A skeleton is only needed until its card has been revealed. Retain
     // pending incubation across viewport crossings, but release completed
@@ -379,6 +435,7 @@ Flickable {
     Repeater {
         id: slots
         model: layoutModel
+        onItemAdded: (index, item) => view.scheduleCardStart()
         delegate: Item {
             id: slot
             objectName: "masonrySlot"
@@ -394,6 +451,7 @@ Flickable {
             required property bool parked
             onRetiringChanged: {
                 if (!retiring) {
+                    if (!admitted) view.scheduleCardStart()
                     widthMeasureTimer.restart()
                     if (cardReady) view.schedulePlaceholderCleanup()
                 }
@@ -407,7 +465,9 @@ Flickable {
             // row has settled over another event-loop/frame boundary.
             property bool revisionSettling: false
             property bool placed: true
-            property bool admitted: true
+            // Latched for this identity. Leaving the viewport never cancels
+            // an incubator that has already started.
+            property bool admitted: false
             readonly property var loadedCard: cardLoader.item
             // A departed slot must not destroy a QQmlContext that still
             // owns an asynchronous card or skeleton. Finish the admitted
@@ -537,7 +597,7 @@ Flickable {
                 if (presentationEligible) presentationCommit.restart()
                 everExposed = view.wasMediaRowExposed(stableKey)
                 if (intersectsViewport) markExposed()
-                offerEstimate()
+                widthMeasureTimer.restart()
             }
             onRevisionKeyChanged: {
                 revisionSettling = true
@@ -547,7 +607,7 @@ Flickable {
                 // A like/recast changes the row revision but not the cast's
                 // text/media geometry. Retain its old painted height until
                 // the updated content reports its own implicitHeight.
-                if (!(previousPaintedHeight > 0)) offerEstimate()
+                if (!(previousPaintedHeight > 0)) widthMeasureTimer.restart()
             }
             onWidthChanged: {
                 // Measure the actual rewrapped card after Qt Layout has
@@ -591,7 +651,7 @@ Flickable {
                 // Viewport crossings never cancel an in-flight incubator.
                 // Idle cleanup releases only a completed, hidden skeleton.
                 property bool requested: false
-                readonly property bool needed: slot.placed && slot.intersectsViewport
+                readonly property bool needed: slot.admitted && slot.placed && slot.intersectsViewport
                     && !slot.cardReady && !slot.retiring
                 function requestIfNeeded() {
                     if (needed && !(typeof renderingController !== "undefined"

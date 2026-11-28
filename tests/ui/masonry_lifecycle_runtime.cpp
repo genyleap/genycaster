@@ -278,8 +278,24 @@ Window {
         auto* layout=wall->findChild<MasonryWindowModel*>("masonryWindowModel");
         require(layout&&layout->sourceModel()==source);
         require(QTest::qWaitFor([&]{return window->isExposed();},3000));
-        require(source->reconcile(sourceRows(500,"fixture:")));
         const auto slotItems=[&]{return namedItems(wall,"masonrySlot");};
+        int deferredStarts = 0;
+        QObject::connect(layout, &QAbstractItemModel::rowsInserted, wall,
+            [&](const QModelIndex&, int first, int last) {
+                for (int i = first; i <= last; ++i) {
+                    const auto key = layout->index(i, 0).data(MasonryWindowModel::StableKeyRole).toString();
+                    for (auto* slot : slotItems()) {
+                        if (slot->property("stableKey").toString() != key) continue;
+                        const auto* card = slot->findChild<QQuickItem*>("masonryCast");
+                        const auto* skeleton = slot->findChild<QQuickItem*>("masonrySkeleton");
+                        require(card && skeleton);
+                        require(!card->property("active").toBool());
+                        require(!skeleton->property("active").toBool());
+                        ++deferredStarts;
+                    }
+                }
+            });
+        require(source->reconcile(sourceRows(500,"fixture:")));
         auto settled=[&](const int index) {
             const auto liveSlots=slotItems();
             if(layout->windowIndexForSource(index)<0 || liveSlots.size()!=layout->count()) return false;
@@ -340,6 +356,8 @@ Window {
             require(layout->count()<70);
         }
         require(synchronousAdmissions > 0);
+        require(deferredStarts > 0);
+        qInfo() << "Magazine deferred rich Loader starts outside rowsInserted:" << deferredStarts;
         // A nearby reversal returns the original live object instead of
         // destroying it and reconstructing its rich delegate tree.
         // Make this phase independent of the earlier cold-jump timings.

@@ -10,6 +10,7 @@
 #include <QElapsedTimer>
 #include <QLoggingCategory>
 
+#include <chrono>
 #include <limits>
 
 namespace {
@@ -915,6 +916,12 @@ bool MasonryWindowModel::setViewport(const qreal top, const qreal height,
     return synchronizeWindow(admissionBudget, evictionBudget, evictionTimeBudgetMs, parkedBudget);
 }
 
+double MasonryWindowModel::admissionClockMs() const noexcept
+{
+    return std::chrono::duration<double, std::milli>(
+        std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+
 void MasonryWindowModel::setRetirementProtected(const QString& key, const bool pending)
 {
     if (key.isEmpty()) return;
@@ -933,7 +940,8 @@ bool MasonryWindowModel::synchronizeWindow(const int admissionBudget, const int 
     const bool tracing = masonryWorkLog().isDebugEnabled();
     QElapsedTimer workClock;
     if (tracing) workClock.start();
-    qint64 planningNs = 0, evictionNs = 0, updateNs = 0;
+    qint64 planningNs = 0, evictionNs = 0, roleNs = 0, insertNs = 0, moveNs = 0;
+    const auto publishNs = [&] { return roleNs + insertNs + moveNs; };
     int removed = 0, inserted = 0;
     const auto measure = [&workClock, tracing](qint64& sum, auto&& action) {
         const auto start = tracing ? workClock.nsecsElapsed() : 0;
@@ -1142,7 +1150,7 @@ bool MasonryWindowModel::synchronizeWindow(const int admissionBudget, const int 
         int firstRetiring = -1;
         const auto flushRetiring = [&](const int last) {
             if (firstRetiring < 0) return;
-            measure(updateNs, [&] {
+            measure(roleNs, [&] {
                 emit dataChanged(createIndex(firstRetiring, 0), createIndex(last, 0), {RetiringRole, ParkedRole});
             });
             firstRetiring = -1;
@@ -1160,7 +1168,7 @@ bool MasonryWindowModel::synchronizeWindow(const int admissionBudget, const int 
             if (!desiredKeys.contains(current.key)) continue;
             const auto source = m_indexByKey.constFind(current.key);
             if (source != m_indexByKey.cend()) {
-                measure(updateNs, [&] { updateWindowSlot(i, desiredSlot(*source)); });
+                measure(roleNs, [&] { updateWindowSlot(i, desiredSlot(*source)); });
             }
         }
         flushRetiring(count() - 1);
@@ -1181,7 +1189,7 @@ bool MasonryWindowModel::synchronizeWindow(const int admissionBudget, const int 
         std::sort(entering.begin(), entering.end());
         if (!entering.isEmpty()) {
             const int first = static_cast<int>(m_window.size());
-            measure(updateNs, [&] {
+            measure(insertNs, [&] {
                 beginInsertRows({}, first, first + static_cast<int>(entering.size()) - 1);
                 for (const int sourceIndex : std::as_const(entering)) {
                     auto& desired = m_geometry[sourceIndex];
@@ -1197,7 +1205,10 @@ bool MasonryWindowModel::synchronizeWindow(const int admissionBudget, const int 
         if (previousCount != m_window.size()) emit countChanged();
         if (tracing && workClock.elapsed() >= 8)
             qCDebug(masonryWorkLog) << "window" << "planningMs" << static_cast<double>(planningNs) / 1e6
-                << "evictionMs" << static_cast<double>(evictionNs) / 1e6 << "publishMs" << static_cast<double>(updateNs) / 1e6
+                << "evictionMs" << static_cast<double>(evictionNs) / 1e6 << "publishMs" << static_cast<double>(publishNs()) / 1e6
+                << "roleMs" << static_cast<double>(roleNs) / 1e6
+                << "insertMs" << static_cast<double>(insertNs) / 1e6
+                << "moveMs" << static_cast<double>(moveNs) / 1e6
                 << "removed" << removed << "inserted" << inserted
                 << "admissionThrottled" << admissionThrottled
                 << "admissionOnly" << admissionOnly
@@ -1226,10 +1237,12 @@ bool MasonryWindowModel::synchronizeWindow(const int admissionBudget, const int 
                 }
             }
             if (found >= 0) {
-                if (beginMoveRows({}, found, found, {}, index)) {
-                    m_window.move(found, index);
-                    endMoveRows();
-                }
+                measure(moveNs, [&] {
+                    if (beginMoveRows({}, found, found, {}, index)) {
+                        m_window.move(found, index);
+                        endMoveRows();
+                    }
+                });
             } else {
                 // Batch consecutive new identities into one model signal.
                 // QML still receives the exact roles and order for every row.
@@ -1237,7 +1250,7 @@ bool MasonryWindowModel::synchronizeWindow(const int admissionBudget, const int 
                 while (end + 1 < admitted.size()
                        && !existingKeys.contains(m_geometry.at(admitted.at(end + 1)).key))
                     ++end;
-                measure(updateNs, [&] {
+                measure(insertNs, [&] {
                     beginInsertRows({}, index, end);
                     m_window.insert(index, end - index + 1, Slot{});
                     for (int i = index; i <= end; ++i) {
@@ -1250,13 +1263,15 @@ bool MasonryWindowModel::synchronizeWindow(const int admissionBudget, const int 
                 continue;
             }
         }
-        measure(updateNs, [&] { updateWindowSlot(index, desired); });
+        measure(roleNs, [&] { updateWindowSlot(index, desired); });
         ++index;
     }
     if (index < m_window.size()) {
-        beginRemoveRows({}, index, count() - 1);
-        m_window.resize(index);
-        endRemoveRows();
+        measure(evictionNs, [&] {
+            beginRemoveRows({}, index, count() - 1);
+            m_window.resize(index);
+            endRemoveRows();
+        });
     }
     if (admissionOnly)
         m_deferredAdmissionCredit = morePending
@@ -1265,7 +1280,10 @@ bool MasonryWindowModel::synchronizeWindow(const int admissionBudget, const int 
         emit countChanged();
     if (tracing && workClock.elapsed() >= 8)
         qCDebug(masonryWorkLog) << "window" << "planningMs" << static_cast<double>(planningNs) / 1e6
-            << "evictionMs" << static_cast<double>(evictionNs) / 1e6 << "publishMs" << static_cast<double>(updateNs) / 1e6
+            << "evictionMs" << static_cast<double>(evictionNs) / 1e6 << "publishMs" << static_cast<double>(publishNs()) / 1e6
+            << "roleMs" << static_cast<double>(roleNs) / 1e6
+            << "insertMs" << static_cast<double>(insertNs) / 1e6
+            << "moveMs" << static_cast<double>(moveNs) / 1e6
             << "removed" << removed << "inserted" << inserted
             << "admissionThrottled" << admissionThrottled
             << "admissionOnly" << admissionOnly

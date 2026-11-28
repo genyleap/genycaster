@@ -182,6 +182,9 @@ public:
                                  int admissionBudget = 0, int evictionBudget = 0,
                                  int evictionTimeBudgetMs = 0, int parkedBudget = 0);
 
+    /** @brief Monotonic milliseconds for the cooperative card-start budget. */
+    Q_INVOKABLE [[nodiscard]] double admissionClockMs() const noexcept;
+
     /** @brief Defers eviction of an admitted identity until its QML incubation settles.
      * The retiring delegate remains invisible and disabled; no replacement
      * can consume its slot until this protection is released.
