@@ -101,8 +101,31 @@ run the manual `macos-signing-smoke.yml` workflow on main, selecting
 `arm64` or `x86_64`. It signs two different existing macOS executables
 packaged as temporary app fixtures, checks that their designated requirements
 are identical, rejects an ad-hoc replacement, and verifies a mounted DMG.
-No release or downloadable artifact is created. This is a signing test,
-not a test of Genycaster's application functionality or Keychain prompts.
+The signing smoke also runs the production update helper against a real
+self-signed DMG and an ad-hoc substitution. Only the final Finder open is
+recorded rather than performed on the headless runner.
+No release or downloadable artifact is created. These tests do not prove
+Genycaster's application functionality or Keychain prompts.
+
+### In-app updates and migration
+
+The v1.0.512 updater does not recognize the self-signed DMG suffix.
+Download the matching Intel or Apple Silicon DMG for the first transition
+from that version, then use Finder to replace the app. Do not delete the
+application data or Keychain entries. An existing entry may require
+one-time reauthorization because the old ad-hoc identity has changed.
+
+New updaters recognize the explicitly labeled self-signed package and
+validate the embedded release certificate pin, bundle identifier, and full
+code signature. Automatic replacement is permitted only when the installed
+bundle matches that identity, the destination is writable, and Gatekeeper
+approves the candidate. Otherwise the genuine package is opened in Finder
+after shutdown, with the prior installation left unchanged. This is an
+explicit manual handoff, not a successful unattended install.
+No trust settings or quarantine attributes are altered. The release CI
+checks that the embedded updater pin agrees with the configured certificate.
+A future certificate rotation requires a reviewed migration of the pin and
+the signing policy, not merely replacing the repository secret.
 
 ### Acceptance before a public release
 

@@ -59,3 +59,39 @@ hdiutil attach -readonly -nobrowse -mountpoint "$mount" "$scratch/fixture.dmg"
 bash ci/verify_macos_self_signed.sh "$mount/Genycaster.app"
 hdiutil detach "$mount"
 echo "PASS: mounted DMG signature and persistent identity"
+
+# Exercise the real post-exit updater against both signed and ad-hoc DMGs.
+# Intercept only the final Finder handoff so hosted runners need no GUI.
+grep -Fqi "H\"${MACOS_SELF_SIGNED_CERT_SHA1}\"" ui/app/update/scripts/macos.sh
+helper="$scratch/macos-update-helper.sh"
+recorder="$scratch/record-open.sh"
+cat > "$recorder" <<'RECORDER'
+#!/bin/sh
+printf '%s\n' "$1" > "${GENYCASTER_UPDATE_OPEN_RECORD:?}"
+RECORDER
+chmod +x "$recorder"
+sed "s|/usr/bin/open|$recorder|g" ui/app/update/scripts/macos.sh > "$helper"
+export GENYCASTER_UPDATE_OPEN_RECORD="$scratch/open-record"
+oldpid=99999999
+good="$scratch/GenyCaster-v1.1.0-macos-test-selfsigned-UNNOTARIZED.dmg"
+wrong="$scratch/GenyCaster-v1.1.0-macos-wrong-selfsigned-UNNOTARIZED.dmg"
+mv "$scratch/fixture.dmg" "$good"
+hdiutil create -quiet -ov -volname GenycasterWrongSigner -srcfolder "$bad" -format UDZO "$wrong"
+good_hash="$(shasum -a 256 "$good" | awk '{print $1}')"
+wrong_hash="$(shasum -a 256 "$wrong" | awk '{print $1}')"
+if sh "$helper" "$oldpid" "$wrong" "$a" "$wrong_hash"; then
+  echo "Unexpectedly installed an ad-hoc package labeled self-signed" >&2
+  exit 1
+else
+  test "$?" -eq 11
+fi
+test ! -e "$GENYCASTER_UPDATE_OPEN_RECORD"
+test "$(cat "$scratch/genycaster-native-update.status")" = failed:11
+bash ci/verify_macos_self_signed.sh "$a"
+# A genuine signed package offered to a legacy ad-hoc installation must
+# remain a user-controlled Finder operation, not a silent signer change.
+sh "$helper" "$oldpid" "$good" "$bad" "$good_hash"
+test "$(cat "$GENYCASTER_UPDATE_OPEN_RECORD")" = "$good"
+test "$(cat "$scratch/genycaster-native-update.status")" = manual
+test "$(cat "$bad/Contents/Resources/version.txt")" = 3
+echo "PASS: real macOS updater rejects wrong signer and preserves manual migration"

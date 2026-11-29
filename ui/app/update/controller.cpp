@@ -207,11 +207,12 @@ bool matchingAsset(const QString& name)
 #if defined(Q_OS_MACOS)
     // Official releases may publish notarized builds under the plain name
     // or carry an explicit signing suffix (including legacy ad-hoc DMGs).
-    // The user can download them in-app; the post-exit helper still requires
-    // Gatekeeper approval and matching Apple team ID for silent replacement.
+    // The helper checks the pinned self-signed identity or Apple signing team
+    // and respects Gatekeeper before replacing a complete bundle.
     const QString prefix = QStringLiteral("-macos-") + arch;
     return n.endsWith(prefix + QStringLiteral(".dmg"))
         || n.endsWith(prefix + QStringLiteral("-signed-notarized.dmg"))
+        || n.endsWith(prefix + QStringLiteral("-selfsigned-unnotarized.dmg"))
         || n.endsWith(prefix + QStringLiteral("-adhoc-unnotarized.dmg"));
 #elif defined(Q_OS_WIN)
     return n.endsWith(QStringLiteral("-windows-") + arch + QStringLiteral(".exe"));
@@ -230,6 +231,7 @@ int assetPreference(const QString& name)
 #if defined(Q_OS_MACOS)
     const QString lower = name.toLower();
     if (lower.endsWith(QStringLiteral("-signed-notarized.dmg"))) return 40;
+    if (lower.endsWith(QStringLiteral("-selfsigned-unnotarized.dmg"))) return 35;
     if (lower.endsWith(QStringLiteral("-adhoc-unnotarized.dmg"))) return 10;
     return 30;
 #elif defined(Q_OS_LINUX) && !defined(Q_OS_ANDROID) && !defined(Q_OS_WASM)
@@ -296,10 +298,12 @@ UpdateController::UpdateController(QSettings& settings, const bool startupCheck,
             if (validCode && code > 0) {
                 m_lastInstallError = QStringLiteral(
                     "The previous update could not be applied (step %1). "
-                    "The previous installation is still available.").arg(code);
+                    "Check the installation before retrying.").arg(code);
                 m_error = m_lastInstallError;
                 m_status = QStringLiteral("Previous update failed; retry available");
             }
+        } else if (result == "manual") {
+            m_status = QStringLiteral("Update opened in Finder; complete the installation there");
         } else if (result == "success") {
             m_status = QStringLiteral("Update installed successfully");
         }
@@ -718,7 +722,13 @@ void UpdateController::handleRelease(QNetworkReply* reply, const bool manual)
             const auto asset = value.toObject();
             const QString name = asset.value(QStringLiteral("name")).toString();
             const QUrl url{asset.value(QStringLiteral("browser_download_url")).toString()};
-            if (!matchingAsset(name) || !isOfficialAssetUrl(url)) continue;
+            // A release may not point at an installer from another version.
+            const QString assetPrefix = QStringLiteral("GenyCaster-v")
+                + normalizeVersion(obj.value(QStringLiteral("tag_name")).toString())
+                + QLatin1Char('-');
+            if (!name.startsWith(assetPrefix, Qt::CaseInsensitive)
+                || QFileInfo(name).fileName() != name
+                || !matchingAsset(name) || !isOfficialAssetUrl(url)) continue;
             QString digest = asset.value(QStringLiteral("digest")).toString().toLower();
             if (digest.startsWith(QStringLiteral("sha256:"))) digest.remove(0, 7);
             if (!safeDigest(digest)) continue; // fail closed: no unverified installer

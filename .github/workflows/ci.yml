@@ -126,7 +126,7 @@ jobs:
         run: python3 ci/preflight_desktop_qt.py --version "$QT_DESKTOP_WEBENGINE_VERSION" --platform "$PREFLIGHT_PLATFORM"
       - name: Validate secure deployment configuration and URL boundaries
         run: |
-          python3 -m unittest ci/test_deployment_config.py ci/test_audit_windows_stage.py ci/test_native_runtime_audits.py ci/test_nsis_cpack_config.py ci/test_packaging.py ci/test_linux_cpp_runtime.py ci/test_linux_release_parity.py ci/test_linux_distro_assets.py ci/test_macos_otool_headers.py ci/test_release_feature_contract.py ci/test_release_workflow_integrity.py ci/test_bot_release_gate.py ci/test_android_ffmpeg_release_policy.py ci/test_android_release_identity.py ci/test_android_maven_mirror.py ci/test_macos_signing_policy.py ci/test_platform_arm64_dispatch.py ci/test_qt_webengine_windows.py ci/test_wasm_domain_scope.py ci/test_wasm_webgl_shaders.py
+          python3 -m unittest ci/test_deployment_config.py ci/test_audit_windows_stage.py ci/test_native_runtime_audits.py ci/test_nsis_cpack_config.py ci/test_packaging.py ci/test_linux_cpp_runtime.py ci/test_linux_release_parity.py ci/test_linux_distro_assets.py ci/test_macos_otool_headers.py ci/test_release_feature_contract.py ci/test_release_workflow_integrity.py ci/test_bot_release_gate.py ci/test_android_ffmpeg_release_policy.py ci/test_android_release_identity.py ci/test_android_maven_mirror.py ci/test_macos_signing_policy.py ci/test_updates.py ci/test_selfupdate_verification.py ci/test_platform_arm64_dispatch.py ci/test_qt_webengine_windows.py ci/test_wasm_domain_scope.py ci/test_wasm_webgl_shaders.py
           python3 ci/check_deployment_boundaries.py
           python3 ci/check_media_upload_contract.py
           # The media gateway imports sharp for sticker preview generation.
@@ -192,7 +192,12 @@ jobs:
           MACOS_SELF_SIGNED_P12_BASE64: ${{ secrets.MACOS_SELF_SIGNED_P12_BASE64 }}
           MACOS_SELF_SIGNED_P12_PASSWORD: ${{ secrets.MACOS_SELF_SIGNED_P12_PASSWORD }}
           MACOS_SELF_SIGNED_CERT_SHA1: ${{ vars.MACOS_SELF_SIGNED_CERT_SHA1 }}
-        run: bash ci/select_macos_signing_mode.sh
+        run: |
+          mode="$(bash ci/select_macos_signing_mode.sh)"
+          echo "$mode"
+          if [[ "$mode" == self-signed ]]; then
+            grep -Fqi "H\"${MACOS_SELF_SIGNED_CERT_SHA1}\"" ui/app/update/scripts/macos.sh
+          fi
       - name: Refuse a partial cross-platform feature release
         if: steps.release.outputs.release == 'true'
         run: python3 ci/verify_release_feature_contract.py --strict
@@ -1760,6 +1765,9 @@ jobs:
           or notarized**. This provides signature continuity, not Apple trust.
           Gatekeeper may block first launch. Existing Keychain entries may
           require one-time reauthorization after migrating from ad-hoc signing.
+          If updating from v1.0.512 or older, download the matching DMG from
+          this release page and replace the old app using Finder. The older
+          updater does not recognize the self-signed asset suffix.
           Do not disable Gatekeeper globally or install a root certificate.
           MACOS_SELF_SIGNED_NOTICE
           fi

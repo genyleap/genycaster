@@ -6,6 +6,7 @@ module;
 #include <QFile>
 #include <QFileInfo>
 #include <QProcess>
+#include <QProcessEnvironment>
 #include <QSaveFile>
 #include <QStandardPaths>
 #include <QUrl>
@@ -50,11 +51,24 @@ namespace {
     // The helper is an independent /bin/sh process. It waits for GenyCaster
     // to exit before replacing a program, and verifies the digest again.
     // Pass all paths as argv (never via shell command string interpolation).
-    return QProcess::startDetached(QStringLiteral("/bin/sh"),
-        {helper,
-         QString::number(QCoreApplication::applicationPid()),
-         package, target, digest},
-        updates);
+    QProcess process;
+    process.setProgram(QStringLiteral("/bin/sh"));
+    process.setArguments({helper, QString::number(QCoreApplication::applicationPid()),
+                          package, target, digest});
+    process.setWorkingDirectory(updates);
+#if defined(Q_OS_LINUX)
+    // A detached helper outlives the old AppImage mount. Do not resolve
+    // system tools or the next application against that mount.
+    auto environment = QProcessEnvironment::systemEnvironment();
+    for (const auto* key : {"APPIMAGE", "APPDIR", "ARGV0", "OWD", "LD_LIBRARY_PATH",
+                           "LD_PRELOAD", "QT_PLUGIN_PATH", "QT_QPA_PLATFORM_PLUGIN_PATH",
+                           "QML_IMPORT_PATH", "QML2_IMPORT_PATH", "QTWEBENGINEPROCESS_PATH",
+                           "QTWEBENGINE_RESOURCES_PATH", "QTWEBENGINE_LOCALES_PATH"}) {
+        environment.remove(QString::fromLatin1(key));
+    }
+    process.setProcessEnvironment(environment);
+#endif
+    return process.startDetached();
 }
 #endif
 
@@ -88,18 +102,25 @@ InstallMode launchVerifiedUpdate(
         QCoreApplication::applicationDirPath() + QStringLiteral("/../.."));
     const QFileInfo current{target};
     const QFileInfo folder{current.absolutePath()};
-    // A signed app in a user-writable installation can be safely replaced
-    // after quit. /Applications usually requires authorization: let Finder
-    // handle the update instead of silently weakening filesystem controls.
-    const bool replaceable = current.fileName() == QStringLiteral("Genycaster.app")
-        && current.isDir() && !current.isSymLink() && folder.isWritable()
-        && QProcess::execute(QStringLiteral("/usr/bin/codesign"),
-            {QStringLiteral("--verify"), QStringLiteral("--deep"),
-             QStringLiteral("--strict"), target}) == 0;
-    if (replaceable && launchSupervisedScript(
-        QStringLiteral(":/genycaster/update/macos.sh"),
-        verifiedPackage, target, expectedSha256)) {
-        return InstallMode::Supervised;
+    // Persistent self-signed releases must be checked against the release
+    // certificate even when the existing installation needs a manual migration.
+    // The helper preserves Gatekeeper and hands off to Finder when replacement
+    // is not permitted. Historical ad-hoc packages are manual only.
+    const bool selfSigned = package.fileName().endsWith(
+        QStringLiteral("-selfsigned-UNNOTARIZED.dmg"), Qt::CaseInsensitive);
+    const bool adHoc = package.fileName().endsWith(
+        QStringLiteral("-adhoc-UNNOTARIZED.dmg"), Qt::CaseInsensitive);
+    const bool normalBundle = current.fileName() == QStringLiteral("Genycaster.app")
+        && current.isDir() && !current.isSymLink();
+    if (selfSigned || (!adHoc && normalBundle && folder.isWritable())) {
+        if (!normalBundle) {
+            return fail(QStringLiteral("Install the verified DMG from the release page"));
+        }
+        if (launchSupervisedScript(QStringLiteral(":/genycaster/update/macos.sh"),
+                                   verifiedPackage, target, expectedSha256)) {
+            return InstallMode::Supervised;
+        }
+        return fail(QStringLiteral("Could not start the verified macOS update helper"));
     }
     return launchSystemInstaller(verifiedPackage)
         ? InstallMode::SystemInstaller

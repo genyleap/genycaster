@@ -99,6 +99,66 @@ class UpdateInstallTests(unittest.TestCase):
                 (base / "genycaster-native-update.status").read_text().strip(),
                 "failed:10")
 
+    @unittest.skipUnless(os.name == "posix" and Path("/usr/bin/sha256sum").exists(),
+                         "Linux SHA-256 utilities unavailable")
+    def test_appimage_waits_for_old_process_and_clears_runtime_environment(self) -> None:
+        with TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            target = base / "GenyCaster.AppImage"
+            package = base / "New.AppImage"
+            old = "#!/bin/sh\necho old\n"
+            new = ("#!/bin/sh\n"
+                   "[ -z \"${APPIMAGE:-}${APPDIR:-}${LD_LIBRARY_PATH:-}\" ] || exit 22\n"
+                   "[ -z \"${QTWEBENGINEPROCESS_PATH:-}\" ] || exit 23\n"
+                   "sleep 5\n")
+            target.write_text(old, encoding="utf-8")
+            package.write_text(new, encoding="utf-8")
+            target.chmod(0o755)
+            package.chmod(0o755)
+            digest = hashlib.sha256(package.read_bytes()).hexdigest()
+            process = subprocess.Popen(["sleep", "30"])
+            self.addCleanup(lambda: process.poll() is None and process.kill())
+            environment = {**os.environ, "APPIMAGE": "/obsolete.AppImage",
+                           "APPDIR": "/old-mount", "LD_LIBRARY_PATH": "/old-mount/usr/lib",
+                           "QTWEBENGINEPROCESS_PATH": "/old-mount/process"}
+            helper = subprocess.Popen(
+                ["sh", str(LINUX), str(process.pid), str(package), str(target), digest],
+                env=environment, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            try:
+                import time
+                time.sleep(0.6)
+                self.assertIsNone(helper.poll())
+                self.assertEqual(target.read_text(), old)
+                process.terminate()
+                process.wait(timeout=3)
+                _, errors = helper.communicate(timeout=10)
+                self.assertEqual(helper.returncode, 0, errors.decode())
+                self.assertEqual(target.read_text(), new)
+                self.assertEqual((base / "genycaster-native-update.status").read_text().strip(),
+                                 "success")
+                self.assertFalse(list(base.glob(".genycaster-update.*")))
+            finally:
+                if helper.poll() is None:
+                    helper.kill()
+                    helper.wait(timeout=3)
+
+    def test_macos_self_signed_asset_and_release_gate_contract(self) -> None:
+        source = (ROOT / "ui/app/update/controller.cpp").read_text(encoding="utf-8")
+        install = (ROOT / "ui/app/update/install.cpp").read_text(encoding="utf-8")
+        workflow = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        helper = MACOS.read_text(encoding="utf-8")
+        self.assertIn('prefix + QStringLiteral("-selfsigned-unnotarized.dmg")', source)
+        self.assertIn('QStringLiteral("GenyCaster-v")', source)
+        self.assertIn('if (selfSigned ||', install)
+        self.assertIn('certificate leaf = H"7545ecaf068e733273640ef6b64dec2adbdbaae2"', helper)
+        self.assertIn('manual_install', helper)
+        self.assertIn('spctl --assess --type execute', helper)
+        self.assertNotIn('xattr -d', helper)
+        self.assertNotIn('add-trusted-cert', helper)
+        self.assertIn('ci/test_updates.py ci/test_selfupdate_verification.py', workflow)
+        self.assertIn('MACOS_SELF_SIGNED_CERT_SHA1', workflow)
+        self.assertIn('QCoreApplication::quit();', source)
+
 
 if __name__ == "__main__":
     unittest.main()
