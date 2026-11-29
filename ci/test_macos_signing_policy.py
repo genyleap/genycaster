@@ -46,12 +46,30 @@ class MacOSSigningPolicyTest(unittest.TestCase):
                         mac.index("ci/sign_macos_bundle.sh"))
         self.assertLess(mac.index("ci/sign_macos_bundle.sh"),
                         mac.index('ci/audit_macos_bundle.py "$APP"'))
-        self.assertIn("Preserve signed Intel bundle if the CI smoke fails", mac)
+        self.assertIn("Preserve signed Intel bundle for same-run qualification", mac)
         self.assertIn("GenyCaster-macos-intel-signed-recovery", mac)
-        self.assertLess(mac.index("Genycaster-intel-signed.app.zip"),
-                        mac.index('ci/audit_macos_bundle.py "$APP"'))
+        self.assertLess(mac.index('ci/audit_macos_bundle.py "$APP" x86_64'),
+                        mac.index("Genycaster-intel-signed.app.zip"))
         self.assertLess(mac.index("ci/notarize_macos_dmg.sh"),
                         mac.index('ci/audit_macos_bundle.py "$MOUNT/Genycaster.app"'))
+
+    def test_intel_uses_recovered_startup_and_mounted_smoke(self):
+        build, mac = self.mac.split("  macos_intel_qualification:\n", 1)
+        self.assertIn('"runner":"macos-26-intel"', build)
+        self.assertIn("runs-on: macos-15-intel", mac)
+        self.assertIn("needs: [gate, macos]", mac)
+        self.assertIn('test "$(cat signed-source/source-commit.txt)" = "$GITHUB_SHA"', mac)
+        self.assertIn('test "$(cat signed-source/version.txt)" = "$VERSION"', mac)
+        self.assertIn("shasum -a 256 --check SHA256SUMS", mac)
+        self.assertNotIn("cmake --build", mac)
+        self.assertIn('ci/recover_intel_smoke.py "$APP" --stage bundle', mac)
+        self.assertIn('ci/recover_intel_smoke.py "$MOUNT/Genycaster.app" --stage mounted', mac)
+        self.assertEqual(mac.count('--selection-file "$RUNNER_TEMP/intel-selected-backend.txt"'), 2)
+        self.assertIn('ci/audit_macos_bundle.py "$APP" x86_64', mac)
+        self.assertIn('ci/audit_macos_bundle.py "$MOUNT/Genycaster.app" x86_64', mac)
+        self.assertIn("Preserve Intel startup diagnostics", mac)
+        self.assertIn('hdiutil attach -readonly', mac)
+        self.assertLess(mac.index('--stage mounted'), mac.index('hdiutil detach -force'))
 
     def test_signing_mode_selection_fail_closed(self):
         keys = ("MACOS_SELF_SIGNED_P12_BASE64", "MACOS_SELF_SIGNED_P12_PASSWORD",

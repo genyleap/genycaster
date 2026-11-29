@@ -626,6 +626,7 @@ jobs:
           test -d "$APP"
           test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleName' "$APP/Contents/Info.plist")" = Genycaster
           test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$APP/Contents/Info.plist")" = Genycaster
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP/Contents/Info.plist")" = "${VERSION%%-*}"
           test -n "$(find build/native/bin -maxdepth 1 -type d -name 'Genycaster.app' -print -quit)"
           # Fail if a cross-architecture Qt library or toolchain leaked in.
           /usr/bin/lipo "$APP/Contents/MacOS/Genycaster" -verify_arch "${{ matrix.arch }}"
@@ -655,16 +656,22 @@ jobs:
           python3 ci/prune_macos_bundle.py "$APP" --qml-source "$GITHUB_WORKSPACE/ui"
           # Sign the final pruned bundle using the mode selected before compilation.
           bash ci/sign_macos_bundle.sh "$APP" "$signing_mode"
-          # Save an independently signed, fully deployed Intel bundle before
-          # running its GUI smoke. If a headless CI host wedges QML again,
-          # publish the debugging artifact on failure rather than wasting
-          # another 25-minute compilation just to reproduce the hang.
+          # Compile with the macOS 26 SDK on both architectures. Intel
+          # startup qualification runs separately on macOS 15, using these
+          # exact signed bytes from THIS run (never an older release).
           if [[ "${{ matrix.arch }}" == "x86_64" ]]; then
+            python3 ci/audit_macos_bundle.py "$APP" x86_64
             mkdir -p "$RUNNER_TEMP/genycaster-intel-signed"
             ditto -c -k --keepParent "$APP" \
               "$RUNNER_TEMP/genycaster-intel-signed/Genycaster-intel-signed.app.zip"
-            (cd "$RUNNER_TEMP/genycaster-intel-signed" && \
-              shasum -a 256 Genycaster-intel-signed.app.zip > SHA256SUMS)
+            (
+              cd "$RUNNER_TEMP/genycaster-intel-signed"
+              printf '%s\n' "$GITHUB_SHA" > source-commit.txt
+              printf '%s\n' "$VERSION" > version.txt
+              printf '%s\n' "$signing_mode" > signing-mode.txt
+              shasum -a 256 Genycaster-intel-signed.app.zip source-commit.txt version.txt signing-mode.txt > SHA256SUMS
+            )
+            exit 0
           fi
           python3 ci/audit_macos_bundle.py "$APP" "${{ matrix.arch }}" --smoke
           mkdir -p dist
@@ -712,7 +719,15 @@ jobs:
           elif [[ "$signing_mode" == "self-signed" ]]; then
             bash ci/verify_macos_self_signed.sh "$MOUNT/Genycaster.app"
           fi
-          hdiutil detach "$MOUNT"
+          detached=0
+          for attempt in 1 2 3 4 5 6; do
+            if hdiutil detach "$MOUNT" -quiet; then detached=1; break; fi
+            sleep $((attempt * 2))
+          done
+          if [[ "$detached" -eq 0 ]]; then
+            # Only the already verified read-only mount may be forced closed.
+            hdiutil detach -force "$MOUNT" -quiet
+          fi
           trap - EXIT
           suffix=""
           if [[ "$signing_mode" == "ad-hoc" ]]; then suffix="-adhoc-UNNOTARIZED"; fi
@@ -727,17 +742,137 @@ jobs:
           python3 ci/verify_selfupdate_snapshot.py \
             "dist/selfupdate/GenyCaster-selfupdate-v${VERSION}-macos-${{ matrix.arch }}.tar.gz"
           (cd dist && shasum -a 256 *.dmg > SHA256SUMS)
-      - name: Preserve signed Intel bundle if the CI smoke fails
-        if: failure() && matrix.arch == 'x86_64'
+      - name: Preserve signed Intel bundle for same-run qualification
+        if: matrix.arch == 'x86_64'
         uses: actions/upload-artifact@v4
         with:
           name: GenyCaster-macos-intel-signed-recovery
           path: ${{ runner.temp }}/genycaster-intel-signed/*
-          if-no-files-found: warn
+          if-no-files-found: error
           retention-days: 14
       - uses: actions/upload-artifact@v4
+        if: matrix.arch == 'arm64'
         with:
           name: GenyCaster-macos-${{ matrix.arch }}
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 14
+
+  macos_intel_qualification:
+    name: macOS Intel packaged startup and DMG
+    needs: [gate, macos]
+    if: github.event_name == 'push' || inputs.platform == 'all' || (inputs.platform == 'macos' && inputs.target_arch != 'arm64')
+    runs-on: macos-15-intel
+    timeout-minutes: 100
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: GenyCaster-macos-intel-signed-recovery
+          path: signed-source
+      - name: Verify same-run signed Intel bundle and startup
+        shell: bash
+        env:
+          VERSION: ${{ needs.gate.outputs.version }}
+          REQUIRE_MACOS_RELEASE_SIGNING: ${{ needs.gate.outputs.release }}
+          MACOS_SELF_SIGNED_CERT_SHA1: ${{ vars.MACOS_SELF_SIGNED_CERT_SHA1 }}
+          MACOS_NOTARY_KEY_P8_BASE64: ${{ secrets.MACOS_NOTARY_KEY_P8_BASE64 }}
+          MACOS_NOTARY_KEY_ID: ${{ secrets.MACOS_NOTARY_KEY_ID }}
+          MACOS_NOTARY_ISSUER_ID: ${{ secrets.MACOS_NOTARY_ISSUER_ID }}
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = x86_64
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          (cd signed-source && shasum -a 256 --check SHA256SUMS)
+          test "$(cat signed-source/source-commit.txt)" = "$GITHUB_SHA"
+          test "$(cat signed-source/version.txt)" = "$VERSION"
+          signing_mode="$(cat signed-source/signing-mode.txt)"
+          case "$signing_mode" in
+            developer-id|self-signed) ;;
+            ad-hoc) test "$REQUIRE_MACOS_RELEASE_SIGNING" != true ;;
+            *) exit 1 ;;
+          esac
+          mkdir -p recovered
+          ditto -x -k signed-source/Genycaster-intel-signed.app.zip recovered
+          APP="$GITHUB_WORKSPACE/recovered/Genycaster.app"
+          lipo "$APP/Contents/MacOS/Genycaster" -verify_arch x86_64
+          codesign --verify --deep --strict --verbose=4 "$APP"
+          if [[ "$signing_mode" == "self-signed" ]]; then
+            bash ci/verify_macos_self_signed.sh "$APP"
+          fi
+          python3 ci/audit_macos_bundle.py "$APP" x86_64
+          python3 ci/recover_intel_smoke.py "$APP" --stage bundle \
+            --diagnostics "$RUNNER_TEMP/intel-smoke-diagnostics" \
+            --selection-file "$RUNNER_TEMP/intel-selected-backend.txt"
+          mkdir -p dist
+          DMG="$RUNNER_TEMP/Genycaster.dmg"
+          hdiutil create -ov -volname GenyCaster -srcfolder "$APP" -format UDZO "$DMG"
+          test -s "$DMG"
+          dmg_verified=0
+          for attempt in 1 2 3 4; do
+            if verify_output="$(hdiutil verify "$DMG" 2>&1)"; then
+              printf '%s\n' "$verify_output"
+              dmg_verified=1
+              break
+            fi
+            printf '%s\n' "$verify_output" >&2
+            if [[ "$verify_output" != *"Resource temporarily unavailable"* || "$attempt" -eq 4 ]]; then
+              exit 1
+            fi
+            sleep $((attempt * 3))
+          done
+          test "$dmg_verified" -eq 1
+          if [[ "$signing_mode" == "developer-id" ]]; then
+            bash ci/notarize_macos_dmg.sh "$DMG"
+          fi
+          MOUNT="$RUNNER_TEMP/genycaster-intel-mount"
+          mkdir -p "$MOUNT"
+          hdiutil attach -readonly -nobrowse -mountpoint "$MOUNT" "$DMG"
+          trap 'hdiutil detach "$MOUNT" -quiet || true' EXIT
+          codesign --verify --deep --strict --verbose=4 "$MOUNT/Genycaster.app"
+          python3 ci/audit_macos_bundle.py "$MOUNT/Genycaster.app" x86_64
+          python3 ci/recover_intel_smoke.py "$MOUNT/Genycaster.app" --stage mounted \
+            --diagnostics "$RUNNER_TEMP/intel-smoke-diagnostics" \
+            --selection-file "$RUNNER_TEMP/intel-selected-backend.txt"
+          if [[ "$signing_mode" == "developer-id" ]]; then
+            spctl --assess --type execute --verbose=4 "$MOUNT/Genycaster.app"
+            xcrun stapler validate "$DMG"
+          elif [[ "$signing_mode" == "self-signed" ]]; then
+            bash ci/verify_macos_self_signed.sh "$MOUNT/Genycaster.app"
+          fi
+          detached=0
+          for attempt in 1 2 3 4 5 6; do
+            if hdiutil detach "$MOUNT" -quiet; then detached=1; break; fi
+            sleep $((attempt * 2))
+          done
+          if [[ "$detached" -eq 0 ]]; then
+            hdiutil detach -force "$MOUNT" -quiet
+          fi
+          trap - EXIT
+          suffix=""
+          if [[ "$signing_mode" == "ad-hoc" ]]; then suffix="-adhoc-UNNOTARIZED"; fi
+          if [[ "$signing_mode" == "self-signed" ]]; then suffix="-selfsigned-UNNOTARIZED"; fi
+          cp "$DMG" "dist/GenyCaster-v${VERSION}-macos-x86_64${suffix}.dmg"
+          python3 ci/verify_platform_package.py macos "dist/GenyCaster-v${VERSION}-macos-x86_64${suffix}.dmg"
+          python3 ci/package_selfupdate.py --platform macos --arch x86_64 --version "$VERSION" \
+            --source "$APP" --output dist/selfupdate
+          python3 ci/verify_selfupdate_snapshot.py \
+            "dist/selfupdate/GenyCaster-selfupdate-v${VERSION}-macos-x86_64.tar.gz"
+          (cd dist && shasum -a 256 *.dmg > SHA256SUMS)
+      - name: Preserve Intel startup diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: GenyCaster-macos-intel-diagnostics
+          path: ${{ runner.temp }}/intel-smoke-diagnostics/*
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Upload qualified Intel installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: GenyCaster-macos-x86_64
           path: dist/*
           if-no-files-found: error
           retention-days: 14
@@ -1555,7 +1690,7 @@ jobs:
 
   publish:
     name: Publish version-tag release
-    needs: [gate, linux, macos, windows, android, web]
+    needs: [gate, linux, macos, macos_intel_qualification, windows, android, web]
     if: needs.gate.outputs.release == 'true' && (github.event_name == 'push' || inputs.publish_public_beta == true)
     runs-on: ubuntu-24.04
     permissions:
@@ -1643,7 +1778,7 @@ jobs:
           # A GITHUB_TOKEN-created tag does not fire a duplicate push run.
           tag_object="$(gh api -X POST "repos/$GITHUB_REPOSITORY/git/tags" \
             -f tag="$tag" \
-            -f message="Genycaster 1.0 Beta - verified cross-platform release" \
+            -f message="Genycaster $tag - verified cross-platform release" \
             -f object="$GITHUB_SHA" -f type=commit \
             -f 'tagger[name]=github-actions[bot]' \
             -f 'tagger[email]=41898282+github-actions[bot]@users.noreply.github.com' \
@@ -1668,7 +1803,7 @@ jobs:
 
   refresh_existing:
     name: Refresh files in current v1.0.0 Release (no new release)
-    needs: [gate, linux, macos, windows, android, web]
+    needs: [gate, linux, macos, macos_intel_qualification, windows, android, web]
     if: github.event_name == 'workflow_dispatch' && inputs.refresh_existing_release == true && inputs.publish_public_beta != true && needs.gate.outputs.release == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 90

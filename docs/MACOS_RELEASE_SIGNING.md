@@ -1,6 +1,14 @@
 # macOS distribution: persistent self-signed identity or Apple Developer ID
 
 CI builds on `macos-26` for Apple Silicon and `macos-26-intel` for x86_64.
+Intel compilation stays on the newer SDK to preserve C++26 compatibility.
+A separate `macos-15-intel` job downloads the exact signed bundle from the
+same workflow run, checks its commit, version, checksums and signature,
+then performs real Qt Quick startup before and after mounting the DMG.
+This avoids the historical macOS 26 headless startup wedge without
+recompiling the Intel application or bypassing smoke tests. A selected
+test-only renderer must pass both probes; the shipped application's
+renderer configuration is unchanged.
 A successful `macdeployqt` run, QML startup smoke test, and `hdiutil verify`
 do **not** prove that Safari-downloaded software will pass Gatekeeper.
 

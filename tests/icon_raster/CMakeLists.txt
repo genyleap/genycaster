@@ -5,7 +5,7 @@ qt_standard_project_setup(REQUIRES 6.12)
 enable_testing()
 
 add_executable(genycaster_android_icon_raster_test main.cpp)
-target_compile_features(genycaster_android_icon_raster_test PRIVATE cxx_std_20)
+target_compile_features(genycaster_android_icon_raster_test PRIVATE cxx_std_26)
 target_include_directories(genycaster_android_icon_raster_test PRIVATE
     "${CMAKE_CURRENT_LIST_DIR}/../../ui/app")
 target_link_libraries(genycaster_android_icon_raster_test PRIVATE

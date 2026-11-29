@@ -58,7 +58,9 @@ for token in ('bottom_nav.home', 'side_nav.explorer', 'bottom_nav.create', 'apps
     if token not in bottom:
         errors.append(f'Five-destination mobile navigation is missing: {token}')
 if ('Theme.iconSource(root.text, root.filled)' not in icon
-        or 'icon.source: root.source' not in icon
+        or 'source: root.source' not in icon
+        or 'sourceComponent: root.useNativeRaster ? nativeIconComponent : portableIconComponent' not in icon
+        or 'image://genycaster-icons/' not in icon
         or 'Theme.iconGlyph(root.text)' not in icon):
     errors.append('Primary iconography must prefer semantic Solar SVGs and retain the bounded font fallback.')
 if 'GENYCASTER_FETCH_ICON_FONT' not in ui_cmake or 'fa-regular-400.ttf' not in ui_cmake or 'fa-solid-900.ttf' not in ui_cmake:

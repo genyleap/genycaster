@@ -14,7 +14,7 @@ add_custom_command(OUTPUT "${generated}"
     VERBATIM)
 add_executable(genycaster_raster_cache_fixture main.cpp "${generated}")
 target_include_directories(genycaster_raster_cache_fixture PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
-target_compile_features(genycaster_raster_cache_fixture PRIVATE cxx_std_23)
+target_compile_features(genycaster_raster_cache_fixture PRIVATE cxx_std_26)
 target_link_libraries(genycaster_raster_cache_fixture PRIVATE Qt6::Core Qt6::Gui)
 add_test(NAME raster_cache_fixture COMMAND genycaster_raster_cache_fixture)
 set_tests_properties(raster_cache_fixture PROPERTIES TIMEOUT 15 LABELS "ui;media;cache")

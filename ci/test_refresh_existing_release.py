@@ -77,7 +77,7 @@ class ExistingReleaseRefreshTests(unittest.TestCase):
     def test_workflow_uses_only_existing_release_upload_and_signed_full_matrix(self):
         workflow=(ROOT/".github/workflows/ci.yml").read_text()
         section=workflow.split("\n  refresh_existing:\n",1)[1]
-        self.assertIn("needs: [gate, linux, macos, windows, android, web]",section)
+        self.assertIn("needs: [gate, linux, macos, macos_intel_qualification, windows, android, web]",section)
         self.assertIn("inputs.publish_public_beta != true",section)
         self.assertIn("needs.gate.outputs.release == 'true'",section)
         self.assertIn("gh release upload v1.0.0 release/* --clobber",section)

@@ -1,8 +1,9 @@
 /*!
  * @file        ui/render/reflection_coordinates.hpp
  * @brief       Native relative coordinates for shared reflection receivers.
- * @details     Observes only geometry below the common ancestor of the receiver
- *              and source; inactive receivers do not observe source geometry.
+ * @details
+ * Observes only geometry below the common ancestor of the receiver
+ * and source; inactive receivers do not observe source geometry.
  * @author      Genyleap
  * @since       28 Nov 2026
  * @copyright   Copyright (c) 2026 Genyleap.

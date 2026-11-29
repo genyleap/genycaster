@@ -1,3 +1,15 @@
+/*!
+ * @file        src/presentation/qt/frame_observation_queue.hpp
+ * @brief       Bounded frame-observation handoff for the Qt rendering controller.
+ *
+ * @details
+ * Private fixed-capacity storage embedded in the MOC-visible RenderingController state; shared with its standalone pacing regression. This textual boundary avoids exposing Qt controller internals as a domain API.
+ *
+ * @author      COMPΞZ
+ * @since       28 Nov 2026
+ * @copyright   Copyright (c) 2026 Genyleap.
+ * @license     See LICENSE in repository root (GPL-3.0-only).
+ */
 #pragma once
 
 #include <array>

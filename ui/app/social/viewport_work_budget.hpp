@@ -1,3 +1,15 @@
+/*!
+ * @file        ui/app/social/viewport_work_budget.hpp
+ * @brief       Cooperative viewport retirement range selection.
+ *
+ * @details
+ * Private template policy shared by the native QAbstractListModel adapter and deterministic retirement tests. It visits descending ranges and leaves timing and storage ownership to the callers.
+ *
+ * @author      COMPΞZ
+ * @since       28 Nov 2026
+ * @copyright   Copyright (c) 2026 Genyleap.
+ * @license     See LICENSE in repository root (GPL-3.0-only).
+ */
 #pragma once
 
 namespace genycaster::ui::detail {

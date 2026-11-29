@@ -9,7 +9,7 @@ test('Channels is a real route, not a placeholder, with a working scoped feed',(
   const shell=read('ui/components/shell/AppShell.qml');
   const cmake=read('ui/CMakeLists.txt');
   assert.match(shell,/id: channelsSurfaceLoader/);
-  assert.match(shell,/active: root.shellRoute === "channels"/);
+  assert.match(shell,/routeRequested: root.shellRoute === "channels"/);
   assert.match(shell,/ChannelsSurface \{/);
   assert.match(shell,/channelSource: channelBrowser/);
   assert.match(shell,/adminSource: channelAdmin/);

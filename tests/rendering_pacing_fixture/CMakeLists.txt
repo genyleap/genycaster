@@ -8,7 +8,7 @@ add_executable(genycaster_rendering_pacing_fixture
   "${root}/src/presentation/qt/rendering_controller.cpp"
   "${root}/src/presentation/qt/rendering_controller.hpp")
 target_include_directories(genycaster_rendering_pacing_fixture PRIVATE "${root}/src/presentation/qt")
-target_compile_features(genycaster_rendering_pacing_fixture PRIVATE cxx_std_23)
+target_compile_features(genycaster_rendering_pacing_fixture PRIVATE cxx_std_26)
 target_link_libraries(genycaster_rendering_pacing_fixture PRIVATE Qt6::Core Qt6::Gui Qt6::Quick Qt6::Test)
 enable_testing()
 find_package(Qt6 REQUIRED COMPONENTS Network)
@@ -34,7 +34,7 @@ add_executable(genycaster_link_preview_seed_fixture
   "${root}/tests/ui/link_preview_seed_cache_tests.cpp"
   "${root}/ui/app/network/link_preview.cpp"
   "${root}/ui/app/network/link_preview.hpp")
-target_compile_features(genycaster_link_preview_seed_fixture PRIVATE cxx_std_23)
+target_compile_features(genycaster_link_preview_seed_fixture PRIVATE cxx_std_26)
 target_link_libraries(genycaster_link_preview_seed_fixture PRIVATE Qt6::Core Qt6::Network Qt6::Test Qt6::Qml)
 add_test(NAME link_preview_seed_cache COMMAND genycaster_link_preview_seed_fixture
   "${root}/ui/components/feed/FeedSurface.qml")
@@ -43,19 +43,19 @@ add_executable(genycaster_reflection_coordinates_fixture
   "${root}/tests/ui/reflection_coordinates_tests.cpp"
   "${root}/ui/render/reflection_coordinates.cpp"
   "${root}/ui/render/reflection_coordinates.hpp")
-target_compile_features(genycaster_reflection_coordinates_fixture PRIVATE cxx_std_23)
+target_compile_features(genycaster_reflection_coordinates_fixture PRIVATE cxx_std_26)
 target_link_libraries(genycaster_reflection_coordinates_fixture PRIVATE Qt6::Core Qt6::Qml Qt6::Quick Qt6::Test)
 add_test(NAME reflection_coordinates_runtime COMMAND genycaster_reflection_coordinates_fixture)
 set_tests_properties(reflection_coordinates_runtime PROPERTIES TIMEOUT 20
   ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QT_FATAL_WARNINGS=1")
 add_executable(genycaster_viewport_work_budget_fixture "${root}/tests/ui/viewport_work_budget_tests.cpp")
 set_target_properties(genycaster_viewport_work_budget_fixture PROPERTIES AUTOMOC OFF)
-target_compile_features(genycaster_viewport_work_budget_fixture PRIVATE cxx_std_20)
+target_compile_features(genycaster_viewport_work_budget_fixture PRIVATE cxx_std_26)
 add_test(NAME viewport_work_budget COMMAND genycaster_viewport_work_budget_fixture)
 add_library(genycaster_fixture_feed_models STATIC
   "${root}/ui/app/social/feed_rows.cpp"
   "${root}/ui/app/social/feed_rows.hpp")
-target_compile_features(genycaster_fixture_feed_models PUBLIC cxx_std_23)
+target_compile_features(genycaster_fixture_feed_models PUBLIC cxx_std_26)
 target_link_libraries(genycaster_fixture_feed_models PUBLIC Qt6::Core Qt6::Qml)
 add_executable(genycaster_feed_performance_benchmark EXCLUDE_FROM_ALL
   "${root}/tests/ui/feed_performance_benchmark.cpp")
@@ -66,11 +66,11 @@ add_custom_target(run_feed_performance_benchmark
   DEPENDS genycaster_feed_performance_benchmark
   USES_TERMINAL VERBATIM)
 add_executable(genycaster_feed_rows_fixture "${root}/tests/ui/feed_rows_model_tests.cpp")
-target_compile_features(genycaster_feed_rows_fixture PRIVATE cxx_std_23)
+target_compile_features(genycaster_feed_rows_fixture PRIVATE cxx_std_26)
 target_link_libraries(genycaster_feed_rows_fixture PRIVATE genycaster_fixture_feed_models Qt6::Test)
 
 add_executable(genycaster_masonry_lifecycle_fixture "${root}/tests/ui/masonry_lifecycle_runtime.cpp")
-target_compile_features(genycaster_masonry_lifecycle_fixture PRIVATE cxx_std_23)
+target_compile_features(genycaster_masonry_lifecycle_fixture PRIVATE cxx_std_26)
 target_link_libraries(genycaster_masonry_lifecycle_fixture PRIVATE
   genycaster_fixture_feed_models Qt6::Gui Qt6::Quick Qt6::Test)
 add_test(NAME masonry_lifecycle COMMAND genycaster_masonry_lifecycle_fixture
@@ -87,13 +87,13 @@ set_tests_properties(pacing_software PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=off
 # Keep the standalone cache usable across source revisions. Register
 # real QML-engine and JS contract tests here as well as native C++ tests.
 add_executable(genycaster_profile_row_order_fixture "${root}/tests/ui/profile_row_order_tests.cpp")
-target_compile_features(genycaster_profile_row_order_fixture PRIVATE cxx_std_23)
+target_compile_features(genycaster_profile_row_order_fixture PRIVATE cxx_std_26)
 target_link_libraries(genycaster_profile_row_order_fixture PRIVATE Qt6::Core Qt6::Qml)
 add_test(NAME profile_row_order COMMAND genycaster_profile_row_order_fixture)
 set_tests_properties(profile_row_order PROPERTIES TIMEOUT 45)
 
 add_executable(genycaster_qml_shutdown_fixture "${root}/tests/ui/qml_engine_shutdown_tests.cpp")
-target_compile_features(genycaster_qml_shutdown_fixture PRIVATE cxx_std_23)
+target_compile_features(genycaster_qml_shutdown_fixture PRIVATE cxx_std_26)
 target_link_libraries(genycaster_qml_shutdown_fixture PRIVATE Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick)
 add_test(NAME qml_engine_shutdown COMMAND genycaster_qml_shutdown_fixture)
 set_tests_properties(qml_engine_shutdown PROPERTIES TIMEOUT 15
@@ -199,12 +199,12 @@ if(GENYCASTER_FIXTURE_PRESENTATION_BRIDGE)
     PUBLIC FILE_SET CXX_MODULES BASE_DIRS "${root}/src/application"
     FILES "${root}/src/application/configuration.cppm"
     PRIVATE "${fixture_generated}/configured_features.cpp")
-  target_compile_features(genycaster_fixture_configuration PUBLIC cxx_std_23)
+  target_compile_features(genycaster_fixture_configuration PUBLIC cxx_std_26)
   add_library(genycaster_fixture_bridge STATIC
     "${root}/src/presentation/qt/presentation_bridge.cpp"
     "${root}/src/presentation/qt/presentation_bridge.hpp")
   set_target_properties(genycaster_fixture_bridge PROPERTIES CXX_SCAN_FOR_MODULES ON)
-  target_compile_features(genycaster_fixture_bridge PUBLIC cxx_std_23)
+  target_compile_features(genycaster_fixture_bridge PUBLIC cxx_std_26)
   # This target checks bridge contracts, not CPU performance. Avoid an
   # expensive optimized compilation on shared one-core test machines.
   if(MSVC)
@@ -223,7 +223,7 @@ if(GENYCASTER_FIXTURE_PRESENTATION_BRIDGE)
       set(test_source "${root}/tests/unit/presentation_row_notifications_tests.cpp")
     endif()
     add_executable(genycaster_${name}_fixture "${test_source}")
-    target_compile_features(genycaster_${name}_fixture PRIVATE cxx_std_23)
+    target_compile_features(genycaster_${name}_fixture PRIVATE cxx_std_26)
     target_link_libraries(genycaster_${name}_fixture PRIVATE genycaster_fixture_bridge)
     # Existing assertions must remain active in the cached Release fixture.
     if(MSVC)

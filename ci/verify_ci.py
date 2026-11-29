@@ -94,10 +94,15 @@ def main() -> None:
     assert "publish_public_beta:" in workflow
     assert "Create verified Release tag as github-actions[bot]" in workflow
     assert "tagger[name]=github-actions[bot]" in workflow
-    assert "needs: [gate, linux, macos, windows, android, web]" in workflow
+    assert "needs: [gate, linux, macos, macos_intel_qualification, windows, android, web]" in workflow
     assert "FARCASTER_REQUIRE_SECURE_SIGNER_VAULT=ON" in workflow
     assert "linux_gcc_arm64" in workflow
     assert "macos-26-intel" in workflow
+    intel_qualification = workflow.split("  macos_intel_qualification:", 1)[1].split("  windows:", 1)[0]
+    assert "runs-on: macos-15-intel" in intel_qualification
+    assert "needs: [gate, macos]" in intel_qualification
+    assert "ci/recover_intel_smoke.py" in intel_qualification
+    assert "cmake --build" not in intel_qualification
     macos_job = workflow.split("  macos:", 1)[1].split("  windows:", 1)[0]
     assert "-DFARCASTER_ENABLE_MINIAPPS=ON" in macos_job
     assert "--target farcaster_miniapp_browser" in macos_job

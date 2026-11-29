@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Run the *already built and signed* Intel app's real QML startup smoke.
 
-This script is only for recovering a preserved v1.0.0 macOS Intel bundle.
+This script qualifies a signed Intel release bundle, including preserved recovery artifacts.
 Never treat a timeout, crash or failed QML readiness check as a passing test.
 The same proven Qt Quick backend must work both before and after DMG mounting.
 """

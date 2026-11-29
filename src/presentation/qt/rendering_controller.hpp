@@ -89,9 +89,11 @@ public:
   /** Monotonic diagnostic timestamps, shared by GUI and render thread traces. */
   [[nodiscard]] static double traceClockMs() noexcept;
   Q_INVOKABLE double diagnosticClockMs() const noexcept;
+
   /** Logs slow, fixed-name UI work only. No media or account payloads. */
   Q_INVOKABLE void recordUiOperation(const QString &operation, double startMs, int rows) const;
   Q_INVOKABLE void recordUiMarker(const QString &operation) const;
+
   /** @brief Marks interactive scrolling independently of reflection settings. */
   Q_INVOKABLE void setInteractiveMotion(bool moving) noexcept;
 
@@ -110,6 +112,7 @@ public:
    * @param generation Caller-owned identity used to reject stale source requests.
    */
   Q_INVOKABLE void requestMediaPresentation(QObject *requester, quint64 generation);
+
   /** @brief Withdraws a queued request when its source is replaced or evicted. */
   Q_INVOKABLE void cancelMediaPresentation(QObject *requester);
 

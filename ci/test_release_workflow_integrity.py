@@ -117,7 +117,7 @@ class ReleaseWorkflowIntegrityTest(unittest.TestCase):
             self.assertNotIn("inputs.platform == 'all'", source)
         publish = s.split("\n  publish:\n", 1)[1]
         self.assertEqual(s.count("\n  publish:\n"), 1)
-        self.assertIn("needs: [gate, linux, macos, windows, android, web]", publish)
+        self.assertIn("needs: [gate, linux, macos, macos_intel_qualification, windows, android, web]", publish)
         self.assertIn("github.event_name == 'push' || inputs.publish_public_beta == true", publish)
         self.assertIn("actions/download-artifact@v4", publish)
         self.assertIn("python3 ci/release_artifacts.py artifacts release", publish)
@@ -135,7 +135,7 @@ class ReleaseWorkflowIntegrityTest(unittest.TestCase):
         self.assertIn("tag_name: v${{ needs.gate.outputs.version }}", publish)
         self.assertIn("          draft: false", publish)
         self.assertIn("          fail_on_unmatched_files: true", publish)
-        self.assertIn("needs: [gate, linux, macos, windows, android, web]", publish)
+        self.assertIn("needs: [gate, linux, macos, macos_intel_qualification, windows, android, web]", publish)
         self.assertIn("      - name: Refuse overwriting an existing release", publish)
         cmake = (ROOT / "CMakeLists.txt").read_text(encoding="utf-8")
         self.assertIn('set(GENYCASTER_RELEASE_CHANNEL "stable")', cmake)

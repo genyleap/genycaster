@@ -1,4 +1,5 @@
 import QtQuick
+import Farcaster.Client
 
 // Gesture state is independent of the Image's decode size and layout. The
 // caller scales its fitted image around the viewport center using these values.

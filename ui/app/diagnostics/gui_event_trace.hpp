@@ -1,3 +1,15 @@
+/*!
+ * @file        ui/app/diagnostics/gui_event_trace.hpp
+ * @brief       Opt-in timing at the Qt application event-delivery boundary.
+ *
+ * @details
+ * Template adapter derives from the actual Qt application base and preserves notify semantics. It records only bounded diagnostic metadata and does not own the event receiver.
+ *
+ * @author      COMPΞZ
+ * @since       28 Nov 2026
+ * @copyright   Copyright (c) 2026 Genyleap.
+ * @license     See LICENSE in repository root (GPL-3.0-only).
+ */
 #pragma once
 
 #include <QDebug>

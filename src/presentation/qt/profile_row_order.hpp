@@ -1,3 +1,15 @@
+/*!
+ * @file        src/presentation/qt/profile_row_order.hpp
+ * @brief       Native ordering and snapshot identity for Qt profile rows.
+ *
+ * @details
+ * Private snapshot state embedded in the MOC-visible PresentationBridge and shared with the standalone profile ordering regression. This textual Qt boundary retains implicitly shared QVariant storage.
+ *
+ * @author      COMPΞZ
+ * @since       28 Nov 2026
+ * @copyright   Copyright (c) 2026 Genyleap.
+ * @license     See LICENSE in repository root (GPL-3.0-only).
+ */
 #pragma once
 
 #include <QMetaType>

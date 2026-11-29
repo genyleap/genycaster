@@ -84,7 +84,7 @@ if ("requestMediaPresentation" not in rendering
     errors.append("Decoded large-image visibility must be admitted globally at no more than one surface per rendered frame.")
 if ("deferNewLoadsWhileScrolling" not in superellipse_image
         or "root.activeSource" not in superellipse_image
-        or "cache: root.remoteSource ? false : root.cache" not in superellipse_image):
+        or "cache: root.remoteSource || root.browserRemoteRaster ? false : root.cache" not in superellipse_image):
     errors.append("Remote image QML surfaces must defer new feed loads during flings and avoid sticky duplicate QML caching above RemoteImageProvider.")
 media_scale_block = rendering.split("double RenderingController::mediaDecodeScale() const noexcept", 1)[1].split("double RenderingController::geometryQualityScale() const noexcept", 1)[0]
 if "m_effectiveQuality" in media_scale_block:
@@ -111,21 +111,32 @@ if "RoutedReadGateway" not in runtime or "*runtime->routedAsyncGateway" not in r
     errors.append("Async application reads must retain capability routing and circuit-breaker observation.")
 if "viewerReactions(accountFid, 10'000)" in runtime or "viewerStateExecutor" in runtime or "readExecutor" in runtime:
     errors.append("Runtime must not restore the legacy blocking/high-volume viewer-state read lanes.")
-if "JSON.stringify" in feed:
+# Only two reviewed scalar-key functions may serialize: a bounded media
+# family key and the filter-scope identity. Never stringify full payloads.
+media_key = feed.split("function staticMediaFamilyKey(", 1)[1].split("function classifiedFamily(", 1)[0]
+scope_key = feed.split("function projectionScope(", 1)[1].split("function canContinueMagazineDuringMotion(", 1)[0]
+if (feed.count("JSON.stringify") != 2
+        or "JSON.stringify(fields)" not in media_key
+        or 'typeof fields[i] !== "string"' not in media_key
+        or "if (size > 2048)" not in media_key
+        or "key.length <= 2048" not in media_key
+        or "JSON.stringify([root.activeFeed, root.presentationMode, root.socialMode," not in scope_key
+        or "payload" in scope_key or "root.rows" in scope_key):
     errors.append("Feed reconciliation must not serialize nested QVariant payloads in JavaScript.")
 if "scrollWorkThrottle" not in feed:
     errors.append("Feed scroll work must remain coalesced rather than running for every contentY change.")
 # Compact and desktop feeds now use separate bounded cache budgets to avoid
 # retaining heavyweight rich-post delegates offscreen on smaller devices.
-if ("cacheBuffer: root.compact ? Math.min(Math.max(height * 0.33, 240), 440)" not in feed
-        or ": Math.min(Math.max(height * 0.65, 480), 820)" not in feed
+if ('cacheBuffer: root.compact ? (Qt.platform.os === "wasm" ? Math.min(360, Math.max(240, height * 0.45)) : Math.min(Math.max(height * 0.33, 240), 440))' not in feed
+        or ': (Qt.platform.os === "wasm" ? 320 : Math.min(Math.max(height * 0.65, 480), 820))' not in feed
         or "pixelAligned: false" not in feed):
     errors.append("Feed must retain bounded compact/desktop delegate runways and preserve subpixel scrolling.")
 # Profile's current guarded flow separates wheel writes from kinetic motion:
 # the contentY handler ignores active flicks and explicit viewport positioning;
 # geometry changes never force restoration during a profile entry reset; and
 # the coalescer never captures an anchor during a restore.
-if ("cacheBuffer: Math.min(Math.max(height * 0.75, 560), 960)" not in profile
+if ('cacheBuffer: Qt.platform.os === "wasm" ? Math.min(360, Math.max(240, height * 0.45))' not in profile
+        or ": Math.min(Math.max(height * 0.75, 560), 960)" not in profile
         or "if (!profileList.moving && !root.applyingViewportPosition)" not in profile
         or "if (root.profileEntryResetActive) {\n                resetPositionTimer.restart()" not in profile
         or "if (!profileList.moving) {\n                root.stabilizeViewportAfterGeometryChange()" not in profile

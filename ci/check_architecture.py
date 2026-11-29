@@ -162,6 +162,11 @@ ALLOWED_HPP = {
     pathlib.Path("src/presentation/qt/localization_controller.hpp"),
     pathlib.Path("src/presentation/qt/appearance_controller.hpp"),
     pathlib.Path("src/presentation/qt/rendering_controller.hpp"),
+    # Private complete types embedded in the Qt MOC controllers, and a
+    # shared Qt QVariant value adapter exercised by non-module Qt fixtures.
+    pathlib.Path("src/presentation/qt/frame_observation_queue.hpp"),
+    pathlib.Path("src/presentation/qt/profile_row_order.hpp"),
+    pathlib.Path("src/presentation/qt/media_embed_equivalence.hpp"),
     pathlib.Path("src/presentation/qt/rich_composer_controller.hpp"),
     pathlib.Path("src/presentation/qt/media_upload_controller.hpp"),
     # QtGui raster boundary: the renderer shares QImage and QtCore value types

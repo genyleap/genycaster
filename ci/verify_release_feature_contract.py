@@ -65,7 +65,8 @@ def blockers() -> list[str]:
                 '{"channelBrowser", &channelBrowser}',
                 '{"channelAdmin", &channelAdmin}',),
             "ui/components/shell/AppShell.qml": (
-                'active: root.shellRoute === "channels"',
+                'routeRequested: root.shellRoute === "channels"',
+                "value: routeLoader.routeRequested ||",
                 "channelSource: channelBrowser",
                 "adminSource: channelAdmin",),
             "ui/components/social/ChannelsSurface.qml": (

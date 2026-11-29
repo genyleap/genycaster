@@ -37,7 +37,8 @@ class PipelineTests(unittest.TestCase):
         self.assertEqual({p.name for p in render.iterdir() if p.is_file()},
                          {"stroke.cpp", "stroke.hpp", "superellipse.cpp",
                           "superellipse.hpp", "sparkline.cpp", "sparkline.hpp",
-                          "geometry_safety.hpp"})
+                          "geometry_safety.hpp", "reflection_coordinates.cpp",
+                          "reflection_coordinates.hpp"})
         source_root = Path("ui/components")
         mapping = json.loads((source_root / "source_paths.json").read_text())
         # This count grows when new public QML components are registered.

@@ -586,7 +586,9 @@ for token in ('bottom_nav.home', 'side_nav.explorer', 'bottom_nav.create', 'apps
         errors.append(f'vNext five-destination mobile navigation is missing {token}')
 icon = (ui/'components'/'controls'/'Icon.qml').read_text(encoding='utf-8')
 if ('Theme.iconSource(root.text, root.filled)' not in icon
-        or 'icon.source: root.source' not in icon
+        or 'source: root.source' not in icon
+        or 'sourceComponent: root.useNativeRaster ? nativeIconComponent : portableIconComponent' not in icon
+        or 'image://genycaster-icons/' not in icon
         or 'Theme.iconGlyph(root.text)' not in icon):
     errors.append('vNext icons must prefer semantic Solar SVGs while retaining the bounded font fallback')
 
@@ -932,8 +934,12 @@ if 'qFatal(' in localization_cpp:
 # reservations that made wide profile and conversation views feel sparse.
 profile_surface = (ui/'components'/'profile'/'ProfileSurface.qml').read_text(encoding='utf-8')
 detail_surface = (ui/'components'/'feed'/'DetailSurface.qml').read_text(encoding='utf-8')
-if ': (root.compact ? 56 : 64)' not in profile_surface:
-    errors.append('Profile no-banner state must stay compact instead of reserving a decorative hero void')
+# The permanent bounded cover slot avoids moving avatar/bio/scroll anchors
+# when metadata supplies a banner after initial paint.
+if ('height: Math.max(root.compact ? 132 : 156,' not in profile_surface
+        or 'Math.min(root.compact ? 196 : 280,' not in profile_surface
+        or 'visible: Boolean(root.activeDetail.bannerUrl)' not in profile_surface):
+    errors.append('Profile cover slot must remain bounded and stable across banner metadata changes')
 if 'Theme.space9 + 72' in detail_surface:
     errors.append('DetailSurface must not append the legacy oversized bottom dead-space reservation')
 if ('implicitHeight: messageRow.implicitHeight + Theme.space2' not in cast_item
@@ -1015,12 +1021,17 @@ superellipse_image = (ui/'components'/'visual'/'SuperellipseImage.qml').read_tex
 if ('property bool showLoadingIndicator: true' not in superellipse_image
         or 'readonly property bool loading:' not in superellipse_image
         or 'GenySpinner {' not in superellipse_image
-        or 'layer.effect: root.maskActive ? maskEffectComponent : null' not in superellipse_image
+        or 'layer.effect: layer.enabled ? maskEffectComponent : null' not in superellipse_image
+        or 'layer.enabled: root.maskActive && !root.directMask' not in superellipse_image
+        or 'fragmentShader: "qrc:/genycaster/effects/raster-contour.frag.qsb"' not in superellipse_image
+        or 'root.gpuRasterAvailable && !root.directRasterFailed' not in superellipse_image
         or 'id: maskEffectComponent' not in superellipse_image
         or 'MultiEffect {' not in superellipse_image
         or 'retainPreviousWhileLoading' not in superellipse_image):
     errors.append('Remote image surfaces must expose stable loading states, direct image-layer masking, and retain decoded content when supported')
-if 'source: imageSource' in superellipse_image:
+# The direct ShaderEffect samples Image's texture provider; it is not a
+# MultiEffect proxy and does not allocate the old full-size mask targets.
+if re.search(r'MultiEffect\s*\{[^}]*\bsource:\s*imageSource', superellipse_image, re.DOTALL):
     errors.append('SuperellipseImage must not restore the hidden-image sibling MultiEffect proxy path used before Fixed 9')
 if ('popupZ: 10000' not in accent_studio
         or 'Qt.callLater(function() { root.open() })' not in accent_studio

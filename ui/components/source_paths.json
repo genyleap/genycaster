@@ -106,6 +106,7 @@
   "MediaPreview.qml": "media/MediaPreview.qml",
   "MediaResourceScope.qml": "media/MediaResourceScope.qml",
   "MediaUploadPanel.qml": "composer/MediaUploadPanel.qml",
+  "MediaZoomViewport.qml": "media/MediaZoomViewport.qml",
   "MiniAppArtPlaceholder.qml": "apps/ArtPlaceholder.qml",
   "MiniAppFeaturedCarousel.qml": "apps/FeaturedCarousel.qml",
   "MiniAppLibraryShelves.qml": "apps/LibraryShelves.qml",

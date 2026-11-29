@@ -4,7 +4,7 @@ import vm from "node:vm";
 import {readFileSync} from "node:fs";
 
 const script=readFileSync(new URL("../../ui/wasm/genycaster-loader.js",import.meta.url),"utf8");
-function host({loaded=false,oldVersion="",version="aaaaaaaaaaaaaaaaaaaa",measured=false,withoutLength=false,studioTimed=false,authRestorePending=false}={}) {
+function host({loaded=false,oldVersion="",version="aaaaaaaaaaaaaaaaaaaa",measured=false,withoutLength=false,studioTimed=false,authRestorePending=false,manualFrames=false}={}) {
     function element(tag="div") {
         const children=[];
         let text="";
@@ -41,6 +41,16 @@ function host({loaded=false,oldVersion="",version="aaaaaaaaaaaaaaaaaaaa",measure
     let latestVersion=version,latestAppVersion="1.0.1", reloadedTo="";
     let now=100;
     const timers=[];
+    const frames=[];
+    function frame() {
+        const pending=frames.splice(0);
+        for(const callback of pending) callback(now);
+    }
+    function flushFrames() {
+        if(manualFrames)return;
+        for(let i=0;frames.length && i<10;++i)frame();
+        assert.equal(frames.length,0,"unexpected perpetual animation frame");
+    }
     const listeners={};
     const binary="genycaster.bbbbbbbbbbbbbbbbbbbb.wasm";
     const scope={
@@ -94,7 +104,12 @@ function host({loaded=false,oldVersion="",version="aaaaaaaaaaaaaaaaaaaa",measure
             observe(){observer=this.cb;}
             disconnect(){}
         },
-        qtLoad:async options=>{config=options;},
+        requestAnimationFrame:callback=>frames.push(callback),
+        qtLoad:async options=>{
+            config=options;
+            const onLoaded=config.qt.onLoaded;
+            config.qt.onLoaded=(...args)=>{onLoaded(...args);flushFrames();};
+        },
         console,URL,Response,Headers,ReadableStream
     };
     vm.runInNewContext(script,scope);
@@ -112,7 +127,9 @@ function host({loaded=false,oldVersion="",version="aaaaaaaaaaaaaaaaaaaa",measure
                 next.fn();
             }
             now=target;
+            flushFrames();
         },
+        frame,
         setLatestVersion(value){latestVersion=value;},
         setLatestAppVersion(value){latestAppVersion=value;},
         fireFocus(){return listeners.focus?.();},
@@ -121,8 +138,8 @@ function host({loaded=false,oldVersion="",version="aaaaaaaaaaaaaaaaaaaa",measure
         setAppLanguage:tag=>scope.window.__genycasterSetUpdateLanguage(tag),
         get reloadedTo(){return reloadedTo;},
         setBrowserTheme:dark=>scope.window.__genycasterSetBrowserChromeTheme(dark),
-        qmlReady:()=>scope.window.__genycasterQmlStartup(true, ""),
-        authSettled:()=>scope.window.__genycasterBrowserAuthBootstrap(),
+        qmlReady:()=>{scope.window.__genycasterQmlStartup(true, "");flushFrames();},
+        authSettled:()=>{scope.window.__genycasterBrowserAuthBootstrap();flushFrames();},
         qmlFailed:reason=>scope.window.__genycasterQmlStartup(false,reason),
         fetch:()=>scope.window.fetch("https://example.test/genycaster.wasm"),
         pushBytes(bytes){downloadStream.enqueue(new Uint8Array(bytes));},
@@ -176,6 +193,16 @@ test("returning visitors skip every intro timer and reveal immediately when read
     assert.equal(h.phase(),"ready");
     assert.equal(h.nodes.get("genycaster-boot").hidden,true);
     assert.equal(intro.hidden,true);
+});
+test("ready reveal waits for two separate animation frames",()=>{
+    const h=host({loaded:true,oldVersion:"aaaaaaaaaaaaaaaaaaaa",manualFrames:true});
+    h.config.qt.onLoaded();
+    h.qmlReady();
+    assert.notEqual(h.phase(),"ready");
+    h.frame();
+    assert.notEqual(h.phase(),"ready");
+    h.frame();
+    assert.equal(h.phase(),"ready");
 });
 test("a returning visitor with a new release sees real loading but never studio credits",()=>{
     const h=host({loaded:true,oldVersion:"bbbbbbbbbbbbbbbbbbbb",studioTimed:true,authRestorePending:true});

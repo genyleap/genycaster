@@ -1,0 +1,160 @@
+{
+  "schemaVersion": 1,
+  "type": "improvement",
+  "changes": [
+    {
+      "id": "rendering",
+      "category": "improvement"
+    },
+    {
+      "id": "magazine",
+      "category": "improvement"
+    },
+    {
+      "id": "loading",
+      "category": "fix"
+    },
+    {
+      "id": "interaction",
+      "category": "fix"
+    },
+    {
+      "id": "runtime",
+      "category": "improvement"
+    }
+  ],
+  "translations": {
+    "en-US": {
+      "title": "Genycaster 1.1.0 — Smoother feeds and a more stable reading experience",
+      "summary": "A major performance and stability update focused on Explorer, profiles, media-rich feeds and responsive navigation.",
+      "items": {
+        "rendering": "More efficient frame scheduling, native icon rendering and shared reflection updates, with the existing visual quality preserved.",
+        "magazine": "Native Magazine geometry, bounded card admission and retirement, measured-height caching and reuse of nearby cards.",
+        "loading": "More consistent loading indicators, coordinated placeholder-to-card transitions and append-only pagination during chronological Magazine scrolling.",
+        "interaction": "Restored direct conversation navigation from cast text and card padding while preserving links, media actions and text selection.",
+        "runtime": "Batched reference previews, reduced redundant model notifications and improved asynchronous route and delegate lifetimes."
+      }
+    },
+    "fa-IR": {
+      "title": "Genycaster ۱.۱.۰ — فید روان‌تر و تجربهٔ مطالعهٔ پایدارتر",
+      "summary": "به‌روزرسانی عمدهٔ عملکرد و پایداری با تمرکز بر اکسپلورر، پروفایل‌ها، فیدهای رسانه‌ای و ناوبری پاسخ‌گو.",
+      "items": {
+        "rendering": "زمان‌بندی کارآمدتر فریم، رندر بومی آیکون‌ها و به‌روزرسانی انعکاس مشترک با حفظ کیفیت بصری موجود.",
+        "magazine": "هندسهٔ بومی Magazine، مدیریت محدود ساخت و حذف کارت‌ها، کش ارتفاع اندازه‌گیری‌شده و استفادهٔ مجدد از کارت‌های نزدیک.",
+        "loading": "نشانگرهای بارگذاری هماهنگ، انتقال منظم از اسکلت به کارت و افزودن صفحات بعدی هنگام پیمایش Magazine زمانی.",
+        "interaction": "بازیابی ورود مستقیم به گفتگو با کلیک روی متن و حاشیهٔ کست، با حفظ لینک‌ها، تعامل رسانه و انتخاب متن.",
+        "runtime": "تجمیع پیش‌نمایش ارجاع‌ها، کاهش اعلان‌های تکراری مدل و بهبود چرخهٔ عمر ناهمگام صفحات و کارت‌ها."
+      }
+    },
+    "ar-SA": {
+      "title": "Genycaster 1.1.0 — خلاصات أكثر سلاسة وتجربة قراءة أكثر استقرارًا",
+      "summary": "تحديث رئيسي للأداء والاستقرار يركز على الاستكشاف والملفات الشخصية والخلاصات الغنية بالوسائط والتنقل السريع.",
+      "items": {
+        "rendering": "جدولة إطارات أكثر كفاءة وعرض أصلي للأيقونات وتحديث الانعكاسات المشتركة مع الحفاظ على الجودة البصرية الحالية.",
+        "magazine": "هندسة Magazine أصلية وإدارة محدودة لإنشاء البطاقات وإزالتها وتخزين الارتفاعات المقاسة وإعادة استخدام البطاقات القريبة.",
+        "loading": "مؤشرات تحميل متناسقة وانتقال من العناصر النائبة إلى البطاقات وإضافة صفحات أثناء تمرير Magazine الزمني.",
+        "interaction": "استعادة فتح المحادثة مباشرة من نص المنشور وهوامشه مع الحفاظ على الروابط وتفاعلات الوسائط وتحديد النص.",
+        "runtime": "تجميع معاينات المراجع وتقليل إشعارات النموذج المتكررة وتحسين دورة حياة الصفحات والعناصر غير المتزامنة."
+      }
+    },
+    "de-DE": {
+      "title": "Genycaster 1.1.0 — Flüssigere Feeds und stabileres Lesen",
+      "summary": "Ein umfangreiches Leistungs- und Stabilitätsupdate für Explorer, Profile, Medienfeeds und responsive Navigation.",
+      "items": {
+        "rendering": "Effizientere Frame-Planung, native Symbolrasterung und gemeinsame Reflexionsaktualisierung bei unveränderter visueller Qualität.",
+        "magazine": "Native Magazine-Geometrie, begrenztes Erstellen und Entfernen von Karten, Cache gemessener Höhen und Wiederverwendung naher Karten.",
+        "loading": "Konsistente Ladeanzeigen, koordinierte Platzhalterübergänge und Anhängen weiterer Seiten beim Scrollen chronologischer Magazine-Feeds.",
+        "interaction": "Direktes Öffnen von Unterhaltungen über Cast-Text und Kartenränder bei unveränderten Links, Medienaktionen und Textauswahl.",
+        "runtime": "Gebündelte Referenzvorschauen, weniger redundante Modellbenachrichtigungen und verbesserte asynchrone Lebenszyklen."
+      }
+    },
+    "es-ES": {
+      "title": "Genycaster 1.1.0 — Feeds más fluidos y lectura más estable",
+      "summary": "Una gran actualización de rendimiento y estabilidad para Explorer, perfiles, feeds multimedia y navegación ágil.",
+      "items": {
+        "rendering": "Planificación de fotogramas más eficiente, iconos nativos y reflejos compartidos sin reducir la calidad visual existente.",
+        "magazine": "Geometría nativa de Magazine, creación y retirada acotadas de tarjetas, caché de alturas medidas y reutilización de tarjetas cercanas.",
+        "loading": "Indicadores de carga coherentes, transiciones coordinadas de marcadores a tarjetas y paginación por anexado durante el desplazamiento cronológico.",
+        "interaction": "Acceso directo a conversaciones desde el texto y los márgenes de los casts, conservando enlaces, acciones multimedia y selección de texto.",
+        "runtime": "Vistas previas de referencias agrupadas, menos notificaciones redundantes y mejores ciclos de vida asíncronos."
+      }
+    },
+    "fr-FR": {
+      "title": "Genycaster 1.1.0 — Flux plus fluides et lecture plus stable",
+      "summary": "Une mise à jour majeure des performances et de la stabilité pour Explorer, les profils, les flux multimédias et la navigation.",
+      "items": {
+        "rendering": "Ordonnancement des images plus efficace, icônes natives et reflets partagés, sans réduction de la qualité visuelle existante.",
+        "magazine": "Géométrie native de Magazine, création et retrait limités des cartes, cache des hauteurs mesurées et réutilisation des cartes proches.",
+        "loading": "Indicateurs cohérents, transitions coordonnées des squelettes aux cartes et ajout de pages pendant le défilement chronologique.",
+        "interaction": "Ouverture directe des conversations depuis le texte et les marges des casts, tout en préservant liens, médias et sélection de texte.",
+        "runtime": "Aperçus de références regroupés, notifications redondantes réduites et cycles de vie asynchrones améliorés."
+      }
+    },
+    "hi-IN": {
+      "title": "Genycaster 1.1.0 — अधिक सहज फ़ीड और स्थिर पढ़ने का अनुभव",
+      "summary": "Explorer, प्रोफ़ाइल, मीडिया-समृद्ध फ़ीड और तेज़ नेविगेशन पर केंद्रित प्रदर्शन व स्थिरता का बड़ा अपडेट।",
+      "items": {
+        "rendering": "मौजूदा दृश्य गुणवत्ता बनाए रखते हुए बेहतर फ़्रेम शेड्यूलिंग, नेटिव आइकन रेंडरिंग और साझा रिफ़्लेक्शन अपडेट।",
+        "magazine": "नेटिव Magazine ज्यामिति, सीमित कार्ड निर्माण व हटाना, मापी गई ऊँचाई का कैश और पास के कार्डों का पुनः उपयोग।",
+        "loading": "सुसंगत लोडिंग संकेतक, प्लेसहोल्डर से कार्ड का समन्वित बदलाव और कालानुक्रमिक Magazine स्क्रॉल में नए पेज जोड़ना।",
+        "interaction": "लिंक, मीडिया क्रियाएँ और पाठ चयन सुरक्षित रखते हुए कास्ट के पाठ व किनारों से सीधे बातचीत खोलना।",
+        "runtime": "संदर्भ पूर्वावलोकन का बैचिंग, अनावश्यक मॉडल सूचनाओं में कमी और असिंक्रोनस पेज व कार्ड जीवनचक्र में सुधार।"
+      }
+    },
+    "ja-JP": {
+      "title": "Genycaster 1.1.0 — より滑らかなフィードと安定した閲覧体験",
+      "summary": "Explorer、プロフィール、メディアを含むフィード、応答性の高いナビゲーションに重点を置いた性能・安定性の大型更新。",
+      "items": {
+        "rendering": "既存の画質を維持しながら、フレームのスケジューリング、ネイティブアイコン描画、共有反射の更新を効率化。",
+        "magazine": "Magazine のネイティブ配置、カード生成・破棄の制限、実測高さのキャッシュ、近隣カードの再利用。",
+        "loading": "読み込み表示とプレースホルダーからカードへの切り替えを改善し、時系列 Magazine のスクロール中に次ページを追加。",
+        "interaction": "リンク、メディア操作、テキスト選択を維持し、キャスト本文や余白から会話を直接開けるよう修正。",
+        "runtime": "参照プレビューの一括処理、冗長なモデル通知の削減、非同期画面とデリゲートのライフサイクル改善。"
+      }
+    },
+    "ko-KR": {
+      "title": "Genycaster 1.1.0 — 더 부드러운 피드와 안정적인 읽기 경험",
+      "summary": "Explorer, 프로필, 미디어 피드 및 반응성 높은 탐색에 중점을 둔 주요 성능 및 안정성 업데이트입니다.",
+      "items": {
+        "rendering": "기존 시각적 품질을 유지하면서 프레임 스케줄링, 네이티브 아이콘 렌더링 및 공유 반사 갱신을 효율화했습니다.",
+        "magazine": "네이티브 Magazine 배치, 카드 생성과 제거 제한, 측정 높이 캐싱 및 인접 카드 재사용을 개선했습니다.",
+        "loading": "일관된 로딩 표시, 플레이스홀더와 카드의 전환, 시간순 Magazine 스크롤 중 다음 페이지 추가를 개선했습니다.",
+        "interaction": "링크, 미디어 동작 및 텍스트 선택을 유지하면서 캐스트 본문과 여백에서 대화 바로 열기를 복구했습니다.",
+        "runtime": "참조 미리보기 일괄 처리, 중복 모델 알림 감소 및 비동기 화면과 카드 수명 주기를 개선했습니다."
+      }
+    },
+    "pt-BR": {
+      "title": "Genycaster 1.1.0 — Feeds mais fluidos e leitura mais estável",
+      "summary": "Uma grande atualização de desempenho e estabilidade para Explorer, perfis, feeds multimídia e navegação responsiva.",
+      "items": {
+        "rendering": "Agendamento de quadros mais eficiente, renderização nativa de ícones e reflexos compartilhados, mantendo a qualidade visual existente.",
+        "magazine": "Geometria nativa do Magazine, criação e remoção limitadas de cartões, cache de alturas medidas e reutilização de cartões próximos.",
+        "loading": "Indicadores de carregamento consistentes, transições coordenadas de esqueletos para cartões e anexação de páginas durante a rolagem cronológica.",
+        "interaction": "Abertura direta de conversas pelo texto e pelas margens dos casts, preservando links, ações de mídia e seleção de texto.",
+        "runtime": "Prévias de referências em lote, menos notificações redundantes e melhores ciclos de vida assíncronos."
+      }
+    },
+    "ru-RU": {
+      "title": "Genycaster 1.1.0 — Более плавные ленты и стабильное чтение",
+      "summary": "Крупное обновление производительности и стабильности для Explorer, профилей, медиалент и отзывчивой навигации.",
+      "items": {
+        "rendering": "Более эффективное планирование кадров, нативная отрисовка значков и обновление общих отражений без снижения визуального качества.",
+        "magazine": "Нативная геометрия Magazine, ограниченное создание и удаление карточек, кэш измеренных высот и повторное использование соседних карточек.",
+        "loading": "Согласованные индикаторы загрузки, переходы от заглушек к карточкам и добавление страниц при прокрутке хронологической ленты.",
+        "interaction": "Восстановлено прямое открытие беседы из текста и полей каста с сохранением ссылок, действий с медиа и выделения текста.",
+        "runtime": "Пакетное обновление превью ссылочных записей, меньше лишних уведомлений модели и улучшенные асинхронные жизненные циклы."
+      }
+    },
+    "zh-CN": {
+      "title": "Genycaster 1.1.0 — 更流畅的信息流与更稳定的阅读体验",
+      "summary": "本次重大性能与稳定性更新聚焦 Explorer、个人资料、富媒体信息流和响应迅速的导航。",
+      "items": {
+        "rendering": "在保持现有视觉质量的前提下，优化帧调度、原生图标渲染与共享反射更新。",
+        "magazine": "优化 Magazine 原生布局、限制卡片创建与移除批次、缓存实测高度并复用邻近卡片。",
+        "loading": "统一加载指示器，协调骨架屏到卡片的切换，并支持按时间排序的 Magazine 滚动时追加页面。",
+        "interaction": "恢复点击 Cast 正文和留白直接进入对话，同时保留链接、媒体操作与文本选择。",
+        "runtime": "批量处理引用预览，减少冗余模型通知，并改进异步页面和卡片的生命周期。"
+      }
+    }
+  }
+}

@@ -1,3 +1,15 @@
+/*!
+ * @file        src/presentation/qt/media_embed_equivalence.hpp
+ * @brief       Strict equivalence of Qt media embed records.
+ *
+ * @details
+ * Private Qt presentation value-adapter boundary shared by the classifier and feed regression. QVariant metatype identity and recursively bounded equality are implementation details, not core-domain contracts.
+ *
+ * @author      COMPΞZ
+ * @since       28 Nov 2026
+ * @copyright   Copyright (c) 2026 Genyleap.
+ * @license     See LICENSE in repository root (GPL-3.0-only).
+ */
 #pragma once
 
 #include <QMetaType>

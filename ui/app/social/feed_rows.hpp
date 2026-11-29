@@ -58,6 +58,7 @@ public:
 
     /** @brief Returns one shallow primitive row, or an empty map for an invalid index. */
     Q_INVOKABLE [[nodiscard]] QVariantMap get(int index) const;
+
     /** @brief Finds an anchor without constructing a QVariantMap for each row. */
     Q_INVOKABLE [[nodiscard]] int indexForKey(const QString& key, bool ignoreCase = false) const;
     Q_INVOKABLE [[nodiscard]] QString keyAt(int index) const;
@@ -218,6 +219,7 @@ signals:
     void countChanged();
     void geometryChanged();
     void geometryInvalidated();
+
     /** @brief Reevaluate stale hidden slots without rebuilding numeric lanes. */
     void viewportInvalidated();
 
