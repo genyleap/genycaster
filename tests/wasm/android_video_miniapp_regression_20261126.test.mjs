@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import vm from 'node:vm';
 const read=p=>fs.readFileSync(new URL('../../'+p,import.meta.url),'utf8');
 
 test('Android lets Qt FFmpeg own the media request without an independent HEAD veto',()=>{
@@ -11,10 +12,63 @@ test('Android lets Qt FFmpeg own the media request without an independent HEAD v
   assert.match(android,/emit guard->sourcePrepared\(requestId, source\)/);
   assert.doesNotMatch(android,/m_sourcePreparationBackend/);
   const player=read('ui/components/media/GenyVideoPlayer.qml');
-  assert.match(player,/startupWatchdog.restart\(\)[\s\S]{0,220}player.source = target/);
+  const start=player.split('function startPendingSource(target) {')[1]
+    .split('\n    function applyPreparedSource(target)')[0];
+  assert.match(start,/startupWatchdog\.restart\(\)/);
+  assert.match(start,/player\.source = target/);
+  assert.ok(start.indexOf('startupWatchdog.restart()') < start.indexOf('player.source = target'));
+  assert.match(start,/const epoch = activation\.transportEpoch/);
+  assert.match(start,/if \(epoch !== activation\.transportEpoch\) return\s+transportStart\.targetSource/);
   assert.match(player,/Android media startup timeout/);
   assert.match(player,/Android media playback stalled/);
   assert.match(player,/activation.resumeAfterLoad\s+&& !root.failed/);
+});
+
+test('video source activation arms watchdog before backend assignment and drops stale transport',()=>{
+  const playerSource=read('ui/components/media/GenyVideoPlayer.qml');
+  const body=playerSource.split('    function startPendingSource(target) {')[1]
+    .split('\n    function applyPreparedSource(target)')[0];
+  const target='https://example.com/video.mp4';
+  for (const scenario of ['normal','synchronous-error','same-source','empty']) {
+    const events=[];
+    const activation={starting:true,transportEpoch:1,pendingQualityId:'original'};
+    let current=scenario==='same-source'?target:'';
+    const player={
+      get source(){return current;},
+      set source(value){
+        events.push('source');
+        current=value;
+        if(scenario==='synchronous-error') {
+          activation.transportEpoch++;
+          events.push('cancel');
+        }
+      }
+    };
+    const transportStart={
+      targetSource:'',
+      restart(){events.push('transport');}
+    };
+    const start=vm.runInNewContext('(function(target) {'+body.trim()+')',{
+      activation,player,transportStart,
+      startupWatchdog:{restart(){events.push('watchdog');},stop(){events.push('stop');}},
+      root:{prepareBackendForSource(){events.push('prepare');}},
+      Qt:{platform:{os:'android'}},
+      console:{info(){}}
+    });
+    start(scenario==='empty'?'':target);
+    if(scenario==='empty'){
+      assert.deepEqual(events,['stop']);
+      assert.equal(activation.starting,false);
+    }else if(scenario==='synchronous-error'){
+      assert.deepEqual(events,['prepare','watchdog','source','cancel']);
+      assert.equal(transportStart.targetSource,'');
+    }else{
+      assert.deepEqual(events,scenario==='same-source'
+        ?['prepare','watchdog','transport']
+        :['prepare','watchdog','source','transport']);
+      assert.equal(transportStart.targetSource,target);
+    }
+  }
 });
 
 test('native SDK exposes only bounded foreground external HTTPS launches',()=>{
