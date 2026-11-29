@@ -21,3 +21,17 @@ file(WRITE "${_genycasterAndroidPackage}/build.gradle" "${_genyGradleContents}")
 set_target_properties(genycaster PROPERTIES
     QT_ANDROID_PACKAGE_SOURCE_DIR "${_genycasterAndroidPackage}"
     QT_ANDROID_APP_NAME "Genycaster")
+
+# Preserve historical manifest identity when rebuilding legacy releases.
+# Future versions use an ordered numeric code and canonical release name.
+if(PROJECT_VERSION VERSION_GREATER "1.0.512")
+    if(PROJECT_VERSION_MINOR GREATER 999 OR PROJECT_VERSION_PATCH GREATER 999
+       OR PROJECT_VERSION_MAJOR GREATER 2099)
+        message(FATAL_ERROR "Version exceeds Android versionCode encoding")
+    endif()
+    math(EXPR _genycasterAndroidVersionCode
+        "${PROJECT_VERSION_MAJOR} * 1000000 + ${PROJECT_VERSION_MINOR} * 1000 + ${PROJECT_VERSION_PATCH}")
+    set_target_properties(genycaster PROPERTIES
+        QT_ANDROID_VERSION_CODE "${_genycasterAndroidVersionCode}"
+        QT_ANDROID_VERSION_NAME "${GENYCASTER_RELEASE_VERSION}")
+endif()
