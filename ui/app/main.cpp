@@ -317,7 +317,7 @@ protected:
             if (!QNativeInterface::QAndroidApplication::isActivityContext()) return;
             const auto activity = QNativeInterface::QAndroidApplication::context();
             if (activity.isValid())
-                (void)activity.callMethod<jboolean>("moveTaskToBack", "(Z)Z", JNI_TRUE);
+                (void)activity.callMethod<jboolean>("moveTaskToBack", jboolean{JNI_TRUE});
         });
         return true;
     }

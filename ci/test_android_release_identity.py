@@ -1,3 +1,4 @@
+from pathlib import Path
 import unittest
 
 from ci.audit_android_release_identity import RELEASE_CERT, validate
@@ -36,6 +37,12 @@ class AndroidReleaseIdentityTest(unittest.TestCase):
         ):
             with self.subTest(signing=signing), self.assertRaises(ValueError):
                 validate(self.badging, signing, "1.1.0", official)
+
+    def test_android_background_uses_typed_jni_boolean(self):
+        root = Path(__file__).resolve().parent.parent
+        source = (root / "ui/app/main.cpp").read_text(encoding="utf-8")
+        self.assertRegex(source, r'callMethod<jboolean>\(\s*"moveTaskToBack",\s*jboolean\{JNI_TRUE\}\s*\)')
+        self.assertNotRegex(source, r'callMethod<jboolean>\(\s*"moveTaskToBack",\s*"\(Z\)Z"')
 
     def test_legacy_repair_retains_manifest_identity(self):
         legacy = self.badging.replace("1001000", "1").replace("1.1.0", "1.0")
