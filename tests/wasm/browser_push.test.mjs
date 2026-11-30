@@ -60,3 +60,14 @@ test('different principal cannot resolve old receipt or enroll using stale cooki
     assert.equal((await f.client.refresh('farcaster','42')).available,false);
     await f.client.clear();assert.equal(f.local,null);assert.equal(f.sub,null);
 });
+
+test('disable without a prepared registration still retires the verified remote owner',async()=>{
+    const f=fixture();await f.client.refresh('farcaster','42');await f.client.enable(['reply']);
+    f.setPermission('denied');
+    f.setSubject('farcaster:7');
+    await f.client.refresh('farcaster','42'); // discard prepared state
+    f.setSubject('farcaster:42');
+    const state=await f.client.disable('farcaster','42');
+    assert.equal(state.enabled,false);assert.equal(f.local,null);assert.equal(f.sub,null);
+    assert.ok(f.calls.some(path=>path.includes('/push/subscriptions?id=')));
+});

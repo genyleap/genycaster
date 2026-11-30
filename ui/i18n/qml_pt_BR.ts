@@ -1,6 +1,34 @@
 <?xml version='1.0' encoding='utf-8'?>
 <TS version="2.1" language="pt_BR" sourcelanguage="en_US">
     <context>
+        <message id="genycaster.settings.notifications">
+            <source>Notifications</source>
+            <translation>Notificações</translation>
+        </message>
+        <message id="genycaster.settings.push_description">
+            <source>Receive alerts for new activity, even when Genycaster is closed, where supported.</source>
+            <translation>Receba alertas de novas atividades mesmo com o Genycaster fechado, quando houver suporte.</translation>
+        </message>
+        <message id="genycaster.settings.push_connecting">
+            <source>Connecting…</source>
+            <translation>Conectando…</translation>
+        </message>
+        <message id="genycaster.settings.push_off">
+            <source>Push notifications are off.</source>
+            <translation>As notificações push estão desativadas.</translation>
+        </message>
+        <message id="genycaster.settings.push_active">
+            <source>Push notifications are active.</source>
+            <translation>As notificações push estão ativas.</translation>
+        </message>
+        <message id="genycaster.settings.push_permission_needed">
+            <source>Allow notifications to complete setup.</source>
+            <translation>Permita notificações para concluir a configuração.</translation>
+        </message>
+        <message id="genycaster.settings.local_alerts">
+            <source>Local desktop alerts</source>
+            <translation>Alertas locais da área de trabalho</translation>
+        </message>
         <message id="genycaster.desktop.open">
             <source>Open Genycaster</source>
             <translation>Abrir Genycaster</translation>

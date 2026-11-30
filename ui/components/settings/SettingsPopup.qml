@@ -51,7 +51,7 @@ GenyAdaptiveDialog {
         // Reset only the mounted page; inactive preferences are not instantiated.
         const pages = [mobileSettingsIndex, appearancePage.item, localePage.item,
                        marketPage.item, readSettingsPage.item, updatesPage.item,
-                       recoveryPage.item, nodePage.item]
+                       recoveryPage.item, nodePage.item, notificationSettingsPage.item]
         for (let i = 0; i < pages.length; ++i) {
             const page = pages[i]
             if (page && page.contentItem)
@@ -74,10 +74,11 @@ GenyAdaptiveDialog {
             presentationBridge.openBrowserNativeDownloads()
             return
         }
-        if (section < 0 || section > 6
+        if (section < 0 || section > 7
                 || (section === 5 && !presentationBridge.isAuthenticated)) return
         root.currentSection = section
         root.mobileIndexOpen = false
+        if (section === 7) openProofConnections.refreshPushPreferences()
     }
     function sectionTitle(section) {
         const titles = [
@@ -87,7 +88,8 @@ GenyAdaptiveDialog {
             qsTrId("genycaster.settings.content_loading"),
             qsTrId("genycaster.settings.updates"),
             qsTrId("genycaster.setup.recovery_title"),
-            qsTrId("genycaster.nodes.title")
+            qsTrId("genycaster.nodes.title"),
+            qsTrId("genycaster.settings.notifications")
         ]
         return titles[Math.max(0, Math.min(titles.length - 1, section))]
     }
@@ -150,7 +152,9 @@ GenyAdaptiveDialog {
                        ? parent.Window.contentItem.SafeArea.margins.bottom : 0) : 0
     mobileBottomPaddingExtra: Math.max(Theme.space3, root.navigationInset)
 
+    onCurrentSectionChanged: if (root.currentSection === 7 && root.opened) openProofConnections.refreshPushPreferences()
     onDidOpen: {
+        if (root.currentSection === 7) openProofConnections.refreshPushPreferences()
         if (!presentationBridge.isAuthenticated && root.currentSection === 5) {
             root.currentSection = 0
             root.mobileIndexOpen = true
@@ -747,7 +751,8 @@ GenyAdaptiveDialog {
                     heading: qsTrId("genycaster.settings.mobile_personalization")
                     entries: [
                         { label: qsTrId("genycaster.settings.appearance"), icon: Theme.iconPalette, section: 0 },
-                        { label: qsTrId("genycaster.settings.language_region"), icon: Theme.iconLanguage, section: 1 }
+                        { label: qsTrId("genycaster.settings.language_region"), icon: Theme.iconLanguage, section: 1 },
+                        { label: qsTrId("genycaster.settings.notifications"), icon: Theme.iconNotification, section: 7 }
                     ]
                 }
                 MobileSettingsGroup {
@@ -823,7 +828,8 @@ GenyAdaptiveDialog {
                     }
                     Repeater {
                         model: [{ section: 0, label: qsTrId("genycaster.settings.appearance"), glyph: Theme.iconPalette },
-                                { section: 1, label: qsTrId("genycaster.settings.language_region"), glyph: Theme.iconLanguage }]
+                                { section: 1, label: qsTrId("genycaster.settings.language_region"), glyph: Theme.iconLanguage },
+                                { section: 7, label: qsTrId("genycaster.settings.notifications"), glyph: Theme.iconNotification }]
                         delegate: SettingsNavigationTab {
                             id: navigationEntry1
                             required property var modelData
@@ -3484,6 +3490,119 @@ GenyAdaptiveDialog {
                     showPageTitle: !root.mobilePresentation
                 }
             }
+                }
+            }
+            Loader {
+                id: notificationSettingsPage
+                active: (!root.mobilePresentation || !root.mobileIndexOpen) && root.currentSection === 7
+                asynchronous: false
+                sourceComponent: Component {
+                    ScrollView {
+                        id: notificationSettingsScroll
+                        clip: true
+                        contentWidth: availableWidth
+                        ScrollBar.horizontal: GenyScrollBar { policy: ScrollBar.AlwaysOff }
+                        ScrollBar.vertical: GenyScrollBar {}
+                        ColumnLayout {
+                            id: notificationPrefsContent
+                            width: notificationSettingsScroll.availableWidth
+                            spacing: Theme.space3
+                            readonly property var prefs: openProofConnections.pushPreferences || ({})
+                            readonly property bool signedIn: presentationBridge.isAuthenticated
+                            DirectionAwareLabel {
+                                Layout.fillWidth: true
+                                visible: !root.mobilePresentation
+                                text: qsTrId("genycaster.settings.notifications")
+                                color: Theme.ink
+                                font.pixelSize: Theme.typeTitle2Size
+                                font.weight: Theme.weightBold
+                            }
+                            ReadToggleCard {
+                                objectName: "settingsPushToggle"
+                                titleText: qsTrId("genycaster.notifications.push_title")
+                                descriptionText: qsTrId("genycaster.settings.push_description")
+                                iconGlyph: Theme.iconNotification
+                                checked: Boolean(notificationPrefsContent.prefs.desiredEnabled)
+                                enabled: notificationPrefsContent.signedIn && (notificationPrefsContent.prefs.desiredEnabled === true || notificationPrefsContent.prefs.busy !== true)
+                                onCheckedRequested: value => openProofConnections.setPushEnabled(value)
+                            }
+                            DirectionAwareLabel {
+                                Layout.fillWidth: true
+                                text: !notificationPrefsContent.signedIn ? qsTrId("genycaster.notifications.sign_in_required")
+                                    : notificationPrefsContent.prefs.busy === true ? qsTrId("genycaster.settings.push_connecting")
+                                    : notificationPrefsContent.prefs.desiredEnabled !== true ? qsTrId("genycaster.settings.push_off")
+                                    : notificationPrefsContent.prefs.enabled === true ? qsTrId("genycaster.settings.push_active")
+                                    : notificationPrefsContent.prefs.permission === "denied" ? qsTrId("genycaster.notifications.push_denied")
+                                    : notificationPrefsContent.prefs.available !== true || notificationPrefsContent.prefs.error ? qsTrId("genycaster.notifications.push_unavailable")
+                                    : qsTrId("genycaster.settings.push_permission_needed")
+                                color: Theme.inkMuted
+                                font.pixelSize: Theme.typeMetaSize
+                                wrapMode: Text.Wrap
+                            }
+                            ActionButton {
+                                Layout.alignment: Qt.AlignLeading
+                                visible: notificationPrefsContent.signedIn && notificationPrefsContent.prefs.desiredEnabled === true
+                                    && notificationPrefsContent.prefs.enabled !== true && notificationPrefsContent.prefs.busy !== true
+                                    && notificationPrefsContent.prefs.available === true && notificationPrefsContent.prefs.permission !== "denied"
+                                compact: true
+                                text: qsTrId("genycaster.notifications.desktop_enable")
+                                onClicked: openProofConnections.setPushEnabled(true)
+                            }
+                            ActionButton {
+                                Layout.alignment: Qt.AlignLeading
+                                visible: notificationPrefsContent.signedIn && notificationPrefsContent.prefs.desiredEnabled === true
+                                    && notificationPrefsContent.prefs.available !== true && notificationPrefsContent.prefs.busy !== true
+                                compact: true
+                                quiet: true
+                                iconGlyph: Theme.iconRefresh
+                                text: qsTrId("genycaster.profile.refresh")
+                                onClicked: openProofConnections.refreshPushPreferences()
+                            }
+                            ReadToggleCard {
+                                objectName: "settingsDesktopAlertsToggle"
+                                visible: presentationBridge.desktopNotificationAvailable
+                                enabled: notificationPrefsContent.signedIn
+                                titleText: qsTrId("genycaster.settings.local_alerts")
+                                descriptionText: qsTrId("genycaster.notifications.desktop_running_only")
+                                iconGlyph: Theme.iconNotification
+                                checked: presentationBridge.desktopNotificationEnabled
+                                onCheckedRequested: value => presentationBridge.setDesktopNotificationEnabled(value)
+                            }
+                            DirectionAwareLabel {
+                                Layout.fillWidth: true
+                                visible: notificationPrefsContent.prefs.enabled === true
+                                text: qsTrId("genycaster.notifications.push_categories")
+                                color: Theme.ink
+                                font.pixelSize: Theme.typeLabelSize
+                                font.weight: Theme.weightDemiBold
+                            }
+                            Repeater {
+                                model: notificationPrefsContent.prefs.enabled === true ? [
+                                    {key:"reply",label:qsTrId("genycaster.stats.replies")},
+                                    {key:"mention",label:qsTrId("genycaster.notifications.filter_mentions")},
+                                    {key:"reaction",label:qsTrId("genycaster.stats.likes")},
+                                    {key:"recast",label:qsTrId("genycaster.stats.recasts")},
+                                    {key:"follow",label:qsTrId("genycaster.stats.followers")},
+                                    {key:"quote",label:qsTrId("genycaster.composer.quote")},
+                                    {key:"buzz",label:"GenyBuzz"}
+                                ] : []
+                                delegate: GenyCheckRow {
+                                    required property var modelData
+                                    Layout.fillWidth: true
+                                    label: modelData.label
+                                    checked: (notificationPrefsContent.prefs.kinds || []).indexOf(modelData.key) >= 0
+                                    enabled: notificationPrefsContent.prefs.busy !== true && (!checked || (notificationPrefsContent.prefs.kinds || []).length > 1)
+                                    onClicked: {
+                                        const next = Array.from(notificationPrefsContent.prefs.kinds || [])
+                                        const i = next.indexOf(modelData.key)
+                                        if (i >= 0) next.splice(i, 1)
+                                        else next.push(modelData.key)
+                                        openProofConnections.setPushKinds(next)
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }

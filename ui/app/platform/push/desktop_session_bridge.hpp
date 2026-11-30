@@ -27,6 +27,9 @@ public:
     [[nodiscard]] static bool ownsTray();
     static void watchTrayOwnership(QObject* context,std::function<void(bool)> changed);
     static void publishBadge(int count,qlonglong seenAt,bool authoritative);
+    static void publishReadWatermark(qlonglong seenAt);
+    static void watchBadge(QObject* context,std::function<void()> changed);
+    [[nodiscard]] static int unreadCount(int fallback,qlonglong seenAt);
 private:
     bool m_eventDriven{};
 };

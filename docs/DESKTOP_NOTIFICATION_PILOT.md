@@ -48,12 +48,12 @@ No fake social-event injection is exposed.
 
 ## 3. Device acceptance
 
-- Sign into the allowlisted account and open Notifications.
-- Enable background notifications, verify that the independent helper starts.
+- Sign into the allowlisted account and open Settings → Notifications.
+- Verify that Push notifications are on by default and the independent helper starts when supported and authorized. If permission is required, grant it using the Settings action.
 - Quit the main application (not the companion). Send a real activity event
   from a second account; check the generic alert, then click it and verify
   authenticated Cast/Profile/inbox navigation.
-- Disable notifications and repeat; check that the companion exits and no
+- Disable Push notifications in Settings and repeat; check that the companion exits and no
   further local alert is presented. Repeat with account sign-out/revocation.
 - Check idle CPU, resident memory, and network traffic. The current desktop
   receiver is bounded HTTPS polling, not native remote push, and requires a

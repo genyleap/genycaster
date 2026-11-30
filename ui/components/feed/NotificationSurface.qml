@@ -16,13 +16,6 @@ Item {
     property bool unsupportedRawNotifications: false
     property bool authenticated: false
     property bool compact: false
-    property var pushPreferences: ({})
-    property bool pushKindsExpanded: false
-    signal pushEnabledRequested(bool enabled)
-    signal pushKindsRequested(var kinds)
-    property bool desktopAlertsAvailable: false
-    property bool desktopAlertsEnabled: false
-    signal desktopAlertsRequested(bool enabled)
     property string filterKind: "all"
     property double accountFid: 0
     property var accountProfile: ({})
@@ -658,106 +651,6 @@ Item {
                 text: qsTrId("genycaster.profile.refresh")
                 enabled: root.authenticated && !root.loadingNotifications
                 onClicked: root.refreshRequested()
-            }
-        }
-
-        RowLayout {
-            visible: root.authenticated && root.desktopAlertsAvailable && root.pushPreferences.enabled !== true
-            Layout.fillWidth: true
-            Layout.leftMargin: root.gutter
-            Layout.rightMargin: root.gutter
-            Layout.bottomMargin: Theme.space2
-            spacing: Theme.space2
-            layoutDirection: Theme.uiDirection
-            DirectionAwareLabel {
-                Layout.fillWidth: true
-                text: qsTrId("genycaster.notifications.desktop_running_only")
-                color: Theme.textSecondary
-                font.pixelSize: Theme.typeCaptionSize
-                wrapMode: Text.Wrap
-            }
-            ActionButton {
-                quiet: true
-                compact: true
-                iconGlyph: Theme.iconNotification
-                text: root.desktopAlertsEnabled
-                    ? qsTrId("genycaster.notifications.desktop_disable")
-                    : qsTrId("genycaster.notifications.desktop_enable")
-                onClicked: root.desktopAlertsRequested(!root.desktopAlertsEnabled)
-            }
-        }
-
-        ColumnLayout {
-            visible: root.authenticated && root.pushPreferences.supported === true
-            Layout.fillWidth: true
-            Layout.leftMargin: root.gutter
-            Layout.rightMargin: root.gutter
-            Layout.bottomMargin: Theme.space2
-            spacing: Theme.space2
-            RowLayout {
-                Layout.fillWidth: true
-                DirectionAwareLabel {
-                    Layout.fillWidth: true
-                    Layout.minimumWidth: 0
-                    wrapMode: Text.Wrap
-                    text: root.pushPreferences.permission === "denied"
-                        ? qsTrId("genycaster.notifications.push_denied")
-                        : root.pushPreferences.error
-                          ? qsTrId("genycaster.notifications.push_unavailable")
-                          : qsTrId("genycaster.notifications.push_title")
-                    color: Theme.textSecondary
-                    font.pixelSize: Theme.typeCaptionSize
-                }
-                ActionButton {
-                    visible: root.pushPreferences.available === true
-                    enabled: root.pushPreferences.busy !== true && (root.pushPreferences.registered === true || root.pushPreferences.permission !== "denied")
-                    compact: true
-                    quiet: true
-                    iconGlyph: Theme.iconNotification
-                    text: root.pushPreferences.registered === true
-                        ? qsTrId("genycaster.notifications.desktop_disable")
-                        : qsTrId("genycaster.notifications.desktop_enable")
-                    onClicked: root.pushEnabledRequested(root.pushPreferences.registered !== true)
-                }
-                ActionButton {
-                    visible: root.pushPreferences.enabled === true
-                    enabled: root.pushPreferences.busy !== true
-                    compact: true
-                    quiet: true
-                    text: qsTrId("genycaster.notifications.push_categories")
-                    onClicked: root.pushKindsExpanded = !root.pushKindsExpanded
-                }
-            }
-            Flow {
-                Layout.fillWidth: true
-                visible: root.pushPreferences.enabled === true && root.pushKindsExpanded
-                spacing: Theme.space2
-                layoutDirection: Theme.uiDirection
-                Repeater {
-                    model: [
-                        {key:"reply",label:qsTrId("genycaster.stats.replies")},
-                        {key:"mention",label:qsTrId("genycaster.notifications.filter_mentions")},
-                        {key:"reaction",label:qsTrId("genycaster.stats.likes")},
-                        {key:"recast",label:qsTrId("genycaster.stats.recasts")},
-                        {key:"follow",label:qsTrId("genycaster.stats.followers")},
-                        {key:"quote",label:qsTrId("genycaster.composer.quote")},
-                        {key:"buzz",label:"GenyBuzz"}
-                    ]
-                    delegate: GenyCheckRow {
-                        required property var modelData
-                        label: modelData.label
-                        checked: (root.pushPreferences.kinds || []).indexOf(modelData.key) >= 0
-                        enabled: root.pushPreferences.busy !== true
-                            && (!checked || (root.pushPreferences.kinds || []).length > 1)
-                        onClicked: {
-                            const next = Array.from(root.pushPreferences.kinds || [])
-                            const i = next.indexOf(modelData.key)
-                            if (i >= 0) next.splice(i,1)
-                            else next.push(modelData.key)
-                            root.pushKindsRequested(next)
-                        }
-                    }
-                }
             }
         }
 

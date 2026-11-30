@@ -133,7 +133,7 @@
             try{
                 if(action==='refresh')task=pushRetirement.then(()=>pushReady()).then(c=>c.refresh(network,fid));
                 else if(action==='enable'&&pushClient)task=pushClient.enable(kinds);
-                else if(action==='disable'&&pushClient)task=pushClient.disable();
+                else if(action==='disable')task=pushRetirement.then(()=>pushReady()).then(c=>c.disable(network,fid));
                 else if(action==='preferences'&&pushClient)task=pushClient.preferences(kinds);
                 else if(action==='activation'&&pushActivation){
                     const receipt=pushActivation;pushActivation=null;

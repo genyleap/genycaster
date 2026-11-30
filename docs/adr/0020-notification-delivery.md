@@ -116,3 +116,34 @@ appearances; Android may show only a dot. No unverified push wake increments
 an unread count. These mobile/web foreground changes do not imply an
 authoritative background count when the app is closed, or enable native iOS
 push without Apple provisioning. No server changes or database migration.
+
+
+### Stage 11 — Default preference and shared desktop badge
+
+The Notifications inbox is read/navigation only. Settings → Notifications
+owns the background toggle, authorization status, categories and separately
+labelled local desktop alerts. The preference defaults to on per local
+authenticated network/FID; an explicit off persists across restarts.
+Default intent is not proof of delivery or OS permission. A supported native
+adapter can enroll automatically only if its permission check permits a
+noninteractive acquisition; the web adapter retains the user-gesture
+requirement. For Qt tray delivery the OS may suppress banners despite API
+availability. Disabling retires the local gate immediately and attempts to
+revoke the verified current remote subscription, including after restart
+without an in-memory registration. Failed remote revocation is retried on
+the next verified refresh. Existing pre-preference installations have no
+persisted push-off intent, so the default applies to them too.
+
+The session receiver and main GUI each own a separate atomic badge snapshot
+in the private binding directory. Both select the latest valid observation
+at the highest read watermark, scoped to the current subscription UUID.
+A nonauthoritative GUI refresh publishes presence only, never an unread
+zero. Directory change notifications update the Dock/taskbar and tray
+without a separate network request. Repeated read actions at the same
+watermark cannot overwrite a newer count. Binding revision 4 retires earlier
+companions. The Qt/X11 runtime fixture verifies watcher delivery, snapshot
+ordering, logout cleanup, invalid/foreign receipt rejection and duplicate
+read protection. The three edited QML files compile in an isolated Qt QML
+cache fixture; full native GUI and Windows/macOS device validation are still
+required. The desktop helper is not a Dock/taskbar application after Quit.
+There is no new server deployment or schema migration.

@@ -181,7 +181,7 @@ public:
     [[nodiscard]] bool cachedSnapshot() const noexcept;
     [[nodiscard]] QString pendingProvider() const;
     [[nodiscard]] QString manualLinkedInUrl() const;
-    [[nodiscard]] QVariantMap pushPreferences() const { return m_pushPreferences; }
+    [[nodiscard]] QVariantMap pushPreferences() const;
     Q_INVOKABLE void refreshPushPreferences();
     Q_INVOKABLE void setPushEnabled(bool enabled);
     Q_INVOKABLE void setPushKinds(const QStringList& kinds);
@@ -519,6 +519,10 @@ signals:
 private:
     void startPushOperation(const QString& action, const QStringList& kinds = {});
     void pollPushOperation();
+    [[nodiscard]] QString pushIntentKey() const;
+    [[nodiscard]] bool pushDesiredEnabled() const;
+    [[nodiscard]] QStringList preferredPushKinds() const;
+    void reconcilePushIntent();
     void clearPushPreferences();
     void pushCloudRequest(const QString& path, const QString& verb, const QJsonObject& body,
                           std::function<void(int,const QJsonObject&)> done);
@@ -531,6 +535,7 @@ private:
     QString m_pushSubscriptionId{};
     quint64 m_pushSerial{};
     QVariantMap m_pushPreferences{};
+    qint64 m_pushAutoAttemptAt{};
     QTimer m_pushPoll{this};
 #if defined(GENYCASTER_NATIVE_PUSH)
     bool m_pushRotationWake{};

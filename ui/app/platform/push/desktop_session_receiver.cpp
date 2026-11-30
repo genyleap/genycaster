@@ -207,20 +207,27 @@ private:
     }
     void applyBadge(const QJsonObject& badge)
     {
+        const auto id=m_binding.value(QStringLiteral("id")).toString();
+        if(!session::validBadge(badge,id,QDateTime::currentMSecsSinceEpoch())||
+           (!m_badge.isEmpty()&&!session::newerBadge(badge,m_badge)))return;
+        m_badge=badge;
 #if defined(Q_OS_MACOS) || defined(Q_OS_WIN)
-        const auto count=badge.value(QStringLiteral("count")).toInteger(-1);
-        const auto seen=badge.value(QStringLiteral("seenAt")).toInteger(-1);
-        const auto at=badge.value(QStringLiteral("observedAt")).toInteger(-1);
-        if(count<0||count>100||seen<0||at<=0||at>QDateTime::currentMSecsSinceEpoch()+300000||
-            seen<m_badgeSeen||(seen==m_badgeSeen&&at<m_badgeAt))return;
-        m_badgeSeen=seen;m_badgeAt=at;
+        const int count=badge.value(QStringLiteral("count")).toInt();
         if(m_badgeCount==count)return;
-        m_badgeCount=static_cast<int>(count);
+        m_badgeCount=count;
         m_tray.setIcon(genycaster::ui::notificationBadgeIcon(m_trayBaseIcon,m_badgeCount));
         m_tray.setToolTip(m_badgeCount?tr("Genycaster — %1 unread notifications").arg(m_badgeCount):QStringLiteral("Genycaster"));
-#else
-        Q_UNUSED(badge);
 #endif
+    }
+    void receiveBadge(QJsonObject badge)
+    {
+        const auto id=m_binding.value(QStringLiteral("id")).toString();
+        badge.insert(QStringLiteral("subscriptionId"),id);
+        if(!session::validBadge(badge,id,QDateTime::currentMSecsSinceEpoch()))return;
+        const auto prior=session::read(QStringLiteral("receiver-badge"));
+        if(!session::validBadge(prior,id,QDateTime::currentMSecsSinceEpoch())||session::newerBadge(badge,prior))
+            static_cast<void>(session::write(QStringLiteral("receiver-badge"),badge));
+        refreshLocalBadge();
     }
     [[nodiscard]] QJsonObject mainPresence() const
     {
@@ -232,9 +239,8 @@ private:
     }
     void refreshLocalBadge()
     {
-        const auto badge=session::read(QStringLiteral("badge"));
-        if(badge.value(QStringLiteral("subscriptionId"))==m_binding.value(QStringLiteral("id")))
-            applyBadge(badge);
+        applyBadge(session::read(QStringLiteral("badge")));
+        applyBadge(session::read(QStringLiteral("receiver-badge")));
     }
     [[nodiscard]] QString activityMessage(const QString& category) const
     {
@@ -301,7 +307,7 @@ private:
             const auto binding=m_binding.value(QStringLiteral("id")).toString();
             if(result.value(QStringLiteral("subscriptionId")).toString()!=binding){m_failures=std::min(2,m_failures+1);schedule();return;}
             m_failures=0;m_ack={};
-            applyBadge(result.value(QStringLiteral("badge")).toObject());
+            receiveBadge(result.value(QStringLiteral("badge")).toObject());
             if(result.value(QStringLiteral("wake")).isNull()){schedule();return;}
             const auto wake=result.value(QStringLiteral("wake")).toObject();
             const auto id=wake.value(QStringLiteral("subscriptionId")).toString();
@@ -360,14 +366,14 @@ private:
     QMenu m_menu;
     QSystemTrayIcon m_tray;
     QIcon m_trayBaseIcon;
-    qint64 m_badgeSeen{},m_badgeAt{};
+
     int m_badgeCount{};
 #endif
     QFileSystemWatcher m_watcher;
     QNetworkAccessManager m_network;
     QTimer m_timer;
     QNetworkReply* m_reply{};
-    QJsonObject m_binding,m_ack,m_receipt;
+    QJsonObject m_binding,m_ack,m_receipt,m_badge;
     int m_failures{};
     bool m_stopping{};
 };

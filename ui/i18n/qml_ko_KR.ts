@@ -1,6 +1,34 @@
 <?xml version='1.0' encoding='utf-8'?>
 <TS version="2.1" language="ko_KR" sourcelanguage="en_US">
     <context>
+        <message id="genycaster.settings.notifications">
+            <source>Notifications</source>
+            <translation>알림</translation>
+        </message>
+        <message id="genycaster.settings.push_description">
+            <source>Receive alerts for new activity, even when Genycaster is closed, where supported.</source>
+            <translation>지원되는 환경에서는 Genycaster를 닫은 상태에서도 새 활동 알림을 받습니다.</translation>
+        </message>
+        <message id="genycaster.settings.push_connecting">
+            <source>Connecting…</source>
+            <translation>연결 중…</translation>
+        </message>
+        <message id="genycaster.settings.push_off">
+            <source>Push notifications are off.</source>
+            <translation>푸시 알림이 꺼져 있습니다.</translation>
+        </message>
+        <message id="genycaster.settings.push_active">
+            <source>Push notifications are active.</source>
+            <translation>푸시 알림이 활성화되었습니다.</translation>
+        </message>
+        <message id="genycaster.settings.push_permission_needed">
+            <source>Allow notifications to complete setup.</source>
+            <translation>설정을 완료하려면 알림을 허용하세요.</translation>
+        </message>
+        <message id="genycaster.settings.local_alerts">
+            <source>Local desktop alerts</source>
+            <translation>로컬 데스크톱 알림</translation>
+        </message>
         <message id="genycaster.desktop.open">
             <source>Open Genycaster</source>
             <translation>Genycaster 열기</translation>

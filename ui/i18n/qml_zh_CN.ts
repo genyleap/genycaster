@@ -1,6 +1,34 @@
 <?xml version='1.0' encoding='utf-8'?>
 <TS version="2.1" language="zh_CN" sourcelanguage="en_US">
     <context>
+        <message id="genycaster.settings.notifications">
+            <source>Notifications</source>
+            <translation>通知</translation>
+        </message>
+        <message id="genycaster.settings.push_description">
+            <source>Receive alerts for new activity, even when Genycaster is closed, where supported.</source>
+            <translation>在支持的设备上，即使 Genycaster 已关闭，也能接收新活动提醒。</translation>
+        </message>
+        <message id="genycaster.settings.push_connecting">
+            <source>Connecting…</source>
+            <translation>正在连接…</translation>
+        </message>
+        <message id="genycaster.settings.push_off">
+            <source>Push notifications are off.</source>
+            <translation>推送通知已关闭。</translation>
+        </message>
+        <message id="genycaster.settings.push_active">
+            <source>Push notifications are active.</source>
+            <translation>推送通知已启用。</translation>
+        </message>
+        <message id="genycaster.settings.push_permission_needed">
+            <source>Allow notifications to complete setup.</source>
+            <translation>允许通知以完成设置。</translation>
+        </message>
+        <message id="genycaster.settings.local_alerts">
+            <source>Local desktop alerts</source>
+            <translation>本地桌面提醒</translation>
+        </message>
         <message id="genycaster.desktop.open">
             <source>Open Genycaster</source>
             <translation>打开 Genycaster</translation>

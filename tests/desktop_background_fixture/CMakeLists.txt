@@ -15,3 +15,13 @@ enable_testing()
 add_test(NAME desktop_without_tray COMMAND "${XVFB_RUN}" -a $<TARGET_FILE:desktop_background_runtime>)
 add_test(NAME desktop_with_tray COMMAND "${XVFB_RUN}" -a $<TARGET_FILE:desktop_background_runtime> --tray)
 set_tests_properties(desktop_without_tray desktop_with_tray PROPERTIES TIMEOUT 15)
+
+find_package(Qt6 6.12 REQUIRED COMPONENTS Network DBus)
+add_executable(desktop_session_badge_runtime
+    "${ROOT}/tests/unit/desktop_session_badge_runtime.cpp"
+    "${ROOT}/ui/app/platform/push/desktop_session_bridge.cpp")
+target_compile_features(desktop_session_badge_runtime PRIVATE cxx_std_26)
+target_include_directories(desktop_session_badge_runtime PRIVATE "${ROOT}/ui/app/platform")
+target_link_libraries(desktop_session_badge_runtime PRIVATE Qt6::Core Qt6::Network Qt6::DBus)
+add_test(NAME desktop_session_badge_sync COMMAND desktop_session_badge_runtime)
+set_tests_properties(desktop_session_badge_sync PROPERTIES TIMEOUT 10)

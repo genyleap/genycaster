@@ -1,6 +1,34 @@
 <?xml version='1.0' encoding='utf-8'?>
 <TS version="2.1" language="fa_IR" sourcelanguage="en_US">
     <context>
+        <message id="genycaster.settings.notifications">
+            <source>Notifications</source>
+            <translation>اعلان‌ها</translation>
+        </message>
+        <message id="genycaster.settings.push_description">
+            <source>Receive alerts for new activity, even when Genycaster is closed, where supported.</source>
+            <translation>در صورت پشتیبانی دستگاه، حتی پس از بستن جنی‌کستر اعلان فعالیت‌های جدید را دریافت کنید.</translation>
+        </message>
+        <message id="genycaster.settings.push_connecting">
+            <source>Connecting…</source>
+            <translation>در حال اتصال…</translation>
+        </message>
+        <message id="genycaster.settings.push_off">
+            <source>Push notifications are off.</source>
+            <translation>اعلان‌های پوش خاموش هستند.</translation>
+        </message>
+        <message id="genycaster.settings.push_active">
+            <source>Push notifications are active.</source>
+            <translation>اعلان‌های پوش فعال هستند.</translation>
+        </message>
+        <message id="genycaster.settings.push_permission_needed">
+            <source>Allow notifications to complete setup.</source>
+            <translation>برای تکمیل راه‌اندازی، مجوز اعلان‌ها را بدهید.</translation>
+        </message>
+        <message id="genycaster.settings.local_alerts">
+            <source>Local desktop alerts</source>
+            <translation>اعلان‌های محلی دسکتاپ</translation>
+        </message>
         <message id="genycaster.desktop.open">
             <source>Open Genycaster</source>
             <translation>باز کردن جنی‌کستر</translation>

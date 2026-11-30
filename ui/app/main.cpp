@@ -1755,34 +1755,54 @@ int main(int argc, char* argv[])
             );
         presentationBridge.setDesktopNotificationAvailable(desktopBackground->notificationAvailable());
         auto* controller=desktopBackground.get();
-        const auto syncBadge=[&presentationBridge,controller]{
-            controller->setUnreadCount(presentationBridge.notificationUnreadCount());
+        const auto syncBadge=[&presentationBridge,controller,&openProofConnections]{
+            int count=presentationBridge.notificationUnreadCount();
+#if defined(GENYCASTER_DESKTOP_SESSION_PUSH)
+            if(presentationBridge.isAuthenticated()&&openProofConnections.pushPreferences().value(QStringLiteral("enabled")).toBool())
+                count=genycaster::push::DesktopSessionBridge::unreadCount(count,presentationBridge.notificationSeenAtMs());
+#endif
+            controller->setUnreadCount(count);
         };
         QObject::connect(&presentationBridge,&PresentationBridge::notificationsChanged,controller,syncBadge);
         syncBadge();
 #if defined(GENYCASTER_DESKTOP_SESSION_PUSH)
-        const auto syncTray=[&openProofConnections,controller,&presentationBridge]{
+        const auto syncTray=[&openProofConnections,controller,&presentationBridge,syncBadge]{
             const bool enabled=openProofConnections.pushPreferences().value(QStringLiteral("enabled")).toBool();
             controller->setExternalTray(genycaster::push::DesktopSessionBridge::ownsTray());
             if(enabled)genycaster::push::DesktopSessionBridge::publishBadge(
                 presentationBridge.notificationUnreadCount(),presentationBridge.notificationSeenAtMs(),false);
+            syncBadge();
         };
         QObject::connect(&openProofConnections,&OpenProofConnectionsController::pushPreferencesChanged,controller,syncTray);
-        QObject::connect(&presentationBridge,&PresentationBridge::notificationsChanged,controller,syncTray);
         syncTray();
         genycaster::push::DesktopSessionBridge::watchTrayOwnership(controller,[controller](bool owned){
             controller->setExternalTray(owned);
         });
+        genycaster::push::DesktopSessionBridge::watchBadge(controller,syncBadge);
+        QObject::connect(&presentationBridge,&PresentationBridge::notificationSeenAtChanged,controller,
+            [&presentationBridge,&openProofConnections,syncBadge]{
+                if(openProofConnections.pushPreferences().value(QStringLiteral("enabled")).toBool())
+                    genycaster::push::DesktopSessionBridge::publishReadWatermark(presentationBridge.notificationSeenAtMs());
+                syncBadge();
+            });
+        QObject::connect(&openProofConnections,&OpenProofConnectionsController::cloudNotificationSeenAtReceived,controller,
+            [&presentationBridge,&openProofConnections,syncBadge](qulonglong fid,qlonglong seen){
+                if(presentationBridge.isAuthenticated()&&fid==presentationBridge.accountFid()&&
+                    openProofConnections.pushPreferences().value(QStringLiteral("enabled")).toBool())
+                    genycaster::push::DesktopSessionBridge::publishReadWatermark(seen);
+                syncBadge();
+            });
 #endif
         QObject::connect(&presentationBridge, &PresentationBridge::notificationActivityObserved,
             desktopBackground.get(),
-            [&presentationBridge, controller, &openProofConnections](qlonglong latestUnreadAt) {
+            [&presentationBridge, controller, &openProofConnections,syncBadge](qlonglong latestUnreadAt) {
                 const auto epoch = presentationBridge.notificationAccountEpoch();
 #if defined(GENYCASTER_DESKTOP_SESSION_PUSH)
                 if(openProofConnections.pushPreferences().value(QStringLiteral("enabled")).toBool())
                     genycaster::push::DesktopSessionBridge::publishBadge(
                         presentationBridge.notificationUnreadCount(),presentationBridge.notificationSeenAtMs(),true);
 #endif
+                syncBadge();
                 presentationBridge.setDesktopNotificationAvailable(controller->notificationAvailable());
                 controller->observeNotificationActivity(epoch, latestUnreadAt,
                     presentationBridge.desktopNotificationEnabled() && !openProofConnections.pushPreferences().value(QStringLiteral("enabled")).toBool(), [&presentationBridge, epoch] {

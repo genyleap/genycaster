@@ -1623,7 +1623,6 @@ Item {
         root.shellRoute = nextRoute
         if (nextRoute === "notifications") {
             presentationBridge.openNotifications()
-            openProofConnections.refreshPushPreferences()
         }
         if (nextRoute === "apps")
             appsTopTimer.restart()
@@ -2685,12 +2684,6 @@ Item {
                                                 compact: root.compact
                                                 accountFid: presentationBridge.accountFid
                                                 accountProfile: presentationBridge.accountProfile
-                                                pushPreferences: openProofConnections.pushPreferences
-                                                onPushEnabledRequested: enabled => openProofConnections.setPushEnabled(enabled)
-                                                onPushKindsRequested: kinds => openProofConnections.setPushKinds(kinds)
-                                                desktopAlertsAvailable: presentationBridge.desktopNotificationAvailable
-                                                desktopAlertsEnabled: presentationBridge.desktopNotificationEnabled
-                                                onDesktopAlertsRequested: enabled => presentationBridge.setDesktopNotificationEnabled(enabled)
                                                 onRefreshRequested: presentationBridge.openNotifications()
                                                 onLoadMoreRequested: presentationBridge.loadMoreNotifications()
                                                 onSignInRequested: root.openAccountPopup()

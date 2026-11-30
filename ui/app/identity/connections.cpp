@@ -1159,23 +1159,84 @@ void OpenProofConnectionsController::bootstrapAccountSession()
     });
 }
 
+QString OpenProofConnectionsController::pushIntentKey() const
+{
+    return m_viewerFid?QStringLiteral("notifications/push/v1/%1/%2").arg(m_viewerNetwork).arg(m_viewerFid):QString{};
+}
+
+bool OpenProofConnectionsController::pushDesiredEnabled() const
+{
+    return !pushIntentKey().isEmpty() && (!m_settings || m_settings->value(pushIntentKey()+QStringLiteral("/enabled"),true).toBool());
+}
+
+QVariantMap OpenProofConnectionsController::pushPreferences() const
+{
+    auto result=m_pushPreferences;
+    result.insert(QStringLiteral("desiredEnabled"),pushDesiredEnabled());
+    return result;
+}
+
+QStringList OpenProofConnectionsController::preferredPushKinds() const
+{
+    const QStringList defaults{QStringLiteral("reply"),QStringLiteral("mention"),QStringLiteral("reaction"),
+        QStringLiteral("recast"),QStringLiteral("follow"),QStringLiteral("quote"),QStringLiteral("buzz")};
+    const auto stored=m_settings?m_settings->value(pushIntentKey()+QStringLiteral("/kinds"),defaults).toStringList():defaults;
+    QStringList valid;
+    for(const auto& kind:stored)if(defaults.contains(kind)&&!valid.contains(kind))valid.append(kind);
+    return valid.isEmpty()?defaults:valid;
+}
+
 void OpenProofConnectionsController::refreshPushPreferences()
 {
-    startPushOperation(QStringLiteral("refresh"));
+    startPushOperation(pushDesiredEnabled()?QStringLiteral("refresh"):QStringLiteral("disable"));
 }
 
 void OpenProofConnectionsController::setPushEnabled(bool enabled)
 {
-    if (!m_pushPreferences.value(QStringLiteral("available")).toBool()) return;
-    startPushOperation(enabled ? QStringLiteral("enable") : QStringLiteral("disable"),
-        {QStringLiteral("reply"),QStringLiteral("mention"),QStringLiteral("reaction"),
-         QStringLiteral("recast"),QStringLiteral("follow"),QStringLiteral("quote"),QStringLiteral("buzz")});
+    if(pushIntentKey().isEmpty()||!m_settings||(enabled&&!m_pushOperation.isEmpty()))return;
+    if(m_settings){
+        m_settings->setValue(pushIntentKey()+QStringLiteral("/enabled"),enabled);
+        m_settings->sync();
+    }
+    m_pushAutoAttemptAt=0;
+    if(!enabled){
+        // Retire local delivery immediately, even during a pending enrollment
+        // or when offline. The next verified refresh also retires remote state.
+        clearPushPreferences();
+        startPushOperation(QStringLiteral("disable"));
+        return;
+    }
+    emit pushPreferencesChanged();
+    if(m_pushPreferences.value(QStringLiteral("available")).toBool())
+        startPushOperation(QStringLiteral("enable"),preferredPushKinds());
+    else refreshPushPreferences();
 }
 
 void OpenProofConnectionsController::setPushKinds(const QStringList& kinds)
 {
-    if (!kinds.isEmpty() && m_pushPreferences.value(QStringLiteral("enabled")).toBool())
-        startPushOperation(QStringLiteral("preferences"), kinds);
+    if(kinds.isEmpty()||!pushDesiredEnabled()||!m_pushPreferences.value(QStringLiteral("enabled")).toBool()||!m_pushOperation.isEmpty())return;
+    startPushOperation(QStringLiteral("preferences"),kinds);
+}
+
+void OpenProofConnectionsController::reconcilePushIntent()
+{
+    if(!m_pushOperation.isEmpty()||!m_pushPreferences.value(QStringLiteral("available")).toBool())return;
+    const bool registered=m_pushPreferences.value(QStringLiteral("registered")).toBool();
+    if(!pushDesiredEnabled()){
+        if(registered||!m_pushSubscriptionId.isEmpty()||m_pushPreferences.value(QStringLiteral("remoteRegistered")).toBool())
+            startPushOperation(QStringLiteral("disable"));
+        return;
+    }
+    if(m_pushPreferences.value(QStringLiteral("enabled")).toBool())return;
+    // Only automatically enroll where no OS permission prompt is required.
+    // Browser subscription may itself require user activation, even if permission is granted.
+#if defined(GENYCASTER_NATIVE_PUSH)
+    if(registered||!NativePushBridge::permitted())return;
+    const auto now=QDateTime::currentMSecsSinceEpoch();
+    if(m_pushAutoAttemptAt>0&&now-m_pushAutoAttemptAt<60000)return;
+    m_pushAutoAttemptAt=now;
+    startPushOperation(QStringLiteral("auto-enable"),preferredPushKinds());
+#endif
 }
 
 void OpenProofConnectionsController::pushCloudRequest(const QString& path, const QString& verb,
@@ -1261,7 +1322,7 @@ void OpenProofConnectionsController::startPushOperation(const QString& action, c
     if(!m_viewerFid || !m_cloudSessionVerified || !m_cloudDeviceVerified || !m_pushOperation.isEmpty())return;
     const bool supported=NativePushBridge::available();
     m_pushPreferences.insert(QStringLiteral("supported"),supported);
-    if(!supported){m_pushPoll.stop();emit pushPreferencesChanged();return;}
+    if(!supported&&action!=QStringLiteral("disable")){m_pushPoll.stop();emit pushPreferencesChanged();return;}
     m_pushOperation=action;
     m_pushRequestedKinds=kinds;
     m_pushDeadline=QDateTime::currentMSecsSinceEpoch()+120'000;
@@ -1284,11 +1345,16 @@ void OpenProofConnectionsController::startPushOperation(const QString& action, c
                 if(!local.isEmpty()&&local!=m_pushSubscriptionId)NativePushBridge::clear();
                 const bool allowed=NativePushBridge::permitted();
                 const bool registered=!local.isEmpty()&&local==m_pushSubscriptionId;
-                const bool enabled=allowed&&registered;
+                const bool enabled=allowed&&registered&&pushDesiredEnabled();
                 m_pushPreferences.insert(QStringLiteral("registered"),registered);
                 m_pushPreferences.insert(QStringLiteral("enabled"),enabled);
                 m_pushPreferences.insert(QStringLiteral("permission"),allowed?QStringLiteral("granted"):QStringLiteral("default"));
                 m_pushPreferences.insert(QStringLiteral("kinds"),sub.value(QStringLiteral("kinds")).toArray().toVariantList());
+                if(registered&&m_settings&&!m_settings->contains(pushIntentKey()+QStringLiteral("/kinds"))){
+                    QStringList selected;
+                    for(const auto& item:sub.value(QStringLiteral("kinds")).toArray())selected.append(item.toString());
+                    if(!selected.isEmpty())m_settings->setValue(pushIntentKey()+QStringLiteral("/kinds"),selected);
+                }
                 finishNativePush();
 #if defined(GENYCASTER_DESKTOP_SESSION_PUSH)
                 if(enabled&&!NativePushBridge::ensureReceiver()){
@@ -1297,22 +1363,31 @@ void OpenProofConnectionsController::startPushOperation(const QString& action, c
                     emit pushPreferencesChanged();
                 }
 #endif
+                if(!pushDesiredEnabled()){reconcilePushIntent();return;}
                 if(enabled&&NativePushBridge::rotationPending()){
                     QStringList selected;
                     for(const auto& item:sub.value(QStringLiteral("kinds")).toArray())selected.append(item.toString());
                     startPushOperation(QStringLiteral("preferences"),selected);
-                }
+                }else reconcilePushIntent();
             });
         });
     }else if(action==QStringLiteral("disable")) {
-        NativePushBridge::clear();
+        if(!NativePushBridge::binding().isEmpty())NativePushBridge::clear();
         m_pushPreferences.insert(QStringLiteral("enabled"),false);
         m_pushPreferences.insert(QStringLiteral("registered"),false);
         const auto id=std::exchange(m_pushSubscriptionId,QString{});
-        if(id.isEmpty()){finishNativePush();return;}
-        pushCloudRequest(QStringLiteral("subscriptions?id=")+id,QStringLiteral("DELETE"),{},
-            [this](int status,const QJsonObject&){finishNativePush(status==200?QString{}:QStringLiteral("unavailable"));});
-    }else if(action==QStringLiteral("enable")||action==QStringLiteral("preferences")) {
+        const auto revoke=[this](const QString& subscription){
+            if(subscription.isEmpty()){finishNativePush();return;}
+            pushCloudRequest(QStringLiteral("subscriptions?id=")+subscription,QStringLiteral("DELETE"),{},
+                [this](int status,const QJsonObject&){finishNativePush(status==200?QString{}:QStringLiteral("unavailable"));});
+        };
+        if(!id.isEmpty()){revoke(id);return;}
+        pushCloudRequest(QStringLiteral("current?transport=")+NativePushBridge::transport(),QStringLiteral("GET"),{},
+            [this,revoke](int status,const QJsonObject& body){
+                if(status!=200){finishNativePush(QStringLiteral("unavailable"));return;}
+                revoke(body.value(QStringLiteral("subscription")).toObject().value(QStringLiteral("id")).toString());
+            });
+    }else if(action==QStringLiteral("enable")||action==QStringLiteral("auto-enable")||action==QStringLiteral("preferences")) {
         if(kinds.isEmpty()||!NativePushBridge::acquire(action==QStringLiteral("enable")))
             finishNativePush(QStringLiteral("registration_failed"));
 #if defined(GENYCASTER_DESKTOP_SESSION_PUSH)
@@ -1357,7 +1432,15 @@ void OpenProofConnectionsController::pollPushOperation()
     if(!result.isEmpty())m_pushPreferences=result.toVariantMap();
     else m_pushPreferences.insert(QStringLiteral("error"),QStringLiteral("unavailable"));
     m_pushPreferences.insert(QStringLiteral("busy"),false);
+    if((operation==QStringLiteral("enable")||operation==QStringLiteral("preferences")||
+        (operation==QStringLiteral("refresh")&&m_settings&&!m_settings->contains(pushIntentKey()+QStringLiteral("/kinds"))))
+        &&m_pushPreferences.value(QStringLiteral("enabled")).toBool()&&m_settings){
+        QStringList selected;
+        for(const auto& item:result.value(QStringLiteral("kinds")).toArray())selected.append(item.toString());
+        if(!selected.isEmpty())m_settings->setValue(pushIntentKey()+QStringLiteral("/kinds"),selected);
+    }
     emit pushPreferencesChanged();
+    if(operation==QStringLiteral("refresh"))reconcilePushIntent();
 #elif defined(GENYCASTER_NATIVE_PUSH)
     if(!m_viewerFid || !m_cloudSessionVerified || !m_cloudDeviceVerified){m_pushPoll.stop();return;}
     if(m_pushRequest)return;
@@ -1382,7 +1465,7 @@ void OpenProofConnectionsController::pollPushOperation()
         }
         return;
     }
-    if(m_pushOperation!=QStringLiteral("enable")&&m_pushOperation!=QStringLiteral("preferences"))return;
+    if(m_pushOperation!=QStringLiteral("enable")&&m_pushOperation!=QStringLiteral("auto-enable")&&m_pushOperation!=QStringLiteral("preferences"))return;
     if(!m_pushChallengeId.isEmpty()){
         if(QDateTime::currentMSecsSinceEpoch()>=m_pushDeadline){finishNativePush(QStringLiteral("registration_failed"));return;}
         const auto secret=NativePushBridge::takeProof(m_pushChallengeId);
@@ -1434,6 +1517,7 @@ void OpenProofConnectionsController::finishPushRegistration(int status,const QJs
         m_pushPreferences.insert(QStringLiteral("registered"),true);
         m_pushPreferences.insert(QStringLiteral("permission"),QStringLiteral("granted"));
         m_pushPreferences.insert(QStringLiteral("kinds"),m_pushRequestedKinds);
+        if(m_settings)m_settings->setValue(pushIntentKey()+QStringLiteral("/kinds"),m_pushRequestedKinds);
     }
     finishNativePush(bound?QString{}:QStringLiteral("registration_failed"));
 #else
@@ -1453,6 +1537,7 @@ void OpenProofConnectionsController::clearPushPreferences()
     m_pushPendingRegistration.clear();
     m_pushOperation.clear();
     m_pushPreferences.clear();
+    m_pushAutoAttemptAt=0;
 #if defined(Q_OS_WASM)
     if(m_viewerFid)EM_ASM({window.__genycasterPush?.clear();});
 #elif defined(GENYCASTER_NATIVE_PUSH)
@@ -5106,6 +5191,7 @@ void OpenProofConnectionsController::setViewerPrincipal(const qulonglong fid,con
     m_approvalUrl.clear();
     m_error.clear();
     m_viewerFid = fid;
+    emit pushPreferencesChanged();
     // Do not retain owner-only mood or stale public projections on sign-out,
     // account replacement, or another FID becoming the active viewer.
     cancelNetworkReply(m_profileStatusRead,this);

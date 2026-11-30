@@ -86,7 +86,7 @@ export function createBrowserPushClient({environment=globalThis,fetchImpl=enviro
             const registered=uuid(remote?.id)&&local?.id===remote.id&&local?.subject===account.subject;
             const enabled=environment.Notification.permission==='granted'&&!!sub&&registered;
             prepared={network,fid,reg,publicKey:config.webPushPublicKey,remote,enabled};
-            return state({available:true,enabled,registered,kinds:validKinds(remote?.kinds)?remote.kinds:[...allKinds]});
+            return state({available:true,enabled,registered,remoteRegistered:uuid(remote?.id),kinds:validKinds(remote?.kinds)?remote.kinds:[...allKinds]});
         }catch{return state({error:'unavailable'});}
     }
     async function register(p,kinds,op,allowSubscribe) {
@@ -149,19 +149,27 @@ export function createBrowserPushClient({environment=globalThis,fetchImpl=enviro
         if(!p?.enabled)return Promise.resolve(state({available:!!p}));
         return register(p,kinds,op,false).catch(()=>state({available:true,enabled:p.enabled,registered:uuid(p.remote?.id),kinds:p.remote?.kinds,error:'registration_failed'}));
     }
-    async function disable() {
+    async function disable(network=prepared?.network,fid=prepared?.fid) {
         const p=prepared,op=++revision;
-        if(!p)return state();
-        // Suppress local delivery even if the service is offline.
-        await binding.set(null);check(op);p.enabled=false;
+        // The local gate goes first, even if config/permission changed or
+        // there is no prepared client after restart. Retire any remote binding
+        // using the verified current account, never the previous account.
+        await binding.set(null);check(op);if(p)p.enabled=false;
         try{
-            const account=await session(p.network,p.fid);check(op);
-            if(uuid(p.remote?.id))await request('push/subscriptions?id='+p.remote.id,
-                {method:'DELETE',headers:headers(account.csrf_token)});
+            const reg=p?.reg??await environment.navigator?.serviceWorker?.getRegistration(environment.location.href);
+            const sub=await reg?.pushManager?.getSubscription();
+            check(op);if(sub)await sub.unsubscribe();
         }catch{}
-        try{const sub=await p.reg.pushManager.getSubscription();if(sub)await sub.unsubscribe();}catch{}
-        check(op);p.remote=null;
-        return state({available:true});
+        check(op);
+        let failed=false;
+        try{
+            const account=await session(network,fid);check(op);
+            const current=await request('push/current?transport=webpush');check(op);
+            if(uuid(current.subscription?.id))await request('push/subscriptions?id='+current.subscription.id,
+                {method:'DELETE',headers:headers(account.csrf_token)});
+        }catch{failed=true;}
+        check(op);if(p)p.remote=null;
+        return state({available:!!p,...(failed?{error:'unavailable'}:{})});
     }
     async function clear() {
         ++revision;prepared=null;waitingForProof=false;proofs.clear();

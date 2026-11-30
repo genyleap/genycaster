@@ -145,6 +145,7 @@ void DesktopSessionBridge::clear()
     session::remove(QStringLiteral("activation"));
     session::remove(QStringLiteral("last-event"));
     session::remove(QStringLiteral("badge"));
+    session::remove(QStringLiteral("receiver-badge"));
     session::remove(QStringLiteral("quit-request"));
 }
 bool DesktopSessionBridge::ownsTray()
@@ -174,21 +175,61 @@ void DesktopSessionBridge::watchTrayOwnership(QObject* context,std::function<voi
     Q_UNUSED(context);Q_UNUSED(changed);
 #endif
 }
+void DesktopSessionBridge::watchBadge(QObject* context,std::function<void()> changed)
+{
+    if(!context||!changed)return;
+    auto* watcher=new QFileSystemWatcher(context);
+    const auto dir=session::directory();
+    if(!dir.isEmpty())watcher->addPath(dir);
+    QObject::connect(watcher,&QFileSystemWatcher::directoryChanged,context,[changed]{changed();});
+    changed();
+}
+
+int DesktopSessionBridge::unreadCount(int fallback,qlonglong seenAt)
+{
+    const auto id=binding();
+    const auto now=QDateTime::currentMSecsSinceEpoch();
+    QJsonObject best;
+    for(const auto& name:{QStringLiteral("badge"),QStringLiteral("receiver-badge")}){
+        const auto value=session::read(name);
+        if(session::validBadge(value,id,now)&&value.value(QStringLiteral("seenAt")).toInteger()>=seenAt
+            &&(best.isEmpty()||session::newerBadge(value,best)))best=value;
+    }
+    return best.isEmpty()?fallback:best.value(QStringLiteral("count")).toInt();
+}
+
+void DesktopSessionBridge::publishReadWatermark(qlonglong seenAt)
+{
+    const auto id=binding();
+    const auto now=QDateTime::currentMSecsSinceEpoch();
+    if(id.isEmpty()||seenAt<=0)return;
+    for(const auto& name:{QStringLiteral("badge"),QStringLiteral("receiver-badge")}){
+        const auto value=session::read(name);
+        if(session::validBadge(value,id,now)&&value.value(QStringLiteral("seenAt")).toInteger()>=seenAt)
+            return;
+    }
+    publishBadge(0,seenAt,true);
+}
+
 void DesktopSessionBridge::publishBadge(int count,qlonglong seenAt,bool authoritative)
 {
     const auto id=binding();
     if(id.isEmpty()||seenAt<0)return;
-    count=std::clamp(count,0,100);
+    const auto now=QDateTime::currentMSecsSinceEpoch();
     const auto prior=session::read(QStringLiteral("badge"));
-    if(!authoritative&&prior.value(QStringLiteral("subscriptionId")).toString()==id&&
-       prior.value(QStringLiteral("count")).toInt(-1)==count&&
-       prior.value(QStringLiteral("seenAt")).toInteger(-1)==seenAt&&
-       prior.value(QStringLiteral("pid")).toInteger(-1)==QCoreApplication::applicationPid()&&
-       prior.value(QStringLiteral("nonce")).toString()==mainPresenceNonce)return;
-    static_cast<void>(session::write(QStringLiteral("badge"),QJsonObject{
-        {QStringLiteral("subscriptionId"),id},{QStringLiteral("count"),count},
-        {QStringLiteral("seenAt"),seenAt},{QStringLiteral("observedAt"),QDateTime::currentMSecsSinceEpoch()},
-        {QStringLiteral("pid"),QCoreApplication::applicationPid()},{QStringLiteral("nonce"),mainPresenceNonce}}));
+    // Non-authoritative startup/refresh events only publish process presence.
+    // Never replace a confirmed count with an empty GUI placeholder.
+    QJsonObject next=session::validBadge(prior,id,now)?prior:QJsonObject{};
+    if(authoritative){
+        const QJsonObject candidate{{QStringLiteral("subscriptionId"),id},
+            {QStringLiteral("count"),std::clamp(count,0,100)},
+            {QStringLiteral("seenAt"),seenAt},{QStringLiteral("observedAt"),now}};
+        if(next.isEmpty()||session::newerBadge(candidate,next))next=candidate;
+    }
+    next.insert(QStringLiteral("subscriptionId"),id);
+    next.insert(QStringLiteral("pid"),QCoreApplication::applicationPid());
+    next.insert(QStringLiteral("nonce"),mainPresenceNonce);
+    if(next!=prior)static_cast<void>(session::write(QStringLiteral("badge"),next));
 }
 
 QString DesktopSessionBridge::takeActivation()

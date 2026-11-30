@@ -20,7 +20,7 @@
 #endif
 
 namespace genycaster::push::session {
-inline constexpr int receiverRevision=3;
+inline constexpr int receiverRevision=4;
 inline constexpr auto privateFile = QFileDevice::ReadOwner | QFileDevice::WriteOwner;
 [[nodiscard]] inline bool owned(const QString& path, bool directory)
 {
@@ -104,6 +104,23 @@ inline void remove(const QString& name)
 {
     const auto filePath=path(name);
     if(!filePath.isEmpty()&&owned(filePath,false))QFile::remove(filePath);
+}
+// Both producers use the same ordering: a newer read watermark always
+// wins, then the most recent authoritative observation at that watermark.
+[[nodiscard]] inline bool validBadge(const QJsonObject& value,const QString& id,qint64 now)
+{
+    const auto count=value.value(QStringLiteral("count")).toInteger(-1);
+    const auto seen=value.value(QStringLiteral("seenAt")).toInteger(-1);
+    const auto at=value.value(QStringLiteral("observedAt")).toInteger(-1);
+    return !id.isEmpty()&&value.value(QStringLiteral("subscriptionId")).toString()==id
+        &&count>=0&&count<=100&&seen>=0&&at>0&&at<=now+300000;
+}
+[[nodiscard]] inline bool newerBadge(const QJsonObject& candidate,const QJsonObject& current)
+{
+    const auto seen=candidate.value(QStringLiteral("seenAt")).toInteger(-1);
+    const auto prior=current.value(QStringLiteral("seenAt")).toInteger(-1);
+    return seen>prior||(seen==prior&&candidate.value(QStringLiteral("observedAt")).toInteger(-1)>
+        current.value(QStringLiteral("observedAt")).toInteger(-1));
 }
 [[nodiscard]] inline bool originValid(const QUrl& url)
 {

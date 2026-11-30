@@ -5144,7 +5144,7 @@ void PresentationBridge::restoreNotificationSeenAt(
     if (!m_isAuthenticated || m_accountFid == 0 || accountFid != m_accountFid) {
         return;
     }
-    if (observedAtMs < m_notificationSeenAtMs) return;
+    if (observedAtMs <= m_notificationSeenAtMs) return;
     m_notificationSeenAtMs = std::max<qlonglong>(0, observedAtMs);
     m_notificationUnreadCount = 0;
     emit notificationsChanged();
