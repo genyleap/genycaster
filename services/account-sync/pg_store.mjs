@@ -77,7 +77,7 @@ export async function createPgStore(connectionString, {poolFactory}={}) {
   return {
     close:()=>pool.end(),
     createNotificationDelivery: key => cloudDevicesReady && versions.has(19)
-        ? createDeliveryStore(pool,createEndpointCipher(key)) : null,
+        ? createDeliveryStore(pool,createEndpointCipher(key),{buzzReady}) : null,
     proBillingReady:()=>proBillingReady,
     proMultiProtocolQuoteReady:()=>proMultiProtocolQuoteReady,
     proWalletReady:()=>proWalletReady,
@@ -689,12 +689,18 @@ export async function createPgStore(connectionString, {poolFactory}={}) {
             WHERE issuer=$1 AND subject=$2 AND public_key=$3
               AND revoked_at IS NULL AND last_used_at>now()-interval '90 days' FOR UPDATE`,[issuer,subject,deviceKey]);
           if(device.rowCount!==1)throw new Error('device_not_enrolled');
-          await client.query(`DELETE FROM account_sessions
-            WHERE issuer=$1 AND subject=$2 AND device_key=$3`,[issuer,subject,deviceKey]);
+          // Insert the replacement first, transfer existing device subscriptions,
+          // then retire the old cookies. A real device revoke still cascades.
           await client.query(`INSERT INTO account_sessions
             (issuer,subject,token_hash,csrf_token,expires_at,device_key,auth_source)
             VALUES ($1,$2,$3,$4,now()+interval '30 days',$5,'device')`,
             [issuer,subject,tokenHash,csrfToken,deviceKey]);
+          if(versions.has(19)) await client.query(`UPDATE notification_subscriptions n SET session_hash=$4
+            FROM account_sessions s WHERE n.session_hash=s.token_hash AND n.issuer=s.issuer AND n.subject=s.subject
+            AND s.issuer=$1 AND s.subject=$2 AND s.device_key=$3 AND s.token_hash<>$4 AND s.expires_at>now()`,
+            [issuer,subject,deviceKey,tokenHash]);
+          await client.query(`DELETE FROM account_sessions
+            WHERE issuer=$1 AND subject=$2 AND device_key=$3 AND token_hash<>$4`,[issuer,subject,deviceKey,tokenHash]);
           await client.query('COMMIT');
         }catch(error){await client.query('ROLLBACK');throw error;}
         finally{client.release();}
@@ -938,6 +944,21 @@ export async function createPgStore(connectionString, {poolFactory}={}) {
           VALUES($1::uuid,$2,$3,$4,$5,$6)`,
           [id,sender.issuer,sender.subject,recipient.issuer,recipient.subject,
            recipient.context]);
+        // Only a server-accepted Buzz can enter the push ledger. Keep the
+        // canonical event and its outbox atomic; no public event injection.
+        if(versions.has(19)) await client.query(`WITH event AS (
+            INSERT INTO notification_events(issuer,subject,event_id,kind,occurred_at,target_kind,target_id)
+            SELECT $1,$2,$3,'buzz',now(),'inbox',''
+            WHERE EXISTS(SELECT 1 FROM notification_subscriptions n JOIN account_sessions s
+              ON s.token_hash=n.session_hash AND s.issuer=n.issuer AND s.subject=n.subject
+              WHERE n.issuer=$1 AND n.subject=$2 AND 'buzz'=ANY(n.kinds) AND s.expires_at>now())
+            ON CONFLICT DO NOTHING RETURNING issuer,subject,event_id
+          ) INSERT INTO notification_deliveries(subscription_id,issuer,subject,event_id)
+          SELECT n.id,e.issuer,e.subject,e.event_id FROM event e JOIN notification_subscriptions n
+            ON n.issuer=e.issuer AND n.subject=e.subject
+          JOIN account_sessions s ON s.token_hash=n.session_hash AND s.issuer=n.issuer AND s.subject=n.subject
+          WHERE 'buzz'=ANY(n.kinds) AND s.expires_at>now() ON CONFLICT DO NOTHING`,
+          [recipient.issuer,recipient.subject,'buzz:'+id]);
         await client.query('COMMIT');
         return {status:'sent',id};
       }catch(error) {

@@ -74,6 +74,8 @@ Qt, OpenSSL, Boost, SQLite, Emscripten, QtKeychain, platform SDKs and dependenci
 
 **Connected identity service, not a vendored library:** [OpenProof](https://github.com/genyleap/openproof) (`opp`, configured at `https://openproof.genyleap.com`) is an independently deployed identity server used by GenyCaster's account-authentication routes. Its source and third-party licensing are governed by that separate repository. GenyCaster's own `services/account-sync/` stores product state in its independent PostgreSQL storage; it must not be confused with OpenProof's credential store. See [Server Service Architecture](docs/OPENPROOF_AND_SERVICES.md).
 
+The optional server-side notification transport uses [web-push](https://github.com/web-push-libs/web-push) 4.0.0 (MPL-2.0; see its upstream LICENSE), installed using the account-sync lockfile. It is not shipped inside the Qt or WASM client.
+
 ### Release due diligence
 
 Before changing the repository to public or distributing a new build, verify the **exact pinned versions**, complete notices/SBOM, font/icon provenance, bundled license texts, Qt deployment obligations, commercial/brand usage permissions and the licenses of transitive npm/C++ dependencies. Resolve any incompatible or unverified assets before claiming legal clearance.

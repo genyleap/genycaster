@@ -104,7 +104,7 @@ advertised v1 host matches its declared capability scope.
 
 ### Cross-platform notification delivery — v1.2.0
 
-**In progress (initial source foundation).** See [ADR 0020](adr/0020-notification-delivery.md) and [#40](https://github.com/genyleap/genycaster/issues/40). Desktop process-alive alerts, protocol-scoped inbox state and a gated delivery ledger are present in source. Real push adapters, trusted event ingestion, transport enrollment, retention, activation and signed-device verification remain required. No remote push is released.
+**In progress (stage 2 source implementation).** See [ADR 0020](adr/0020-notification-delivery.md) and [#40](https://github.com/genyleap/genycaster/issues/40). Desktop process-alive alerts, protocol-scoped inbox state and a gated delivery ledger are present in source. Server-side FCM, APNs and VAPID Web Push adapters, session rotation and accepted GenyBuzz outbox integration are implemented and locally tested. Continuous worker composition, Farcaster/HyperSnap ingestion, native and browser enrollment/activation, remaining transports and signed-device verification remain required. No remote push is released.
 
 ### Phase 11 — Optional future capabilities
 

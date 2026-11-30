@@ -52,9 +52,12 @@ export function createEndpointCipher(key) {
     };
 }
 const binding=r=>JSON.stringify([r.issuer,r.subject,r.id,r.transport]);
-const digest=(transport,endpoint)=>createHash('sha256').update(JSON.stringify([transport,endpoint])).digest('hex');
+// A Web Push destination is unique by its URL, independent of key order
+// or submitted encryption keys. The strict adapter validates the JSON first.
+const digest=(transport,endpoint)=>createHash('sha256').update(JSON.stringify([
+    transport,transport==='webpush'?JSON.parse(endpoint).endpoint:endpoint])).digest('hex');
 
-export function createDeliveryStore(pool,cipher) {
+export function createDeliveryStore(pool,cipher,{buzzReady=false}={}) {
     return {
         async register(owner,sessionHash,input,validateEndpoint) {
             if(!validOwner(owner)||! /^[0-9a-f]{64}$/.test(sessionHash||''))throw new Error('invalid_notification_owner');
@@ -66,11 +69,31 @@ export function createDeliveryStore(pool,cipher) {
             const client=await pool.connect();
             try {
                 await client.query('BEGIN');
-                const session=await client.query("SELECT token_hash FROM account_sessions WHERE token_hash=$1 AND issuer=$2 AND subject=$3 AND expires_at>now() AND auth_source='device' AND device_key IS NOT NULL",[sessionHash,owner.issuer,owner.subject]);
+                const params=[sessionHash,owner.issuer,owner.subject];
+                const sessionSql="SELECT device_key FROM account_sessions WHERE token_hash=$1 AND issuer=$2 AND subject=$3 AND expires_at>now() AND auth_source='device' AND device_key IS NOT NULL";
+                const session=await client.query(sessionSql,params);
                 if(session.rowCount!==1)throw new Error('invalid_notification_owner');
+                const device=await client.query('SELECT public_key FROM cloud_device_credentials WHERE issuer=$1 AND subject=$2 AND public_key=$3 AND revoked_at IS NULL FOR UPDATE',
+                    [owner.issuer,owner.subject,session.rows[0].device_key]);
+                // Serialize with device retirement and session rotation. Re-read
+                // the session AFTER the lock to reject a superseded cookie.
+                if(device.rowCount!==1||(await client.query(sessionSql,params)).rowCount!==1)
+                    throw new Error('invalid_notification_owner');
+                const endpointDigest=digest(sub.transport,sub.endpoint);
+                const prior=await client.query('SELECT id,endpoint_digest FROM notification_subscriptions WHERE session_hash=$1 AND transport=$2',
+                    [sessionHash,sub.transport]);
+                if(prior.rows[0]?.endpoint_digest===endpointDigest) {
+                    const existingId=prior.rows[0].id;
+                    await client.query('UPDATE notification_subscriptions SET kinds=$2,endpoint_encrypted=$3 WHERE id=$1',
+                        [existingId,sub.kinds,cipher.encrypt(sub.endpoint,binding({...row,id:existingId}))]);
+                    // Never deliver a category disabled after it was queued.
+                    await client.query('DELETE FROM notification_deliveries d USING notification_events e WHERE d.subscription_id=$1 AND d.issuer=e.issuer AND d.subject=e.subject AND d.event_id=e.event_id AND NOT(e.kind=ANY($2::text[])) AND d.delivered_at IS NULL',
+                        [existingId,sub.kinds]);
+                    await client.query('COMMIT');return existingId;
+                }
                 await client.query('DELETE FROM notification_subscriptions WHERE session_hash=$1 AND transport=$2',[sessionHash,sub.transport]);
                 await client.query('INSERT INTO notification_subscriptions(id,issuer,subject,session_hash,transport,endpoint_digest,endpoint_encrypted,kinds) VALUES($1,$2,$3,$4,$5,$6,$7,$8)',
-                    [id,owner.issuer,owner.subject,sessionHash,sub.transport,digest(sub.transport,sub.endpoint),cipher.encrypt(sub.endpoint,binding(row)),sub.kinds]);
+                    [id,owner.issuer,owner.subject,sessionHash,sub.transport,endpointDigest,cipher.encrypt(sub.endpoint,binding(row)),sub.kinds]);
                 await client.query('COMMIT'); return id;
             }catch(e){await client.query('ROLLBACK');throw e;}finally{client.release();}
         },
@@ -96,20 +119,46 @@ export function createDeliveryStore(pool,cipher) {
                 if(c.rows[0]?.cursor!==expectedCursor){await client.query('ROLLBACK');return false;}
                 for(const e of normalized) {
                     const inserted=await client.query('INSERT INTO notification_events(issuer,subject,event_id,kind,occurred_at,target_kind,target_id) VALUES($1,$2,$3,$4,to_timestamp($5::double precision/1000),$6,$7) ON CONFLICT DO NOTHING',[owner.issuer,owner.subject,e.eventId,e.kind,e.occurredAt,e.targetKind,e.targetId]);
-                    if(inserted.rowCount===1)await client.query('INSERT INTO notification_deliveries(subscription_id,issuer,subject,event_id) SELECT n.id,n.issuer,n.subject,$3 FROM notification_subscriptions n JOIN account_sessions s ON s.token_hash=n.session_hash AND s.issuer=n.issuer AND s.subject=n.subject WHERE n.issuer=$1 AND n.subject=$2 AND $4=ANY(n.kinds) AND s.expires_at>now() ON CONFLICT DO NOTHING',[owner.issuer,owner.subject,e.eventId,e.kind]);
+                    if(inserted.rowCount===1&&e.occurredAt>Date.now()-300_000)await client.query('INSERT INTO notification_deliveries(subscription_id,issuer,subject,event_id) SELECT n.id,n.issuer,n.subject,$3 FROM notification_subscriptions n JOIN account_sessions s ON s.token_hash=n.session_hash AND s.issuer=n.issuer AND s.subject=n.subject WHERE n.issuer=$1 AND n.subject=$2 AND $4=ANY(n.kinds) AND s.expires_at>now() ON CONFLICT DO NOTHING',[owner.issuer,owner.subject,e.eventId,e.kind]);
                 }
                 await client.query('UPDATE notification_source_cursors SET cursor=$4,updated_at=now() WHERE issuer=$1 AND subject=$2 AND source=$3',[owner.issuer,owner.subject,source,nextCursor]);
                 await client.query('COMMIT');return true;
             }catch(e){await client.query('ROLLBACK');throw e;}finally{client.release();}
         },
+        async prune() {
+            await pool.query("DELETE FROM notification_subscriptions WHERE id IN (SELECT n.id FROM notification_subscriptions n JOIN account_sessions s ON s.token_hash=n.session_hash WHERE s.expires_at<=now() LIMIT 256)");
+            await pool.query("DELETE FROM notification_events e WHERE (issuer,subject,event_id) IN (SELECT issuer,subject,event_id FROM notification_events WHERE created_at<now()-interval '7 days' LIMIT 256)");
+            await pool.query("UPDATE notification_deliveries SET terminal_at=now(),lease_id=NULL,lease_until=NULL WHERE (subscription_id,event_id) IN (SELECT d.subscription_id,d.event_id FROM notification_deliveries d JOIN notification_events e ON e.issuer=d.issuer AND e.subject=d.subject AND e.event_id=d.event_id WHERE d.delivered_at IS NULL AND d.terminal_at IS NULL AND (d.lease_until IS NULL OR d.lease_until<now()) AND (d.attempts>=8 OR e.occurred_at<=now()-interval '5 minutes') LIMIT 256)");
+        },
         async lease() {
             const id=randomUUID();
-            const r=await pool.query("WITH candidate AS (SELECT d.subscription_id,d.event_id FROM notification_deliveries d JOIN notification_subscriptions n ON n.id=d.subscription_id AND n.issuer=d.issuer AND n.subject=d.subject JOIN account_sessions s ON s.token_hash=n.session_hash AND s.issuer=n.issuer AND s.subject=n.subject WHERE d.delivered_at IS NULL AND d.terminal_at IS NULL AND d.attempts<8 AND d.next_attempt_at<=now() AND (d.lease_until IS NULL OR d.lease_until<now()) AND s.expires_at>now() ORDER BY d.next_attempt_at LIMIT 1 FOR UPDATE OF d SKIP LOCKED) UPDATE notification_deliveries d SET lease_id=$1,lease_until=now()+interval '60 seconds',attempts=d.attempts+1 FROM candidate c WHERE d.subscription_id=c.subscription_id AND d.event_id=c.event_id RETURNING d.subscription_id,d.event_id,d.attempts,d.lease_id",[id]);
+            const r=await pool.query("WITH candidate AS (SELECT d.subscription_id,d.event_id FROM notification_deliveries d JOIN notification_subscriptions n ON n.id=d.subscription_id AND n.issuer=d.issuer AND n.subject=d.subject JOIN account_sessions s ON s.token_hash=n.session_hash AND s.issuer=n.issuer AND s.subject=n.subject JOIN notification_events e ON e.issuer=d.issuer AND e.subject=d.subject AND e.event_id=d.event_id WHERE e.occurred_at>now()-interval '5 minutes' AND d.delivered_at IS NULL AND d.terminal_at IS NULL AND d.attempts<8 AND d.next_attempt_at<=now() AND (d.lease_until IS NULL OR d.lease_until<now()) AND s.expires_at>now() ORDER BY d.next_attempt_at LIMIT 1 FOR UPDATE OF d SKIP LOCKED) UPDATE notification_deliveries d SET lease_id=$1,lease_until=now()+interval '60 seconds',attempts=d.attempts+1 FROM candidate c WHERE d.subscription_id=c.subscription_id AND d.event_id=c.event_id RETURNING d.subscription_id,d.event_id,d.attempts,d.lease_id",[id]);
             return r.rows[0]||null;
         },
         async destination(lease) {
-            const r=await pool.query('SELECT n.id,n.issuer,n.subject,n.transport,n.endpoint_encrypted FROM notification_deliveries d JOIN notification_subscriptions n ON n.id=d.subscription_id AND n.issuer=d.issuer AND n.subject=d.subject JOIN account_sessions s ON s.token_hash=n.session_hash AND s.issuer=n.issuer AND s.subject=n.subject WHERE d.subscription_id=$1 AND d.event_id=$2 AND d.lease_id=$3 AND d.lease_until>now() AND s.expires_at>now()',[lease.subscription_id,lease.event_id,lease.lease_id]);
-            const row=r.rows[0];return row?{transport:row.transport,endpoint:cipher.decrypt(row.endpoint_encrypted,binding(row))}:null;
+            const r=await pool.query('SELECT n.id,n.issuer,n.subject,n.transport,n.endpoint_encrypted FROM notification_deliveries d JOIN notification_subscriptions n ON n.id=d.subscription_id AND n.issuer=d.issuer AND n.subject=d.subject JOIN account_sessions s ON s.token_hash=n.session_hash AND s.issuer=n.issuer AND s.subject=n.subject JOIN notification_events e ON e.issuer=d.issuer AND e.subject=d.subject AND e.event_id=d.event_id WHERE d.subscription_id=$1 AND d.event_id=$2 AND d.lease_id=$3 AND d.lease_until>now() AND s.expires_at>now() AND e.kind=ANY(n.kinds) AND e.occurred_at>now()-interval \'5 minutes\'',[lease.subscription_id,lease.event_id,lease.lease_id]);
+            const row=r.rows[0];
+            if(!row)return null;
+            if(lease.event_id.startsWith('buzz:')) {
+                if(!buzzReady)return null;
+                const consent=await pool.query(`SELECT 1 FROM genybuzz_events b JOIN genybuzz_preferences p
+                    ON p.issuer=b.recipient_issuer AND p.subject=b.recipient_subject
+                    WHERE b.id::text=$1 AND b.recipient_issuer=$2 AND b.recipient_subject=$3
+                    AND b.seen_at IS NULL AND b.expires_at>now() AND p.enabled=true
+                    AND NOT EXISTS (SELECT 1 FROM notifications x WHERE x.issuer=$2 AND x.subject=$3
+                        AND x.id='00000000-0000-4000-8000-000000000003'::uuid
+                        AND x.deleted_at IS NULL AND x.payload->>'mood'='dnd')
+                    AND NOT EXISTS (SELECT 1 FROM notifications m
+                        WHERE m.id='00000000-0000-4000-8000-000000000005'::uuid
+                        AND m.deleted_at IS NULL AND m.source='genycaster' AND m.kind='muted_profiles'
+                        AND ((m.issuer=b.recipient_issuer AND m.subject=b.recipient_subject
+                            AND (m.payload->'muted_fids') ? split_part(b.sender_subject,':',2))
+                         OR (m.issuer=b.sender_issuer AND m.subject=b.sender_subject
+                            AND (m.payload->'muted_fids') ? split_part(b.recipient_subject,':',2))))`,
+                    [lease.event_id.slice(5),row.issuer,row.subject]);
+                if(consent.rowCount!==1)return null;
+            }
+            return {transport:row.transport,endpoint:cipher.decrypt(row.endpoint_encrypted,binding(row))};
         },
         async settle(lease,outcome) {
             if(!['delivered','retry','expired','terminal'].includes(outcome))throw new Error('invalid_delivery_outcome');
