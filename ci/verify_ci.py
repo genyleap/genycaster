@@ -383,6 +383,15 @@ def main() -> None:
         sdk_owner = configure["apple-macos"] if name.startswith("macos-") else preset
         assert sdk_owner["cacheVariables"]["CMAKE_OSX_SYSROOT"] == sdk
         assert builds[name]["configurePreset"] == name
+        # Do not expose an IDE kit with an empty LLVM/Qt/dependency path.
+        conditions = preset["condition"]["conditions"]
+        assert {"type": "equals", "lhs": "${hostSystemName}", "rhs": "Darwin"} in conditions
+        assert {"type": "notEquals", "lhs": "$env{GENYCASTER_LLVM_ROOT}", "rhs": ""} in conditions
+        assert {"type": "notEquals", "lhs": "$env{GENYCASTER_QT_MACOS_ROOT}", "rhs": ""} in conditions
+        if name.startswith("ios-"):
+            suffix = "DEVICE" if name == "ios-device" else "SIMULATOR"
+            for env_name in (f"GENYCASTER_QT_IOS_{suffix}_ROOT", f"GENYCASTER_OPENSSL_IOS_{suffix}_ROOT"):
+                assert {"type": "notEquals", "lhs": f"$env{{{env_name}}}", "rhs": ""} in conditions
     assert configure["ios-device"]["toolchainFile"] != configure["ios-simulator"]["toolchainFile"]
     assert configure["ios-device"]["cacheVariables"]["OPENSSL_ROOT_DIR"] != configure["ios-simulator"]["cacheVariables"]["OPENSSL_ROOT_DIR"]
     ios_platform = Path("cmake/platform/iOS/configure.cmake").read_text(encoding="utf-8")

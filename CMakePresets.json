@@ -186,6 +186,26 @@
       "binaryDir": "${sourceDir}/build/macos-arm64",
       "cacheVariables": {
         "CMAKE_OSX_ARCHITECTURES": "arm64"
+      },
+      "condition": {
+        "type": "allOf",
+        "conditions": [
+          {
+            "type": "equals",
+            "lhs": "${hostSystemName}",
+            "rhs": "Darwin"
+          },
+          {
+            "type": "notEquals",
+            "lhs": "$env{GENYCASTER_LLVM_ROOT}",
+            "rhs": ""
+          },
+          {
+            "type": "notEquals",
+            "lhs": "$env{GENYCASTER_QT_MACOS_ROOT}",
+            "rhs": ""
+          }
+        ]
       }
     },
     {
@@ -195,6 +215,26 @@
       "binaryDir": "${sourceDir}/build/macos-x86_64",
       "cacheVariables": {
         "CMAKE_OSX_ARCHITECTURES": "x86_64"
+      },
+      "condition": {
+        "type": "allOf",
+        "conditions": [
+          {
+            "type": "equals",
+            "lhs": "${hostSystemName}",
+            "rhs": "Darwin"
+          },
+          {
+            "type": "notEquals",
+            "lhs": "$env{GENYCASTER_LLVM_ROOT}",
+            "rhs": ""
+          },
+          {
+            "type": "notEquals",
+            "lhs": "$env{GENYCASTER_QT_MACOS_ROOT}",
+            "rhs": ""
+          }
+        ]
       }
     },
     {
@@ -220,6 +260,36 @@
         "CMAKE_OSX_SYSROOT": "iphoneos",
         "CMAKE_OSX_ARCHITECTURES": "arm64",
         "OPENSSL_ROOT_DIR": "$env{GENYCASTER_OPENSSL_IOS_DEVICE_ROOT}"
+      },
+      "condition": {
+        "type": "allOf",
+        "conditions": [
+          {
+            "type": "equals",
+            "lhs": "${hostSystemName}",
+            "rhs": "Darwin"
+          },
+          {
+            "type": "notEquals",
+            "lhs": "$env{GENYCASTER_LLVM_ROOT}",
+            "rhs": ""
+          },
+          {
+            "type": "notEquals",
+            "lhs": "$env{GENYCASTER_QT_MACOS_ROOT}",
+            "rhs": ""
+          },
+          {
+            "type": "notEquals",
+            "lhs": "$env{GENYCASTER_QT_IOS_DEVICE_ROOT}",
+            "rhs": ""
+          },
+          {
+            "type": "notEquals",
+            "lhs": "$env{GENYCASTER_OPENSSL_IOS_DEVICE_ROOT}",
+            "rhs": ""
+          }
+        ]
       }
     },
     {
@@ -233,6 +303,36 @@
         "CMAKE_OSX_SYSROOT": "iphonesimulator",
         "CMAKE_OSX_ARCHITECTURES": "x86_64",
         "OPENSSL_ROOT_DIR": "$env{GENYCASTER_OPENSSL_IOS_SIMULATOR_ROOT}"
+      },
+      "condition": {
+        "type": "allOf",
+        "conditions": [
+          {
+            "type": "equals",
+            "lhs": "${hostSystemName}",
+            "rhs": "Darwin"
+          },
+          {
+            "type": "notEquals",
+            "lhs": "$env{GENYCASTER_LLVM_ROOT}",
+            "rhs": ""
+          },
+          {
+            "type": "notEquals",
+            "lhs": "$env{GENYCASTER_QT_MACOS_ROOT}",
+            "rhs": ""
+          },
+          {
+            "type": "notEquals",
+            "lhs": "$env{GENYCASTER_QT_IOS_SIMULATOR_ROOT}",
+            "rhs": ""
+          },
+          {
+            "type": "notEquals",
+            "lhs": "$env{GENYCASTER_OPENSSL_IOS_SIMULATOR_ROOT}",
+            "rhs": ""
+          }
+        ]
       }
     }
   ],

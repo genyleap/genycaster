@@ -62,6 +62,15 @@ export GENYCASTER_OPENSSL_IOS_DEVICE_ROOT="/path/to/ios-arm64-openssl"
 export GENYCASTER_OPENSSL_IOS_SIMULATOR_ROOT="/path/to/ios-simulator-openssl"
 ```
 
+The presets are opt-in: they are enabled only when their required environment
+variables are nonempty. This prevents an IDE opened without those variables
+from importing a bogus /bin/clang++ compiler. Environment variables exported
+in Terminal are not inherited by an already-running Qt Creator. To import
+configured presets, launch the Qt Creator executable from that same shell;
+existing project kits can retain their original generator and require separate
+selection of the imported preset. The native Qt Creator iOS kit still uses
+Xcode and is not made Ninja-compatible by importing presets.
+
 Adjust Qt paths to the actual installation (the host Qt tools must match the
 target Qt version). For iOS, each OpenSSL prefix must contain target headers
 and a static libcrypto.a for that specific SDK and CPU. Configuration links a
