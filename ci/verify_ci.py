@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 import re
+import json
 
 
 # Job-level `if` is evaluated before matrix expansion; these must fail closed.
@@ -360,6 +361,33 @@ def main() -> None:
     assert "windows-11-arm" in workflow
     assert "android_arm64_v8a" in workflow and "android_armv7" not in workflow
     assert "name: iOS arm64 unsigned device app" in workflow
+    # Apple module builds must retain C++26 and use a module-aware generator.
+    root_cmake = Path("CMakeLists.txt").read_text(encoding="utf-8")
+    assert root_cmake.index('if(CMAKE_GENERATOR STREQUAL "Xcode")') < root_cmake.index("project(Genycaster")
+    assert "set(CMAKE_CXX_STANDARD 26)" in root_cmake
+    assert "set(CMAKE_CXX_SCAN_FOR_MODULES ON)" in root_cmake
+    assert "genycaster_ios_validate_crypto()" in root_cmake
+    presets = json.loads(Path("CMakePresets.json").read_text(encoding="utf-8"))
+    configure = {preset["name"]: preset for preset in presets["configurePresets"]}
+    builds = {preset["name"]: preset for preset in presets["buildPresets"]}
+    assert configure["apple-native"]["generator"] == "Ninja"
+    assert configure["apple-native"]["cacheVariables"]["CMAKE_CXX_COMPILER_CLANG_SCAN_DEPS"].endswith("/bin/clang-scan-deps")
+    for name, sdk, arch in (
+        ("macos-arm64", "macosx", "arm64"),
+        ("macos-x86_64", "macosx", "x86_64"),
+        ("ios-device", "iphoneos", "arm64"),
+        ("ios-simulator", "iphonesimulator", "x86_64"),
+    ):
+        preset = configure[name]
+        assert preset["cacheVariables"]["CMAKE_OSX_ARCHITECTURES"] == arch
+        sdk_owner = configure["apple-macos"] if name.startswith("macos-") else preset
+        assert sdk_owner["cacheVariables"]["CMAKE_OSX_SYSROOT"] == sdk
+        assert builds[name]["configurePreset"] == name
+    assert configure["ios-device"]["toolchainFile"] != configure["ios-simulator"]["toolchainFile"]
+    assert configure["ios-device"]["cacheVariables"]["OPENSSL_ROOT_DIR"] != configure["ios-simulator"]["cacheVariables"]["OPENSSL_ROOT_DIR"]
+    ios_platform = Path("cmake/platform/iOS/configure.cmake").read_text(encoding="utf-8")
+    assert "CMAKE_TRY_COMPILE_TARGET_TYPE EXECUTABLE" in ios_platform
+    assert "LINK_LIBRARIES OpenSSL::Crypto" in ios_platform
     assert "name: NixOS" in workflow
     assert "GenyCaster-linux-arm64" in workflow
     assert "GenyCaster-windows-arm64" in workflow

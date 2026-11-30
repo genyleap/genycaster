@@ -153,6 +153,87 @@
         "FARCASTER_ENABLE_BROWSER_WALLET_AUTHORIZER": "ON",
         "FARCASTER_ENABLE_SNAPCHAIN_WRITE_PROVIDER": "ON"
       }
+    },
+    {
+      "name": "apple-native",
+      "hidden": true,
+      "generator": "Ninja",
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Darwin"
+      },
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "CMAKE_CXX_COMPILER": "$env{GENYCASTER_LLVM_ROOT}/bin/clang++",
+        "CMAKE_CXX_COMPILER_CLANG_SCAN_DEPS": "$env{GENYCASTER_LLVM_ROOT}/bin/clang-scan-deps",
+        "FARCASTER_BUILD_UI": "ON"
+      }
+    },
+    {
+      "name": "apple-macos",
+      "hidden": true,
+      "inherits": "apple-native",
+      "cacheVariables": {
+        "CMAKE_PREFIX_PATH": "$env{GENYCASTER_QT_MACOS_ROOT}",
+        "CMAKE_OSX_SYSROOT": "macosx"
+      }
+    },
+    {
+      "name": "macos-arm64",
+      "displayName": "macOS ARM64 (LLVM + Ninja)",
+      "inherits": "apple-macos",
+      "binaryDir": "${sourceDir}/build/macos-arm64",
+      "cacheVariables": {
+        "CMAKE_OSX_ARCHITECTURES": "arm64"
+      }
+    },
+    {
+      "name": "macos-x86_64",
+      "displayName": "macOS Intel (LLVM + Ninja)",
+      "inherits": "apple-macos",
+      "binaryDir": "${sourceDir}/build/macos-x86_64",
+      "cacheVariables": {
+        "CMAKE_OSX_ARCHITECTURES": "x86_64"
+      }
+    },
+    {
+      "name": "apple-ios",
+      "hidden": true,
+      "inherits": "apple-native",
+      "cacheVariables": {
+        "QT_HOST_PATH": "$env{GENYCASTER_QT_MACOS_ROOT}",
+        "CMAKE_OSX_DEPLOYMENT_TARGET": "18.0",
+        "FARCASTER_BUILD_TESTS": "OFF",
+        "FARCASTER_REQUIRE_SECURE_SIGNER_VAULT": "ON",
+        "OPENSSL_USE_STATIC_LIBS": "ON"
+      }
+    },
+    {
+      "name": "ios-device",
+      "displayName": "iOS device ARM64 (LLVM + Ninja)",
+      "inherits": "apple-ios",
+      "binaryDir": "${sourceDir}/build/ios-device",
+      "toolchainFile": "$env{GENYCASTER_QT_IOS_DEVICE_ROOT}/lib/cmake/Qt6/qt.toolchain.cmake",
+      "cacheVariables": {
+        "CMAKE_PREFIX_PATH": "$env{GENYCASTER_QT_IOS_DEVICE_ROOT}",
+        "CMAKE_OSX_SYSROOT": "iphoneos",
+        "CMAKE_OSX_ARCHITECTURES": "arm64",
+        "OPENSSL_ROOT_DIR": "$env{GENYCASTER_OPENSSL_IOS_DEVICE_ROOT}"
+      }
+    },
+    {
+      "name": "ios-simulator",
+      "displayName": "iOS Simulator (LLVM + Ninja)",
+      "inherits": "apple-ios",
+      "binaryDir": "${sourceDir}/build/ios-simulator",
+      "toolchainFile": "$env{GENYCASTER_QT_IOS_SIMULATOR_ROOT}/lib/cmake/Qt6/qt.toolchain.cmake",
+      "cacheVariables": {
+        "CMAKE_PREFIX_PATH": "$env{GENYCASTER_QT_IOS_SIMULATOR_ROOT}",
+        "CMAKE_OSX_SYSROOT": "iphonesimulator",
+        "CMAKE_OSX_ARCHITECTURES": "x86_64",
+        "OPENSSL_ROOT_DIR": "$env{GENYCASTER_OPENSSL_IOS_SIMULATOR_ROOT}"
+      }
     }
   ],
   "buildPresets": [
@@ -203,6 +284,34 @@
     {
       "name": "ui-qt612-debug",
       "configurePreset": "ui-qt612-debug"
+    },
+    {
+      "name": "macos-arm64",
+      "configurePreset": "macos-arm64",
+      "targets": [
+        "genycaster"
+      ]
+    },
+    {
+      "name": "macos-x86_64",
+      "configurePreset": "macos-x86_64",
+      "targets": [
+        "genycaster"
+      ]
+    },
+    {
+      "name": "ios-device",
+      "configurePreset": "ios-device",
+      "targets": [
+        "genycaster"
+      ]
+    },
+    {
+      "name": "ios-simulator",
+      "configurePreset": "ios-simulator",
+      "targets": [
+        "genycaster"
+      ]
     }
   ],
   "testPresets": [

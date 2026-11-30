@@ -39,6 +39,65 @@ Changes specific to a target must stay inside that target's single
 `configure.cmake`; the shared CMake composition retains only lifecycle
 calls and common rules.
 
+### Apple development with C++26 named modules
+
+Genycaster requires a CMake generator with named-module dependency scanning.
+The Xcode generator cannot build this graph; disabling scanning would break
+the project-owned C++ modules. Both Apple CI jobs use Ninja and LLVM Clang,
+while Xcode still supplies the Apple SDK, platform frameworks and signing tools.
+Existing macOS IDE configurations using a working module-aware generator are
+unchanged.
+
+For the optional local Apple presets, install Ninja and LLVM (for example
+`brew install ninja llvm`), select the installed Xcode, and export the paths to
+your own Qt SDK and target-specific dependencies:
+
+```sh
+export GENYCASTER_LLVM_ROOT="$(brew --prefix llvm)"
+export GENYCASTER_QT_MACOS_ROOT="$HOME/Qt/6.12.1/macos"
+export GENYCASTER_QT_IOS_DEVICE_ROOT="$HOME/Qt/6.12.1/ios"
+export GENYCASTER_QT_IOS_SIMULATOR_ROOT="$HOME/Qt/6.12.1/ios_simulator"
+# Set these to separate prebuilt OpenSSL 3 static prefixes for each target:
+export GENYCASTER_OPENSSL_IOS_DEVICE_ROOT="/path/to/ios-arm64-openssl"
+export GENYCASTER_OPENSSL_IOS_SIMULATOR_ROOT="/path/to/ios-simulator-openssl"
+```
+
+Adjust Qt paths to the actual installation (the host Qt tools must match the
+target Qt version). For iOS, each OpenSSL prefix must contain target headers
+and a static libcrypto.a for that specific SDK and CPU. Configuration links a
+small executable without running it, to reject a wrong target archive.
+macOS OpenSSL and iOS device OpenSSL are not valid simulator substitutes.
+
+```sh
+cmake --preset macos-arm64
+cmake --build --preset macos-arm64
+# Use macos-x86_64 for Intel, with matching native dependencies.
+
+cmake --preset ios-device
+cmake --build --preset ios-device
+cmake --preset ios-simulator
+cmake --build --preset ios-simulator
+```
+
+The simulator preset defaults to x86_64, as documented for Qt 6.12's official
+simulator SDK. For an arm64 simulator Qt build use
+`cmake --preset ios-simulator -DCMAKE_OSX_ARCHITECTURES=arm64` with matching
+OpenSSL and a fresh build tree. Choose the architecture from the actual Qt
+libraries, not the host CPU alone. A generator, compiler, SDK or architecture
+change requires a fresh binary directory; do not reuse an Xcode cache.
+
+Qt Creator's documented Qt 6 iOS integration supports the Xcode generator
+only. The Ninja presets are a command-line build path, not a claim of working
+IDE iOS deployment/debugging. After building a simulator bundle, inspect its
+Info.plist and executable, then use Xcode's simulator tools:
+`xcrun simctl install booted /path/to/Genycaster.app` and
+`xcrun simctl launch booted com.genyleap.genycaster`.
+The simulator runtime must match the app architecture. Device installation
+requires valid signing and provisioning; the unsigned CI archive is not
+installable. Asset catalog compilation, signing, and on-device launch still
+require native qualification; a successful Ninja configure/build alone does
+not establish those results.
+
 ## Platform property ownership
 
 Platform-specific packaging assets live under [`properties/`](../properties/README.md)
