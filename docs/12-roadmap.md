@@ -104,7 +104,23 @@ advertised v1 host matches its declared capability scope.
 
 ### Cross-platform notification delivery — v1.2.0
 
-**In progress (stage 8 desktop fallback source implementation).** See [ADR 0020](adr/0020-notification-delivery.md) and [#40](https://github.com/genyleap/genycaster/issues/40). Independent worker, bounded indexed Farcaster/HyperSnap ingestion, FCM/APNs/Web Push/WNS senders, optional Android FCM receiver, PWA subscription and authenticated activation, shared categories and inbox state are implemented in source. Endpoint-possession proof for Android/PWA and bounded multi-batch ingestion are implemented in source. Android now has an independent Qt-free C++26 receiver policy and an event-driven Qt JNI adapter; real Android build and device qualification remain required. Linux independent Qt Core/Network/D-Bus receiver and scoped session leases are implemented in source. Opt-in APNs Objective-C++ and WNS C++/WinRT receiver candidates, native endpoint-possession proof, and signing/COM configuration are now in source. Default macOS/Windows builds now include a shared session receiver with local tray alerts, and Push-capable WebKit has a push-only service worker. Native SDK compilation, actual desktop helper packaging and display, real signed package provisioning for optional APNs/WNS, and cold/warm activation qualification remain required, as do conversation events, configurable privacy and provider capacity. No remote push is released.
+**Complete (core source scope); feature freeze, qualification open.** See [ADR 0020](adr/0020-notification-delivery.md) and [#40](https://github.com/genyleap/genycaster/issues/40). The shared delivery ledger, scoped subscriptions, retry/deduplication, receiver policy, independent desktop companion, indexed ingestion, notification settings, category/source filters and desktop unread reconciliation form the implemented baseline. Migration 022 and the worker/API are deployed in a restricted, single-account desktop pilot using HyperSnap as the indexed source. Actual local banner delivery on macOS has been observed. This desktop transport is an HTTPS pull receiver in the logged-in session, not APNs/WNS remote push. No general enrollment or public push release is claimed.
+
+The core feature set is frozen; correctness and qualification changes remain in scope. The release gate stays open:
+
+- [ ] Validate the current macOS build, including cold/warm reopen, explicit tray Quit, sign-out, account switching, notification-click routing, and unread reconciliation.
+- [ ] Validate packaged Linux and Windows receivers on both supported architectures, desktop permissions, suspend/resume, offline recovery and helper termination.
+- [ ] Configure and validate Android FCM and supported browser/PWA Web Push; document iOS native APNs signing/provisioning as an explicit capability prerequisite, and qualify optional native APNs/WNS only where distribution supports them.
+- [ ] Verify device revocation, token expiry/rotation, retries, duplicate/out-of-order events, denied permissions and multi-device read state in real sessions.
+- [ ] Complete the privacy controls and supported conversation event integration; generic lock-screen payloads remain the default. Independent Farcaster indexed delivery is deferred; source availability must reflect actual configured providers.
+- [ ] Measure receiver CPU/RAM/network/battery on representative devices, verify worker restart persistence, rate limits and realistic multi-user capacity before widening enrollment.
+- [ ] Run the release build/test/package matrix and record evidence per platform. Keep unsupported paths visibly gated.
+
+Do not treat a core source freeze as fulfillment of all #40 acceptance criteria.
+
+### Private conversations — subsequent feature discovery
+
+**Planned; protocol and threat-model qualification first.** See [#41](https://github.com/genyleap/genycaster/issues/41). Private messaging is an optional extension with its own verified messaging identity, peer/device trust, encrypted local state and transport capability. No direct-message transport is assumed to be part of public Farcaster or HyperSnap reads. Evaluate existing interoperable mechanisms and established end-to-end encrypted transports before selecting one. The first milestone is a documented capability and identity matrix with cross-platform SDK evidence, threat model, local encrypted cache and offline behavior design; implementation must not expose account custody or protocol signing keys to a messaging relay. Groups and attachments follow the secure one-to-one baseline. No release date or transport interoperability is asserted at this stage.
 
 ### Phase 11 — Optional future capabilities
 

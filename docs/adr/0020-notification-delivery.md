@@ -183,3 +183,17 @@ the existing Mini App presentation-card visual language and actual
 configured providers, not placeholder availability. No new server
 configuration, provider or database migration is introduced in this stage.
 Native Cocoa and full GUI runtime verification remain necessary.
+
+
+### Core feature freeze and release qualification
+
+The core source implementation is frozen at the current desktop-pilot
+baseline. The remaining acceptance gates are maintained in the
+[roadmap](../12-roadmap.md) and tracked by #40, which stays open.
+The macOS pilot demonstrates actual banner delivery; it is not a
+cross-platform production qualification. Only the desktop session
+transport is enrolled in the restricted pilot. Independent Farcaster
+source enrollment is deferred. No new transport, credential, enrollment
+scope, service rollout or platform guarantee follows from this freeze.
+Correctness, security, privacy and platform/release verification remain
+in scope. The next product feature is evaluated separately under #41.
