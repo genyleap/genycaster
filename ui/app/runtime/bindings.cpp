@@ -6062,6 +6062,7 @@ void connectRuntime(
             } else {
                 runtime->cancelPrimaryRequest();
             }
+            const auto accountEpoch = bridge.notificationAccountEpoch();
             application::read::model::NotificationQuery query{
                 .viewer = domain::identity::Fid{static_cast<std::uint64_t>(bridge.accountFid())},
                 .limit = 30,
@@ -6072,8 +6073,9 @@ void connectRuntime(
             }
             auto request = runtime->service->openNotifications(
                 std::move(query),
-                [&bridge, append](application::read::model::NotificationState state) {
-                    QMetaObject::invokeMethod(&bridge, [&bridge, append, state = std::move(state)]() mutable {
+                [&bridge, append, accountEpoch](application::read::model::NotificationState state) {
+                    QMetaObject::invokeMethod(&bridge, [&bridge, append, accountEpoch, state = std::move(state)]() mutable {
+                        if (!bridge.isAuthenticated() || bridge.notificationAccountEpoch() != accountEpoch) return;
                         applyNotificationState(bridge, std::move(state), append);
                     }, Qt::QueuedConnection);
                 },
@@ -6092,14 +6094,16 @@ void connectRuntime(
                 bridge.applyNotificationBadge({}, false, false);
                 return;
             }
+            const auto accountEpoch = bridge.notificationAccountEpoch();
             application::read::model::NotificationQuery query{
                 .viewer = domain::identity::Fid{static_cast<std::uint64_t>(bridge.accountFid())},
                 .limit = 100,
             };
             auto request = runtime->service->openNotifications(
                 std::move(query),
-                [&bridge](application::read::model::NotificationState state) {
-                    QMetaObject::invokeMethod(&bridge, [&bridge, state = std::move(state)]() mutable {
+                [&bridge, accountEpoch](application::read::model::NotificationState state) {
+                    QMetaObject::invokeMethod(&bridge, [&bridge, accountEpoch, state = std::move(state)]() mutable {
+                        if (!bridge.isAuthenticated() || bridge.notificationAccountEpoch() != accountEpoch) return;
                         applyNotificationBadgeState(bridge, std::move(state));
                     }, Qt::QueuedConnection);
                 },

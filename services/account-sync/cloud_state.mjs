@@ -1,3 +1,4 @@
+import {normalizeSubscription,wakeEnvelope} from './notification_delivery.mjs';
 // Genycaster-owned cloud state. OpenProof authorizes the principal, but never
 // stores these app-specific preferences, drafts, bookmarks or schedules.
 import {createHash, randomBytes, timingSafeEqual} from 'node:crypto';
@@ -454,7 +455,7 @@ export function createCloudHandler({store, issuer, fetchImpl=globalThis.fetch,
                                     },
                                     resolveGenyAssets=(fid,owner)=>evaluateGenyAssets(owner,{policy:proPolicy,fetchImpl}),
                                     discoverStreakCasts=(fid)=>discoverVerifiedStreakCasts(fid,{fetchImpl,hypersnapOrigin}),
-                                    swapQuoteProvider=null}) {
+                                    swapQuoteProvider=null, notificationDelivery=null}) {
   // Bounded per-account reconciliation cache; failed network fetches never
   // block a valid historical streak already persisted in PostgreSQL.
   const recentlyCheckedStreaks=new Map();
@@ -629,7 +630,7 @@ export function createCloudHandler({store, issuer, fetchImpl=globalThis.fetch,
       'streak','streak/cast','streak/preferences','streak/leaderboard','profile_activity',
       'muted_profiles','sticker_packs','feedback','buzz','buzz/preferences','buzz/inbox','buzz/ack',
       'pro/wallet/challenge','pro/wallet/verify','pro/wallets',
-      'session','session/challenge','session/proof','session/device/challenge','session/device/proof','session/device/revoke','swap/quote'].includes(entity)) {
+      'session','session/challenge','session/proof','session/device/challenge','session/device/proof','session/device/revoke','swap/quote','push/subscriptions','push/active'].includes(entity)) {
       respond(response,404,{error:'not_found'});return true;
     }
     // Internal signed, read-only entitlement check for the separate Media
@@ -803,6 +804,51 @@ export function createCloudHandler({store, issuer, fetchImpl=globalThis.fetch,
     try {owner=await authorize(request);}catch{}
     if (!owner) {respond(response,401,{error:'authentication_required'});return true;}
     try {
+      // A device-scoped cloud cookie is mandatory. The transport is disabled
+      // until the deployment supplies both the store and a validated adapter.
+      if(entity==='push/subscriptions' || entity==='push/active') {
+        if(!owner.cookieAuth || owner.authSource!=='device' || !owner.deviceKey) {
+          respond(response,403,{error:'verified_device_required'});return true;
+        }
+        if(!notificationDelivery?.store || typeof notificationDelivery.validateEndpoint!=='function') {
+          respond(response,503,{error:'push_not_configured'});return true;
+        }
+        if(request.method!=='GET' && (request.headers.origin || request.headers['sec-fetch-site'])
+            && !sameOriginRequest(request)) {
+          respond(response,403,{error:'origin_not_allowed'});return true;
+        }
+        const sessionHash=sessionDigest(owner.sessionToken);
+        const ledger=notificationDelivery.store;
+        if(entity==='push/active' && request.method==='GET') {
+          const id=new URL(request.url,'http://localhost').searchParams.get('id');
+          try {wakeEnvelope(id);} catch {respond(response,400,{error:'invalid_subscription_id'});return true;}
+          respond(response,200,{active:await ledger.active(owner,sessionHash,id)});return true;
+        }
+        if(entity==='push/subscriptions' && request.method==='POST') {
+          if(!String(request.headers['content-type']||'').startsWith('application/json')) {
+            respond(response,415,{error:'unsupported_media_type'});return true;
+          }
+          const raw=await readBody(request,8192);
+          let subscription;
+          try {subscription=normalizeSubscription(raw);} catch {respond(response,400,{error:'invalid_subscription'});return true;}
+          try {
+            const id=await ledger.register(owner,sessionHash,subscription,notificationDelivery.validateEndpoint);
+            respond(response,200,{id});
+          } catch(error) {
+            if(error?.code==='23505') respond(response,409,{error:'subscription_conflict'});
+            else if(error?.message==='transport_unavailable') respond(response,503,{error:'transport_unavailable'});
+            else if(error?.message==='invalid_notification_owner') respond(response,401,{error:'authentication_required'});
+            else respond(response,503,{error:'push_unavailable'});
+          }
+          return true;
+        }
+        if(entity==='push/subscriptions' && request.method==='DELETE') {
+          const id=new URL(request.url,'http://localhost').searchParams.get('id');
+          try {wakeEnvelope(id);} catch {respond(response,400,{error:'invalid_subscription_id'});return true;}
+          respond(response,200,{revoked:await ledger.revoke(owner,sessionHash,id)});return true;
+        }
+        respond(response,405,{error:'method_not_allowed'});return true;
+      }
       // A Base quote is read-only and never authorizes a transaction. Server
       // validates the 0x allowance spender and router and retains the API key.
       if(entity==='swap/quote') {

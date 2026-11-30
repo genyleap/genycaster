@@ -24,7 +24,7 @@ export module genycaster.ui.bootstrap.monitoring;
 export namespace genycaster::ui::bootstrap {
 
 /**
- * @brief Connect per-FID seen-state and lifecycle badge refresh.
+ * @brief Connect protocol-and-FID seen-state and lifecycle badge refresh.
  *
  * @param application GUI application for foreground detection.
  * @param settings Borrowed preferences, which outlive the presentation facade.
@@ -32,7 +32,7 @@ export namespace genycaster::ui::bootstrap {
  *
  * The observed account changes reset only this facade's badge startup state.
  * Asynchronous timers use bridge as their QObject context. Stored notification
- * cursors are always scoped to the authenticated FID.
+ * cursors are always scoped to the authenticated protocol and FID.
  */
 void connectNotificationBadge(
     QGuiApplication& application, QSettings& settings, PresentationBridge& bridge);

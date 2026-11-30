@@ -4300,6 +4300,22 @@ Company | https://company.com</source>
             <source>Replies, mentions, reactions, and new followers from Farcaster.</source>
             <translation>Farcaster の返信、メンション、リアクション、新しいフォロワー。</translation>
         </message>
+        <message id="genycaster.notifications.desktop_running_only">
+            <source>Desktop alerts while Genycaster is running</source>
+            <translation>Genycaster の実行中にデスクトップ通知を表示</translation>
+        </message>
+        <message id="genycaster.notifications.desktop_enable">
+            <source>Enable alerts</source>
+            <translation>通知を有効化</translation>
+        </message>
+        <message id="genycaster.notifications.desktop_disable">
+            <source>Disable alerts</source>
+            <translation>通知を無効化</translation>
+        </message>
+        <message id="genycaster.notifications.desktop_activity">
+            <source>You have new activity.</source>
+            <translation>新しいアクティビティがあります。</translation>
+        </message>
         <message id="genycaster.notifications.title">
             <source>Notifications</source>
             <translation>通知</translation>

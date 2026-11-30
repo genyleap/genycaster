@@ -144,3 +144,52 @@ self.addEventListener("fetch",event=>{
     event.respondWith(delivery);
     event.waitUntil(delivery.then(()=>cacheWrite).catch(()=>{}));
 });
+
+// Delivery is opt-in and server-authorized. A push is only a generic wake,
+// never trusted content or navigation authority. Do not cache private checks.
+function notificationWake(value) {
+    return value && typeof value==="object" && !Array.isArray(value)
+        && Object.keys(value).sort().join(",")==="kind,subscriptionId,version"
+        && value.version===1 && value.kind==="inbox-wake"
+        && typeof value.subscriptionId==="string"
+        && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(value.subscriptionId);
+}
+async function notificationStillActive(value) {
+    if(!notificationWake(value))return false;
+    try {
+        const url=new URL("/api/v1/cloud/push/active",self.location.origin);
+        url.searchParams.set("id",value.subscriptionId);
+        const response=await fetch(url,{credentials:"same-origin",cache:"no-store",
+            redirect:"error",signal:AbortSignal.timeout(6000)});
+        return response.ok && (await response.json()).active===true;
+    }catch{return false;}
+}
+self.addEventListener("push",event=>{
+    event.waitUntil((async()=>{
+        let wake;
+        try {
+            const raw=event.data?.text();
+            if(typeof raw!=="string" || raw.length>256)return;
+            wake=JSON.parse(raw);
+        }catch{return;}
+        if(!await notificationStillActive(wake))return;
+        await self.registration.showNotification("Genycaster",{
+            body:"You have new activity.",tag:"genycaster-inbox",data:wake,renotify:false
+        });
+    })());
+});
+self.addEventListener("notificationclick",event=>{
+    event.notification.close();
+    event.waitUntil((async()=>{
+        if(!await notificationStillActive(event.notification.data))return;
+        // Only the canonical application page; never a payload-supplied URL.
+        const app=new URL("genycaster.html",self.registration.scope);
+        const windows=await self.clients.matchAll({type:"window",includeUncontrolled:true});
+        const existing=windows.find(client=>{
+            const url=new URL(client.url);
+            return url.origin===app.origin && url.pathname===app.pathname;
+        });
+        if(existing)await existing.focus();
+        else await self.clients.openWindow(app.href);
+    })());
+});

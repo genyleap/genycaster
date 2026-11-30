@@ -17,6 +17,7 @@
 #include <QPointer>
 #include <QWindow>
 #include <memory>
+#include <functional>
 
 class QAction;
 class QEvent;
@@ -34,6 +35,9 @@ public:
     ~DesktopBackgroundController() override;
     void showMainWindow();
     void quitApplication();
+    [[nodiscard]] bool notificationAvailable() const;
+    void observeNotificationActivity(qulonglong accountEpoch, qlonglong latestUnreadAt,
+                                     bool enabled, std::function<void()> activate);
 
 protected:
     bool eventFilter(QObject* watched, QEvent* event) override;
@@ -47,6 +51,10 @@ private:
     std::unique_ptr<QMenu> m_menu;
     std::unique_ptr<QSystemTrayIcon> m_tray;
     QPointer<QShortcut> m_quitShortcut;
+    std::function<void()> m_notificationActivation{};
+    qulonglong m_notificationAccountEpoch{0};
+    qlonglong m_latestNotificationAt{0};
+    bool m_notificationBaselineKnown{false};
     bool m_closeQueued{false};
     bool m_quitting{false};
     bool m_shutdownStarted{false};

@@ -4300,6 +4300,22 @@ Company | https://company.com</source>
             <source>Replies, mentions, reactions, and new followers from Farcaster.</source>
             <translation>Farcaster의 답글, 멘션, 반응 및 새 팔로워입니다.</translation>
         </message>
+        <message id="genycaster.notifications.desktop_running_only">
+            <source>Desktop alerts while Genycaster is running</source>
+            <translation>Genycaster 실행 중 데스크톱 알림</translation>
+        </message>
+        <message id="genycaster.notifications.desktop_enable">
+            <source>Enable alerts</source>
+            <translation>알림 켜기</translation>
+        </message>
+        <message id="genycaster.notifications.desktop_disable">
+            <source>Disable alerts</source>
+            <translation>알림 끄기</translation>
+        </message>
+        <message id="genycaster.notifications.desktop_activity">
+            <source>You have new activity.</source>
+            <translation>새로운 활동이 있습니다.</translation>
+        </message>
         <message id="genycaster.notifications.title">
             <source>Notifications</source>
             <translation>알림</translation>

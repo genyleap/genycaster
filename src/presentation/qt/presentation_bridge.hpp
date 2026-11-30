@@ -117,6 +117,8 @@ class PresentationBridge final : public QObject {
     Q_PROPERTY(bool notificationsHasMore READ notificationsHasMore NOTIFY notificationsChanged)
     Q_PROPERTY(int notificationUnreadCount READ notificationUnreadCount NOTIFY notificationsChanged)
     Q_PROPERTY(bool hasUnreadNotifications READ hasUnreadNotifications NOTIFY notificationsChanged)
+    Q_PROPERTY(bool desktopNotificationAvailable READ desktopNotificationAvailable NOTIFY desktopNotificationPreferenceChanged)
+    Q_PROPERTY(bool desktopNotificationEnabled READ desktopNotificationEnabled NOTIFY desktopNotificationPreferenceChanged)
     Q_PROPERTY(int feedPageSize READ feedPageSize NOTIFY readPreferencesChanged)
     Q_PROPERTY(bool followingArtworkScan READ followingArtworkScan WRITE setFollowingArtworkScan)
     Q_PROPERTY(int contextHydrationLimit READ contextHydrationLimit NOTIFY readPreferencesChanged)
@@ -171,6 +173,7 @@ public:
     /** @brief Advisory states and response times of the account setup services. */
     [[nodiscard]] QVariantMap setupConnections() const;
     [[nodiscard]] QString accountIdentityIssuer() const;
+    [[nodiscard]] qulonglong notificationAccountEpoch() const noexcept { return m_notificationAccountEpoch; }
 
     /** @brief Trusted issuer classification, not a QML comparison of provider IDs. */
     [[nodiscard]] bool nativeCustodyAccount() const noexcept;
@@ -262,6 +265,11 @@ public:
     [[nodiscard]] bool notificationsHasMore() const noexcept;
     [[nodiscard]] int notificationUnreadCount() const noexcept;
     [[nodiscard]] bool hasUnreadNotifications() const noexcept;
+    [[nodiscard]] bool desktopNotificationAvailable() const noexcept { return m_desktopNotificationAvailable; }
+    [[nodiscard]] bool desktopNotificationEnabled() const;
+    void setDesktopNotificationAvailable(bool available);
+    Q_INVOKABLE void setDesktopNotificationEnabled(bool enabled);
+    void activateNotificationInbox();
     [[nodiscard]] int feedPageSize() const noexcept;
     [[nodiscard]] bool followingArtworkScan() const noexcept { return m_followingArtworkScan; }
     void setFollowingArtworkScan(bool enabled) noexcept { m_followingArtworkScan = enabled; }
@@ -687,6 +695,9 @@ signals:
     void rowsChanged();
     void searchChanged();
     void notificationsChanged();
+    void desktopNotificationPreferenceChanged();
+    void notificationActivityObserved(qlonglong latestUnreadAt);
+    void notificationInboxActivationRequested();
     void bookmarksChanged();
     void bookmarkMutated(const QString& castId, bool isDeleted);
     void bookmarkHydrationRequested(QStringList castIds);
@@ -941,6 +952,7 @@ private:
     QString m_searchQuery{};
     QString m_searchErrorText{};
     bool m_searchBusy{false};
+    qulonglong m_notificationAccountEpoch{0};
     QVariantList m_notificationRows{};
     QString m_notificationNext{};
     QString m_notificationsErrorText{};
@@ -948,4 +960,5 @@ private:
     qlonglong m_notificationSeenAtMs{0};
     int m_notificationUnreadCount{0};
     bool m_notificationBadgeBusy{false};
+    bool m_desktopNotificationAvailable{false};
 };

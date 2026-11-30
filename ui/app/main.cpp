@@ -1699,6 +1699,19 @@ int main(int argc, char* argv[])
     if (!isSmokeTest && !isVisualTest && !isRuntimeSmokeTest) {
         desktopBackground = std::make_unique<genycaster::ui::DesktopBackgroundController>(
             application, *mainWindow);
+        presentationBridge.setDesktopNotificationAvailable(desktopBackground->notificationAvailable());
+        QObject::connect(&presentationBridge, &PresentationBridge::notificationActivityObserved,
+            desktopBackground.get(),
+            [&presentationBridge, controller = desktopBackground.get()](qlonglong latestUnreadAt) {
+                const auto epoch = presentationBridge.notificationAccountEpoch();
+                presentationBridge.setDesktopNotificationAvailable(controller->notificationAvailable());
+                controller->observeNotificationActivity(epoch, latestUnreadAt,
+                    presentationBridge.desktopNotificationEnabled(), [&presentationBridge, epoch] {
+                        if (presentationBridge.notificationAccountEpoch() == epoch
+                            && presentationBridge.desktopNotificationEnabled())
+                            presentationBridge.activateNotificationInbox();
+                    });
+            });
         desktopInstance.setActivationHandler(
             [controller = QPointer<genycaster::ui::DesktopBackgroundController>{desktopBackground.get()}] {
                 if (controller) controller->showMainWindow();

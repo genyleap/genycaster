@@ -1586,6 +1586,34 @@ QString PresentationBridge::notificationsErrorText() const { return m_notificati
 bool PresentationBridge::notificationsHasMore() const noexcept { return !m_notificationNext.isEmpty(); }
 int PresentationBridge::notificationUnreadCount() const noexcept { return m_notificationUnreadCount; }
 bool PresentationBridge::hasUnreadNotifications() const noexcept { return m_notificationUnreadCount > 0; }
+bool PresentationBridge::desktopNotificationEnabled() const
+{
+    if (!m_settings || !m_isAuthenticated || !m_desktopNotificationAvailable || m_accountFid == 0 || m_accountIdentityIssuer.isEmpty()) return false;
+    const auto network = nativeCustodyAccount() ? QStringLiteral("hypersnap") : QStringLiteral("farcaster");
+    return m_settings->value(QStringLiteral("notifications/desktop/%1/%2").arg(network).arg(m_accountFid), false).toBool();
+}
+
+void PresentationBridge::setDesktopNotificationAvailable(bool available)
+{
+    if (m_desktopNotificationAvailable == available) return;
+    m_desktopNotificationAvailable = available;
+    emit desktopNotificationPreferenceChanged();
+}
+
+void PresentationBridge::setDesktopNotificationEnabled(bool enabled)
+{
+    if (!m_settings || !m_isAuthenticated || !m_desktopNotificationAvailable || m_accountFid == 0 || m_accountIdentityIssuer.isEmpty()) return;
+    const auto network = nativeCustodyAccount() ? QStringLiteral("hypersnap") : QStringLiteral("farcaster");
+    m_settings->setValue(QStringLiteral("notifications/desktop/%1/%2").arg(network).arg(m_accountFid), enabled);
+    m_settings->sync();
+    emit desktopNotificationPreferenceChanged();
+}
+
+void PresentationBridge::activateNotificationInbox()
+{
+    if (m_isAuthenticated && m_runtimeReady) emit notificationInboxActivationRequested();
+}
+
 int PresentationBridge::feedPageSize() const noexcept { return m_feedPageSize; }
 int PresentationBridge::contextHydrationLimit() const noexcept { return m_contextHydrationLimit; }
 bool PresentationBridge::linkPreviewPrefetchEnabled() const noexcept { return m_linkPreviewPrefetchEnabled; }
@@ -4401,6 +4429,9 @@ void PresentationBridge::applyAuthenticationState(
     bool accountRowsChanged = previousAccountFid != m_accountFid
         || (!previousAccountIssuer.isEmpty() && !identityIssuer.isEmpty()
             && previousAccountIssuer != identityIssuer);
+    const bool notificationPrincipalChanged = previousAccountFid != m_accountFid
+        || previousAccountIssuer != identityIssuer;
+    if (notificationPrincipalChanged) ++m_notificationAccountEpoch;
     if (accountRowsChanged) {
         // No delayed hydration may reintroduce viewer fields from the former
         // principal after the existing cache has been scrubbed.
@@ -4484,6 +4515,9 @@ void PresentationBridge::applyAuthenticationState(
         clearSearchSuggestions();
         m_lastPublishedCastId.clear();
         m_accountProfile.clear();
+        clearReplyTarget();
+    }
+    if (!m_isAuthenticated || accountRowsChanged || notificationPrincipalChanged) {
         m_notificationRows.clear();
         m_notificationNext.clear();
         m_notificationsErrorText.clear();
@@ -4491,8 +4525,8 @@ void PresentationBridge::applyAuthenticationState(
         m_notificationSeenAtMs = 0;
         m_notificationUnreadCount = 0;
         m_notificationBadgeBusy = false;
-        clearReplyTarget();
         emit notificationsChanged();
+        emit desktopNotificationPreferenceChanged();
     }
     // Onboarding is a one-time local UX preference, not an authentication
     // credential. Losing a volatile browser session must never erase Setup.
@@ -5082,8 +5116,10 @@ void PresentationBridge::applyNotificationBadge(
     }
 
     int unread = 0;
+    qlonglong newestUnread = 0;
     for (const QVariant& value : std::as_const(observedAtMs)) {
         if (value.toLongLong() > m_notificationSeenAtMs) {
+            newestUnread = std::max(newestUnread, value.toLongLong());
             ++unread;
         }
     }
@@ -5091,6 +5127,7 @@ void PresentationBridge::applyNotificationBadge(
         m_notificationUnreadCount = unread;
         emit notificationsChanged();
     }
+    emit notificationActivityObserved(newestUnread);
 }
 
 void PresentationBridge::restoreNotificationSeenAt(
@@ -5099,6 +5136,7 @@ void PresentationBridge::restoreNotificationSeenAt(
     if (!m_isAuthenticated || m_accountFid == 0 || accountFid != m_accountFid) {
         return;
     }
+    if (observedAtMs < m_notificationSeenAtMs) return;
     m_notificationSeenAtMs = std::max<qlonglong>(0, observedAtMs);
     m_notificationUnreadCount = 0;
     emit notificationsChanged();

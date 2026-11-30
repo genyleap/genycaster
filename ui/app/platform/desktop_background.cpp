@@ -37,8 +37,11 @@ DesktopBackgroundController::DesktopBackgroundController(QApplication& applicati
         if (reason == QSystemTrayIcon::Trigger || reason == QSystemTrayIcon::DoubleClick)
             showMainWindow();
     });
-    connect(m_tray.get(), &QSystemTrayIcon::messageClicked,
-            this, &DesktopBackgroundController::showMainWindow);
+    connect(m_tray.get(), &QSystemTrayIcon::messageClicked, this, [this] {
+        showMainWindow();
+        auto activation = std::move(m_notificationActivation);
+        if (activation) activation();
+    });
     // show() also allows Qt to register if a tray becomes available later.
     m_tray->show();
     if (m_quitShortcut->keys().isEmpty())
@@ -77,6 +80,36 @@ void DesktopBackgroundController::showMainWindow()
         m_window->setVisibility(m_restoreVisibility);
     m_window->raise();
     m_window->requestActivate();
+}
+
+bool DesktopBackgroundController::notificationAvailable() const
+{
+    return QSystemTrayIcon::isSystemTrayAvailable() && QSystemTrayIcon::supportsMessages();
+}
+
+void DesktopBackgroundController::observeNotificationActivity(
+    qulonglong accountEpoch, qlonglong latestUnreadAt, bool enabled, std::function<void()> activate)
+{
+    if (accountEpoch != m_notificationAccountEpoch) {
+        m_notificationAccountEpoch = accountEpoch;
+        m_notificationBaselineKnown = false;
+        m_latestNotificationAt = 0;
+        m_notificationActivation = {};
+    }
+    if (!enabled) m_notificationActivation = {};
+    if (!m_notificationBaselineKnown) {
+        m_notificationBaselineKnown = true;
+        m_latestNotificationAt = latestUnreadAt;
+        return; // Do not alert for an old inbox on startup/account switch.
+    }
+    if (latestUnreadAt <= m_latestNotificationAt) return;
+    m_latestNotificationAt = latestUnreadAt;
+    if (!enabled || !notificationAvailable() || !m_window || m_quitting) return;
+    if (m_window->isVisible() && m_window->visibility() != QWindow::Minimized && m_window->isActive()) return;
+    m_notificationActivation = std::move(activate);
+    // Privacy-first fallback: never expose account, actor, cast or text.
+    m_tray->showMessage(QStringLiteral("Genycaster"),
+        qtTrId("genycaster.notifications.desktop_activity"), QSystemTrayIcon::Information);
 }
 
 void DesktopBackgroundController::quitApplication()

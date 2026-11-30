@@ -1,3 +1,4 @@
+import {createDeliveryStore,createEndpointCipher} from './notification_delivery.mjs';
 // The database role for this pool is restricted to the application datastore.
 // No JOIN to OpenProof tables, provider credentials, or protocol signer keys.
 import {randomUUID,randomBytes} from 'node:crypto';
@@ -38,7 +39,7 @@ export async function createPgStore(connectionString, {poolFactory}={}) {
   // endpoints fail closed until the additive migration is applied and the
   // backend is restarted; the other account data remains available.
   const migrations=await pool.query(
-    'SELECT version FROM schema_migrations WHERE version IN (3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18)');
+    'SELECT version FROM schema_migrations WHERE version IN (3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19)');
   const versions=new Set(migrations.rows.map(row=>Number(row.version)));
   if (!versions.has(3)) {
     await pool.end();
@@ -75,6 +76,8 @@ export async function createPgStore(connectionString, {poolFactory}={}) {
   }
   return {
     close:()=>pool.end(),
+    createNotificationDelivery: key => cloudDevicesReady && versions.has(19)
+        ? createDeliveryStore(pool,createEndpointCipher(key)) : null,
     proBillingReady:()=>proBillingReady,
     proMultiProtocolQuoteReady:()=>proMultiProtocolQuoteReady,
     proWalletReady:()=>proWalletReady,

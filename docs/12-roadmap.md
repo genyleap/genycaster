@@ -102,6 +102,10 @@ advertised v1 host matches its declared capability scope.
 
 **Remaining:** delete non-core/one-off reports, replace real deployment URLs in *documentation examples* with reserved example domains, verify dependencies and notices, scan reachable Git history for secrets, and pass release/package acceptance. **Done when:** a clean repository, complete licensing review and reproducible target artifacts are demonstrable.
 
+### Cross-platform notification delivery — v1.2.0
+
+**In progress (initial source foundation).** See [ADR 0020](adr/0020-notification-delivery.md) and [#40](https://github.com/genyleap/genycaster/issues/40). Desktop process-alive alerts, protocol-scoped inbox state and a gated delivery ledger are present in source. Real push adapters, trusted event ingestion, transport enrollment, retention, activation and signed-device verification remain required. No remote push is released.
+
 ### Phase 11 — Optional future capabilities
 
 **Concept.** New protocol features, messaging or real-time experiences require a separate capability contract, privacy/security model and ADR before public release promises. Cryptographic functionality must use reviewed protocols rather than custom schemes.

@@ -4301,6 +4301,22 @@ Entreprise | https://company.com</translation>
             <source>Replies, mentions, reactions, and new followers from Farcaster.</source>
             <translation>Réponses, mentions, réactions et nouveaux abonnés sur Farcaster.</translation>
         </message>
+        <message id="genycaster.notifications.desktop_running_only">
+            <source>Desktop alerts while Genycaster is running</source>
+            <translation>Alertes de bureau lorsque Genycaster est en cours d’exécution</translation>
+        </message>
+        <message id="genycaster.notifications.desktop_enable">
+            <source>Enable alerts</source>
+            <translation>Activer les alertes</translation>
+        </message>
+        <message id="genycaster.notifications.desktop_disable">
+            <source>Disable alerts</source>
+            <translation>Désactiver les alertes</translation>
+        </message>
+        <message id="genycaster.notifications.desktop_activity">
+            <source>You have new activity.</source>
+            <translation>Vous avez une nouvelle activité.</translation>
+        </message>
         <message id="genycaster.notifications.title">
             <source>Notifications</source>
             <translation>Notifications</translation>

@@ -63,6 +63,7 @@ export function createAccountApi({
   swapQuoteProvider = null,
   swapQuoteStatus = undefined,
   allowLegacySignerSessions = undefined,
+  notificationDelivery = null,
 } = {}) {
   const endpoint = new URL(catalogUrl);
   if (endpoint.protocol !== 'https:' || endpoint.username || endpoint.password
@@ -70,7 +71,7 @@ export function createAccountApi({
     throw new Error('Account API requires a credential-free HTTPS catalog URL');
 
   const cloud = store && issuer ? createCloudHandler({
-    store,issuer,fetchImpl,publicOrigin,browserGateway,snapchainOrigin,hypersnapOrigin,
+    store,issuer,fetchImpl,publicOrigin,browserGateway,snapchainOrigin,hypersnapOrigin,notificationDelivery,
     ...(allowLegacySignerSessions!==undefined?{allowLegacySignerSessions}:{}),
     ...(topicVerifier ? {verifyTopicOwner:topicVerifier} : {}),
     ...(proResolver ? {resolvePro:proResolver} : {}),

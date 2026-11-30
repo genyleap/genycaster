@@ -1476,7 +1476,7 @@ void OpenProofConnectionsController::recordNotificationSeenAt(
     if (!m_settings || !m_viewerFid || fid != m_viewerFid
         || observedAtMs <= m_notificationSeenAtMs) return;
     m_notificationSeenAtMs=observedAtMs;
-    m_settings->setValue(QStringLiteral("notifications/seen_at/%1").arg(fid),
+    m_settings->setValue(QStringLiteral("notifications/v2/seen_at/%1/%2").arg(m_viewerNetwork).arg(fid),
                          m_notificationSeenAtMs);
     m_settings->sync();
 #if defined(Q_OS_WASM)
@@ -1539,7 +1539,7 @@ void OpenProofConnectionsController::pumpNotificationSeenAt(const bool upload)
         m_notificationRemoteAtMs=observed;
         if (m_notificationRemoteAtMs>m_notificationSeenAtMs) {
             m_notificationSeenAtMs=m_notificationRemoteAtMs;
-            m_settings->setValue(QStringLiteral("notifications/seen_at/%1").arg(viewer),
+            m_settings->setValue(QStringLiteral("notifications/v2/seen_at/%1/%2").arg(m_viewerNetwork).arg(viewer),
                                  m_notificationSeenAtMs);
             m_settings->sync();
 #if defined(Q_OS_WASM)
@@ -4848,7 +4848,7 @@ void OpenProofConnectionsController::setViewerPrincipal(const qulonglong fid,con
     m_bookmarkPreviewSent.clear();
     m_portableConnectionsPublished=false;
     m_notificationSeenAtMs=m_settings && fid
-        ? m_settings->value(QStringLiteral("notifications/seen_at/%1").arg(fid),
+        ? m_settings->value(QStringLiteral("notifications/v2/seen_at/%1/%2").arg(m_viewerNetwork).arg(fid),
                             0).toLongLong() : 0;
     m_notificationRemoteAtMs=0;
     const auto draftKey=draftStorageKey();

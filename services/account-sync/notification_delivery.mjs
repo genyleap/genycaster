@@ -1,0 +1,138 @@
+// Trusted notification boundary; no social signer credentials or public event injection.
+import {createCipheriv,createDecipheriv,createHash,randomBytes,randomUUID} from 'node:crypto';
+
+export const kinds=Object.freeze(['reply','mention','reaction','recast','follow','quote','buzz']);
+const transports=new Set(['fcm','apns','wns','webpush','linux-session']);
+const validFid=v=>typeof v==='string' && /^[1-9][0-9]{0,19}$/.test(v) && BigInt(v)<=18446744073709551615n;
+const validOwner=o=>typeof o?.issuer==='string' && o.issuer.length>0
+    && /^(farcaster|hypersnap):[1-9][0-9]{0,19}$/.test(o?.subject||'') && validFid(o.subject.split(':')[1]);
+const exact=(v,k)=>v && typeof v==='object' && !Array.isArray(v) && Object.keys(v).sort().join(',')===k;
+
+export function normalizeSubscription(input) {
+    if(!exact(input,'endpoint,kinds,transport') || !transports.has(input.transport)
+        || !Array.isArray(input.kinds) || !input.kinds.length || input.kinds.length>kinds.length
+        || new Set(input.kinds).size!==input.kinds.length || input.kinds.some(k=>!kinds.includes(k))
+        || typeof input.endpoint!=='string' || !input.endpoint.length || Buffer.byteLength(input.endpoint)>4096
+        || /[\x00-\x1f\x7f]/.test(input.endpoint)) throw new Error('invalid_subscription');
+    return {transport:input.transport,endpoint:input.endpoint,kinds:[...input.kinds].sort()};
+}
+export function normalizeEvent(event,now=Date.now()) {
+    if(!exact(event,'eventId,kind,occurredAt,targetId,targetKind') || !kinds.includes(event.kind)
+        || typeof event.eventId!=='string' || !/^[A-Za-z0-9:_-]{1,192}$/.test(event.eventId)
+        || !Number.isSafeInteger(event.occurredAt) || event.occurredAt<0 || event.occurredAt>now+300_000
+        || typeof event.targetId!=='string' || !['cast','profile','inbox'].includes(event.targetKind)
+        || (event.targetKind==='cast' && !/^0x[0-9a-f]{40}$/.test(event.targetId))
+        || (event.targetKind==='profile' && !validFid(event.targetId))
+        || (event.targetKind==='inbox' && event.targetId!=='')) throw new Error('invalid_notification_event');
+    return {...event};
+}
+// A generic wake is safe on the lock screen. The authenticated inbox is authoritative.
+export function wakeEnvelope(subscriptionId) {
+    if(typeof subscriptionId!=='string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(subscriptionId))
+        throw new Error('invalid_subscription_id');
+    return {version:1,kind:'inbox-wake',subscriptionId};
+}
+export function retryDelay(attempt) {
+    if(!Number.isInteger(attempt)||attempt<1||attempt>8)throw new Error('invalid_attempt');
+    return Math.min(3600,30*2**(attempt-1));
+}
+export function createEndpointCipher(key) {
+    if(!Buffer.isBuffer(key)||key.length!==32)throw new Error('notification_key_required');
+    return {
+        encrypt(value,binding) {
+            const iv=randomBytes(12), c=createCipheriv('aes-256-gcm',key,iv);
+            c.setAAD(Buffer.from(binding));
+            return Buffer.concat([iv,c.update(value,'utf8'),c.final(),c.getAuthTag()]).toString('base64url');
+        },
+        decrypt(value,binding) {
+            const raw=Buffer.from(value,'base64url'), c=createDecipheriv('aes-256-gcm',key,raw.subarray(0,12));
+            c.setAAD(Buffer.from(binding)); c.setAuthTag(raw.subarray(-16));
+            return Buffer.concat([c.update(raw.subarray(12,-16)),c.final()]).toString('utf8');
+        }
+    };
+}
+const binding=r=>JSON.stringify([r.issuer,r.subject,r.id,r.transport]);
+const digest=(transport,endpoint)=>createHash('sha256').update(JSON.stringify([transport,endpoint])).digest('hex');
+
+export function createDeliveryStore(pool,cipher) {
+    return {
+        async register(owner,sessionHash,input,validateEndpoint) {
+            if(!validOwner(owner)||! /^[0-9a-f]{64}$/.test(sessionHash||''))throw new Error('invalid_notification_owner');
+            const sub=normalizeSubscription(input);
+            // No URL/token transport is enabled until its adapter supplies a strict validator.
+            if(typeof validateEndpoint!=='function'||validateEndpoint(sub.transport,sub.endpoint)!==true)
+                throw new Error('transport_unavailable');
+            const id=randomUUID(), row={issuer:owner.issuer,subject:owner.subject,id,transport:sub.transport};
+            const client=await pool.connect();
+            try {
+                await client.query('BEGIN');
+                const session=await client.query("SELECT token_hash FROM account_sessions WHERE token_hash=$1 AND issuer=$2 AND subject=$3 AND expires_at>now() AND auth_source='device' AND device_key IS NOT NULL",[sessionHash,owner.issuer,owner.subject]);
+                if(session.rowCount!==1)throw new Error('invalid_notification_owner');
+                await client.query('DELETE FROM notification_subscriptions WHERE session_hash=$1 AND transport=$2',[sessionHash,sub.transport]);
+                await client.query('INSERT INTO notification_subscriptions(id,issuer,subject,session_hash,transport,endpoint_digest,endpoint_encrypted,kinds) VALUES($1,$2,$3,$4,$5,$6,$7,$8)',
+                    [id,owner.issuer,owner.subject,sessionHash,sub.transport,digest(sub.transport,sub.endpoint),cipher.encrypt(sub.endpoint,binding(row)),sub.kinds]);
+                await client.query('COMMIT'); return id;
+            }catch(e){await client.query('ROLLBACK');throw e;}finally{client.release();}
+        },
+        async active(owner,sessionHash,id) {
+            if(!validOwner(owner))return false; wakeEnvelope(id);
+            const r=await pool.query('SELECT 1 FROM notification_subscriptions n JOIN account_sessions s ON s.token_hash=n.session_hash AND s.issuer=n.issuer AND s.subject=n.subject WHERE n.id=$1 AND n.session_hash=$2 AND n.issuer=$3 AND n.subject=$4 AND s.expires_at>now()',[id,sessionHash,owner.issuer,owner.subject]);
+            return r.rowCount===1;
+        },
+        async revoke(owner,sessionHash,id) {
+            if(!validOwner(owner))return false; wakeEnvelope(id);
+            const r=await pool.query('DELETE FROM notification_subscriptions WHERE id=$1 AND session_hash=$2 AND issuer=$3 AND subject=$4',[id,sessionHash,owner.issuer,owner.subject]);
+            return r.rowCount===1;
+        },
+        async ingest(owner,source,expectedCursor,nextCursor,events) {
+            if(!validOwner(owner)||typeof source!=='string'||!/^[a-z][a-z0-9-]{0,63}$/.test(source)
+                ||typeof expectedCursor!=='string'||expectedCursor.length>4096||typeof nextCursor!=='string'
+                ||nextCursor.length>4096||!Array.isArray(events)||events.length>100)throw new Error('invalid_notification_batch');
+            const normalized=events.map(e=>normalizeEvent(e)), client=await pool.connect();
+            try {
+                await client.query('BEGIN');
+                await client.query("INSERT INTO notification_source_cursors(issuer,subject,source,cursor) VALUES($1,$2,$3,'') ON CONFLICT DO NOTHING",[owner.issuer,owner.subject,source]);
+                const c=await client.query('SELECT cursor FROM notification_source_cursors WHERE issuer=$1 AND subject=$2 AND source=$3 FOR UPDATE',[owner.issuer,owner.subject,source]);
+                if(c.rows[0]?.cursor!==expectedCursor){await client.query('ROLLBACK');return false;}
+                for(const e of normalized) {
+                    const inserted=await client.query('INSERT INTO notification_events(issuer,subject,event_id,kind,occurred_at,target_kind,target_id) VALUES($1,$2,$3,$4,to_timestamp($5::double precision/1000),$6,$7) ON CONFLICT DO NOTHING',[owner.issuer,owner.subject,e.eventId,e.kind,e.occurredAt,e.targetKind,e.targetId]);
+                    if(inserted.rowCount===1)await client.query('INSERT INTO notification_deliveries(subscription_id,issuer,subject,event_id) SELECT n.id,n.issuer,n.subject,$3 FROM notification_subscriptions n JOIN account_sessions s ON s.token_hash=n.session_hash AND s.issuer=n.issuer AND s.subject=n.subject WHERE n.issuer=$1 AND n.subject=$2 AND $4=ANY(n.kinds) AND s.expires_at>now() ON CONFLICT DO NOTHING',[owner.issuer,owner.subject,e.eventId,e.kind]);
+                }
+                await client.query('UPDATE notification_source_cursors SET cursor=$4,updated_at=now() WHERE issuer=$1 AND subject=$2 AND source=$3',[owner.issuer,owner.subject,source,nextCursor]);
+                await client.query('COMMIT');return true;
+            }catch(e){await client.query('ROLLBACK');throw e;}finally{client.release();}
+        },
+        async lease() {
+            const id=randomUUID();
+            const r=await pool.query("WITH candidate AS (SELECT d.subscription_id,d.event_id FROM notification_deliveries d JOIN notification_subscriptions n ON n.id=d.subscription_id AND n.issuer=d.issuer AND n.subject=d.subject JOIN account_sessions s ON s.token_hash=n.session_hash AND s.issuer=n.issuer AND s.subject=n.subject WHERE d.delivered_at IS NULL AND d.terminal_at IS NULL AND d.attempts<8 AND d.next_attempt_at<=now() AND (d.lease_until IS NULL OR d.lease_until<now()) AND s.expires_at>now() ORDER BY d.next_attempt_at LIMIT 1 FOR UPDATE OF d SKIP LOCKED) UPDATE notification_deliveries d SET lease_id=$1,lease_until=now()+interval '60 seconds',attempts=d.attempts+1 FROM candidate c WHERE d.subscription_id=c.subscription_id AND d.event_id=c.event_id RETURNING d.subscription_id,d.event_id,d.attempts,d.lease_id",[id]);
+            return r.rows[0]||null;
+        },
+        async destination(lease) {
+            const r=await pool.query('SELECT n.id,n.issuer,n.subject,n.transport,n.endpoint_encrypted FROM notification_deliveries d JOIN notification_subscriptions n ON n.id=d.subscription_id AND n.issuer=d.issuer AND n.subject=d.subject JOIN account_sessions s ON s.token_hash=n.session_hash AND s.issuer=n.issuer AND s.subject=n.subject WHERE d.subscription_id=$1 AND d.event_id=$2 AND d.lease_id=$3 AND d.lease_until>now() AND s.expires_at>now()',[lease.subscription_id,lease.event_id,lease.lease_id]);
+            const row=r.rows[0];return row?{transport:row.transport,endpoint:cipher.decrypt(row.endpoint_encrypted,binding(row))}:null;
+        },
+        async settle(lease,outcome) {
+            if(!['delivered','retry','expired','terminal'].includes(outcome))throw new Error('invalid_delivery_outcome');
+            if(outcome==='expired') {
+                await pool.query('DELETE FROM notification_subscriptions n USING notification_deliveries d WHERE n.id=d.subscription_id AND d.subscription_id=$1 AND d.event_id=$2 AND d.lease_id=$3',[lease.subscription_id,lease.event_id,lease.lease_id]);return;
+            }
+            await pool.query("UPDATE notification_deliveries SET lease_id=NULL,lease_until=NULL,delivered_at=CASE WHEN $4='delivered' THEN now() ELSE delivered_at END,terminal_at=CASE WHEN $4='terminal' OR ($4='retry' AND attempts>=8) THEN now() ELSE terminal_at END,next_attempt_at=now()+($5::integer*interval '1 second') WHERE subscription_id=$1 AND event_id=$2 AND lease_id=$3",[lease.subscription_id,lease.event_id,lease.lease_id,outcome,retryDelay(lease.attempts)]);
+        }
+    };
+}
+// One lease per attempt. Adapters must enforce TLS, destination policy and a
+// timeout shorter than the lease; provider responses never enter client logs.
+export async function dispatchOne(store,adapters) {
+    const lease=await store.lease();if(!lease)return false;
+    let outcome='retry';
+    try {
+        const destination=await store.destination(lease);
+        const send=destination&&Object.hasOwn(adapters,destination.transport)?adapters[destination.transport]:null;
+        if(!destination)outcome='terminal';
+        else if(typeof send==='function') {
+            const result=await send(destination.endpoint,wakeEnvelope(lease.subscription_id),{signal:AbortSignal.timeout(20_000)});
+            if(['delivered','retry','expired','terminal'].includes(result))outcome=result;
+        }
+    }catch{}
+    await store.settle(lease,outcome);return true;
+}

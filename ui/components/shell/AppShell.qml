@@ -2664,6 +2664,9 @@ Item {
                                                 compact: root.compact
                                                 accountFid: presentationBridge.accountFid
                                                 accountProfile: presentationBridge.accountProfile
+                                                desktopAlertsAvailable: presentationBridge.desktopNotificationAvailable
+                                                desktopAlertsEnabled: presentationBridge.desktopNotificationEnabled
+                                                onDesktopAlertsRequested: enabled => presentationBridge.setDesktopNotificationEnabled(enabled)
                                                 onRefreshRequested: presentationBridge.openNotifications()
                                                 onLoadMoreRequested: presentationBridge.loadMoreNotifications()
                                                 onSignInRequested: root.openAccountPopup()
@@ -4871,6 +4874,10 @@ Item {
                 root.submittedReplyParentId = ""
                 root.submittedReplyText = ""
             }
+        }
+
+        function onNotificationInboxActivationRequested() {
+            if (presentationBridge.isAuthenticated) root.openShellRoute("notifications")
         }
 
         function onNotificationsChanged() {

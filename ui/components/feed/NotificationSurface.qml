@@ -16,6 +16,9 @@ Item {
     property bool unsupportedRawNotifications: false
     property bool authenticated: false
     property bool compact: false
+    property bool desktopAlertsAvailable: false
+    property bool desktopAlertsEnabled: false
+    signal desktopAlertsRequested(bool enabled)
     property string filterKind: "all"
     property double accountFid: 0
     property var accountProfile: ({})
@@ -651,6 +654,32 @@ Item {
                 text: qsTrId("genycaster.profile.refresh")
                 enabled: root.authenticated && !root.loadingNotifications
                 onClicked: root.refreshRequested()
+            }
+        }
+
+        RowLayout {
+            visible: root.authenticated && root.desktopAlertsAvailable
+            Layout.fillWidth: true
+            Layout.leftMargin: root.gutter
+            Layout.rightMargin: root.gutter
+            Layout.bottomMargin: Theme.space2
+            spacing: Theme.space2
+            layoutDirection: Theme.uiDirection
+            DirectionAwareLabel {
+                Layout.fillWidth: true
+                text: qsTrId("genycaster.notifications.desktop_running_only")
+                color: Theme.textSecondary
+                font.pixelSize: Theme.typeCaptionSize
+                wrapMode: Text.Wrap
+            }
+            ActionButton {
+                quiet: true
+                compact: true
+                iconGlyph: Theme.iconNotification
+                text: root.desktopAlertsEnabled
+                    ? qsTrId("genycaster.notifications.desktop_disable")
+                    : qsTrId("genycaster.notifications.desktop_enable")
+                onClicked: root.desktopAlertsRequested(!root.desktopAlertsEnabled)
             }
         }
 

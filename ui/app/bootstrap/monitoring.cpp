@@ -30,23 +30,29 @@ module;
 module genycaster.ui.bootstrap.monitoring;
 
 namespace genycaster::ui::bootstrap {
+namespace {
+[[nodiscard]] QString notificationWatermarkKey(const PresentationBridge& bridge, qulonglong fid)
+{
+    if (bridge.accountIdentityIssuer().isEmpty() || fid == 0) return {};
+    const auto network = bridge.nativeCustodyAccount() ? QStringLiteral("hypersnap") : QStringLiteral("farcaster");
+    return QStringLiteral("notifications/v2/seen_at/%1/%2").arg(network).arg(fid);
+}
+}
 
 void connectNotificationBadge(
     QGuiApplication& application, QSettings& settings, PresentationBridge& presentationBridge)
 {
     struct AccountBadgeState final {
-        qulonglong fid{0};
+        QString key{};
         bool bootstrapped{false};
     };
     const auto state = std::make_shared<AccountBadgeState>();
     QObject::connect(&presentationBridge, &PresentationBridge::notificationSeenAtChanged,
-        &presentationBridge, [&settings](const qulonglong fid, const qlonglong observedAtMs) {
-            if (fid == 0) {
-                return;
-            }
-            settings.setValue(
-                QStringLiteral("notifications/seen_at/%1").arg(fid),
-                observedAtMs);
+        &presentationBridge, [&settings, &presentationBridge](const qulonglong fid, const qlonglong observedAtMs) {
+            if (!presentationBridge.isAuthenticated() || fid != presentationBridge.accountFid()) return;
+            const auto key = notificationWatermarkKey(presentationBridge, fid);
+            if (key.isEmpty()) return;
+            settings.setValue(key, observedAtMs);
             settings.sync();
         });
     QObject::connect(&application, &QGuiApplication::applicationStateChanged,
@@ -65,18 +71,15 @@ void connectNotificationBadge(
         [&presentationBridge, &settings, state] {
             const qulonglong fid = presentationBridge.isAuthenticated()
                 ? presentationBridge.accountFid() : 0;
-            if (fid != state->fid) {
-                state->fid = fid;
+            const auto key = notificationWatermarkKey(presentationBridge, fid);
+            if (key != state->key) {
+                state->key = key;
                 state->bootstrapped = false;
-                if (fid != 0) {
-                    presentationBridge.restoreNotificationSeenAt(
-                        fid,
-                        settings.value(
-                            QStringLiteral("notifications/seen_at/%1").arg(fid),
-                            0).toLongLong());
+                if (!key.isEmpty()) {
+                    presentationBridge.restoreNotificationSeenAt(fid, settings.value(key, 0).toLongLong());
                 }
             }
-            if (fid != 0 && presentationBridge.runtimeReady() && !state->bootstrapped) {
+            if (!key.isEmpty() && presentationBridge.runtimeReady() && !state->bootstrapped) {
                 state->bootstrapped = true;
                 QTimer::singleShot(750, &presentationBridge, [&presentationBridge] {
                     presentationBridge.refreshNotificationBadge();

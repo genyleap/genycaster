@@ -1748,7 +1748,15 @@ void registerTranslationSourceMetadata()
     //% "Monochrome"
     (void)qtTrId("genycaster.settings.theme_mono");
     //% "Rose"
-    (void)qtTrId("genycaster.settings.theme_rose");    //% "Notifications"
+    (void)qtTrId("genycaster.settings.theme_rose");    //% "Desktop alerts while Genycaster is running"
+    (void)qtTrId("genycaster.notifications.desktop_running_only");
+    //% "Enable alerts"
+    (void)qtTrId("genycaster.notifications.desktop_enable");
+    //% "Disable alerts"
+    (void)qtTrId("genycaster.notifications.desktop_disable");
+    //% "You have new activity."
+    (void)qtTrId("genycaster.notifications.desktop_activity");
+    //% "Notifications"
     (void)qtTrId("genycaster.notifications.title");
     //% "Replies, mentions, reactions, and new followers from Farcaster."
     (void)qtTrId("genycaster.notifications.subtitle");

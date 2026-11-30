@@ -4301,6 +4301,22 @@ Company | https://company.com</source>
             <source>Replies, mentions, reactions, and new followers from Farcaster.</source>
             <translation>پاسخ‌ها، اشاره‌ها، واکنش‌ها و دنبال‌کنندگان جدید در فارکستر.</translation>
         </message>
+        <message id="genycaster.notifications.desktop_running_only">
+            <source>Desktop alerts while Genycaster is running</source>
+            <translation>اعلان‌های دسکتاپ هنگام اجرای جنی‌کستر</translation>
+        </message>
+        <message id="genycaster.notifications.desktop_enable">
+            <source>Enable alerts</source>
+            <translation>فعال‌کردن اعلان‌ها</translation>
+        </message>
+        <message id="genycaster.notifications.desktop_disable">
+            <source>Disable alerts</source>
+            <translation>غیرفعال‌کردن اعلان‌ها</translation>
+        </message>
+        <message id="genycaster.notifications.desktop_activity">
+            <source>You have new activity.</source>
+            <translation>فعالیت جدیدی دارید.</translation>
+        </message>
         <message id="genycaster.notifications.title">
             <source>Notifications</source>
             <translation>اعلان‌ها</translation>
