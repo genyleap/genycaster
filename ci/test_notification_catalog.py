@@ -4,7 +4,7 @@ from tempfile import TemporaryDirectory
 import json
 import unittest
 import xml.etree.ElementTree as ET
-from ci.generate_notification_catalog import android_resources, load_catalogs, render_worker, IDS, MARKER, END
+from ci.generate_notification_catalog import android_resources, apple_resources, load_catalogs, render_worker, IDS, MARKER, END
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -28,6 +28,32 @@ class NotificationCatalogTests(unittest.TestCase):
         self.assertEqual(render_worker(rendered, catalogs), rendered)
         self.assertEqual(json.loads(rendered.split(MARKER)[1].split(END)[0]), catalogs)
         self.assertNotIn("New reply", source)
+
+    def test_apple_projection_covers_every_catalog_and_fixed_alert_key(self):
+        catalogs = load_catalogs(ROOT / "ui/i18n")
+        with TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            apple_resources(catalogs, root)
+            self.assertEqual(len(list(root.glob("*.lproj/Localizable.strings"))), len(catalogs))
+            for language, values in catalogs.items():
+                locale = "zh-Hans" if language == "zh" else language
+                lines = (root / f"{locale}.lproj/Localizable.strings").read_text().splitlines()
+                entries = {}
+                for line in lines:
+                    key, value = line.removesuffix(";").split(" = ", 1)
+                    entries[json.loads(key)] = json.loads(value)
+                self.assertEqual(entries, {IDS[key]: values[key] for key in ("title", "activity", "verification")})
+
+    def test_native_windows_cold_receiver_reads_generated_catalog(self):
+        bridge = (ROOT / "ui/app/platform/push/windows_push_bridge.cpp").read_text()
+        cmake = (ROOT / "properties/Windows/Push.cmake").read_text()
+        app = (ROOT / "ui/app/main.cpp").read_text()
+        self.assertIn('qt_add_resources(genycaster "notification_catalog"', cmake)
+        self.assertIn(':/notify/notification_catalog.json', bridge)
+        self.assertIn('notificationText(QStringLiteral("activity"),store)', bridge)
+        self.assertIn('WindowsPushBridge::setLanguage(tag)', app)
+        self.assertNotIn('You have new activity.', bridge)
+        self.assertNotIn('store.remove(QString::fromLatin1(languageKey))', bridge)
 
     def test_missing_translation_fails_generation(self):
         with TemporaryDirectory() as temporary:

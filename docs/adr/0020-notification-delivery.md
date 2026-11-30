@@ -285,3 +285,16 @@ titles and descriptions now share the Qt translation source catalogs (ADR
 language, not an unrelated regional format setting, controls the receiver.
 The default is English and explicit System mode follows the system locale.
 This is a packaging and presentation change, not a new push authorization.
+
+Native WNS cold COM activation also reads the embedded catalog and the
+persisted public UI language. The locale survives sign-out; no account data
+is needed. Native APNs alerts use fixed title-loc-key and loc-key values
+resolved by Apple against generated Localizable.strings resources, including
+the proof message. APNs uses the OS-selected app language rather than the
+Qt-only in-app override when the process is not running. Provisioned Apple
+clients must ship these resources before the localized server payload is
+enabled. Neither change grants native private previews: APNs and WNS remain
+generic until their independent private-capability receivers and signing
+are qualified. Production FCM and desktop preview activation requires both
+migration 023 and a matching API/worker revision; a client update alone
+cannot enable this setting.

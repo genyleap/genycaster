@@ -70,8 +70,8 @@
             <translation>इस डिवाइस पर नाम और गतिविधि का टेक्स्ट दिखाएँ। लॉक स्क्रीन पर क्या दिखेगा, यह सिस्टम सेटिंग तय करती हैं।</translation>
         </message>
         <message id="genycaster.settings.push_preview_unavailable">
-            <source>Only private, generic alerts are available on this device.</source>
-            <translation>इस डिवाइस पर केवल सामान्य निजी सूचनाएँ उपलब्ध हैं।</translation>
+            <source>Notification previews are unavailable. Generic alerts remain available.</source>
+            <translation>सूचनाओं के पूर्वावलोकन उपलब्ध नहीं हैं। सामान्य सूचनाएँ उपलब्ध रहेंगी।</translation>
         </message>
         <message id="genycaster.settings.push_example_quote">
             <source>Someone quoted your cast</source>

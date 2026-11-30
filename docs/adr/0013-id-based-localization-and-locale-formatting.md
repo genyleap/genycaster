@@ -59,7 +59,10 @@ independent concern and must not become implicit localization behavior.
 
 ## Background notification localization
 
-Independent receivers cannot assume that Qt/QML is running. Their localized
+Independent receivers cannot assume that Qt/QML is running. The WNS native
+receiver shares the generated JSON resource; APNs uses generated native
+Localizable.strings resources with fixed alert keys and OS app-language
+selection. Their localized
 copy is projected from the reviewed UI TS catalogs by
 ci/generate_notification_catalog.py: generated Android XML resources, an
 embedded desktop companion JSON resource, and an embedded classic service

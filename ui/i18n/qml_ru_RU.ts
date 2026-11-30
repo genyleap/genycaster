@@ -70,8 +70,8 @@
             <translation>Показывать имена и текст активности на этом устройстве. Видимость на экране блокировки определяется системными настройками.</translation>
         </message>
         <message id="genycaster.settings.push_preview_unavailable">
-            <source>Only private, generic alerts are available on this device.</source>
-            <translation>На этом устройстве доступны только общие конфиденциальные уведомления.</translation>
+            <source>Notification previews are unavailable. Generic alerts remain available.</source>
+            <translation>Предпросмотр уведомлений недоступен. Общие уведомления по-прежнему доступны.</translation>
         </message>
         <message id="genycaster.settings.push_example_quote">
             <source>Someone quoted your cast</source>

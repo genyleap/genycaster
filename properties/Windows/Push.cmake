@@ -25,6 +25,18 @@ if(GENYCASTER_ENABLE_WINDOWS_PUSH)
     target_compile_definitions(genycaster PRIVATE GENYCASTER_WINDOWS_PUSH=1
         "GENYCASTER_WNS_OBJECT_ID=\"${GENYCASTER_WNS_OBJECT_ID}\"")
     target_link_libraries(genycaster PRIVATE windowsapp runtimeobject)
+    # Raw COM activation cannot depend on the Qt Quick translator.
+    find_package(Python3 REQUIRED COMPONENTS Interpreter)
+    set(_notificationGenerator "${CMAKE_SOURCE_DIR}/ci/generate_notification_catalog.py")
+    file(GLOB _notificationCatalogs CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/ui/i18n/qml_*.ts")
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+        "${_notificationGenerator}" ${_notificationCatalogs})
+    set(_notificationJson "${CMAKE_CURRENT_BINARY_DIR}/notification_catalog.json")
+    execute_process(COMMAND "${Python3_EXECUTABLE}" "${_notificationGenerator}"
+        --catalogs "${CMAKE_SOURCE_DIR}/ui/i18n" --json "${_notificationJson}"
+        COMMAND_ERROR_IS_FATAL ANY)
+    qt_add_resources(genycaster "notification_catalog" PREFIX "/notify"
+        BASE "${CMAKE_CURRENT_BINARY_DIR}" FILES "${_notificationJson}")
     configure_file("${CMAKE_CURRENT_LIST_DIR}/PushExtensions.xml.in"
         "${CMAKE_CURRENT_BINARY_DIR}/GenycasterPushExtensions.xml" @ONLY)
     message(STATUS "WNS adapter enabled: a registered, signed package with matching COM extensions and Windows App SDK runtime is required")

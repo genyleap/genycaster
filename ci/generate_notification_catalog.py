@@ -79,6 +79,20 @@ def android_resources(catalogs: dict, destination: Path) -> None:
                          ET.tostring(root, encoding="unicode") + "\n")
 
 
+def apple_resources(catalogs: dict, destination: Path) -> None:
+    """Project fixed APNs alert keys into native localized bundle resources."""
+    for language, values in catalogs.items():
+        # The shipped Chinese catalog is Simplified Chinese.
+        locale = "zh-Hans" if language == "zh" else language
+        keys = ("title", "activity", "verification")
+        lines = [
+            f'{json.dumps(IDS[key])} = {json.dumps(values[key], ensure_ascii=False)};'
+            for key in keys
+        ]
+        write_if_changed(destination / f"{locale}.lproj" / "Localizable.strings",
+                         "\n".join(lines) + "\n")
+
+
 def render_worker(source: str, catalogs: dict) -> str:
     if source.count(MARKER) != 1 or source.count(END) != 1:
         raise ValueError("Notification worker must have one catalog slot")
@@ -93,6 +107,7 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--catalogs", type=Path, required=True)
     parser.add_argument("--android", type=Path)
+    parser.add_argument("--apple", type=Path)
     parser.add_argument("--json", type=Path)
     parser.add_argument("--worker", type=Path)
     parser.add_argument("--output", type=Path)
@@ -100,6 +115,8 @@ def main() -> None:
     catalogs = load_catalogs(args.catalogs)
     if args.android:
         android_resources(catalogs, args.android)
+    if args.apple:
+        apple_resources(catalogs, args.apple)
     if args.json:
         write_if_changed(args.json, json.dumps(catalogs, ensure_ascii=False, separators=(",", ":")) + "\n")
     if args.worker:

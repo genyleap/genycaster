@@ -9,6 +9,8 @@
 #include <winrt/Microsoft.Windows.AppNotifications.Builder.h>
 #include <winrt/Windows.Foundation.h>
 #include <QCoreApplication>
+#include <QFile>
+#include <QLocale>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QMetaObject>
@@ -34,6 +36,7 @@ using ChannelOperation=winrt::Windows::Foundation::IAsyncOperationWithProgress<
 constexpr auto now=[] { return ReceiverPolicy::Clock::now(); };
 constexpr auto bindingKey="nativePush/windows/subscription";
 constexpr auto previousKey="nativePush/windows/previousEvent";
+constexpr auto languageKey="nativePush/windows/language";
 struct State {
     ReceiverPolicy policy;
     QPointer<WindowsPushBridge> receiver;
@@ -61,6 +64,18 @@ public:
         QStringLiteral("Genycaster"),QStringLiteral("Genycaster")){setFallbacksEnabled(false);}
 };
 UserSettings settings(){return UserSettings{};}
+[[nodiscard]] QString notificationText(const QString& key,const QSettings& store)
+{
+    static const auto catalogs=[] {
+        QFile file(QStringLiteral(":/notify/notification_catalog.json"));
+        return file.open(QIODevice::ReadOnly)&&file.size()<=65536
+            ?QJsonDocument::fromJson(file.readAll()).object():QJsonObject{};
+    }();
+    auto tag=store.value(QString::fromLatin1(languageKey),QStringLiteral("en")).toString();
+    if(tag==QStringLiteral("system"))tag=QLocale::system().name().section(QLatin1Char('_'),0,0);
+    return catalogs.value(tag).toObject().value(key).toString(
+        catalogs.value(QStringLiteral("en")).toObject().value(key).toString());
+}
 QString fromWinrt(const winrt::hstring& s){return QString::fromStdWString(std::wstring(s));}
 winrt::hstring toWinrt(const QString& s){return winrt::hstring(s.toStdWString());}
 bool packaged()
@@ -118,7 +133,8 @@ void processPayload(const QByteArray& bytes)
     // Only an opaque receipt and fixed generic text reach the OS notification.
     auto notification=AppNotificationBuilder()
         .AddArgument(L"subscriptionId",toWinrt(id)).AddArgument(L"eventId",toWinrt(event))
-        .AddText(L"Genycaster").AddText(L"You have new activity.").BuildNotification();
+        .AddText(toWinrt(notificationText(QStringLiteral("title"),store)))
+        .AddText(toWinrt(notificationText(QStringLiteral("activity"),store))).BuildNotification();
     s.toast.Show(notification);
     if(!event.isEmpty()){store.setValue(QString::fromLatin1(previousKey),event);store.sync();}
 }
@@ -269,6 +285,12 @@ void WindowsPushBridge::cancelAcquisition()
     auto& s=state();s.policy.cancel();
     try{if(s.operation)s.operation.Cancel();}catch(...){}
     s.operation=nullptr;
+}
+void WindowsPushBridge::setLanguage(const QString& language)
+{
+    auto store=settings();
+    store.setValue(QString::fromLatin1(languageKey),language);
+    store.sync();
 }
 void WindowsPushBridge::clear()
 {

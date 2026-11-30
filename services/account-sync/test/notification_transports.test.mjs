@@ -49,7 +49,7 @@ test('APNs signs ES256, sends generic alert only to configured topic and classif
             assert.equal(decode(h).alg,'ES256');assert.equal(decode(p).iss,'TEAM123456');
             assert.ok(verify('sha256',Buffer.from(h+'.'+p),{key:pair.publicKey,dsaEncoding:'ieee-p1363'},Buffer.from(s,'base64url')));
             if(!firstJwt)firstJwt=raw;else assert.equal(raw,firstJwt);
-            assert.deepEqual(JSON.parse(body),{aps:{alert:{title:'Genycaster',body:expectedWake.eventId?.startsWith('prove:')?'Verifying notification setup.':'You have new activity.'}},...expectedWake});
+            assert.deepEqual(JSON.parse(body),{aps:{alert:{'title-loc-key':'genycaster.notifications.system_title','loc-key':expectedWake.eventId?.startsWith('prove:')?'genycaster.notifications.system_verification':'genycaster.notifications.system_activity'}},...expectedWake});
             return {status,reason};
         }});
     assert.equal(await adapter.send('ab'.repeat(32),wake),'delivered');

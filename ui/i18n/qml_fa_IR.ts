@@ -70,8 +70,8 @@
             <translation>نام و متن فعالیت را روی این دستگاه نمایش دهید. تنظیمات سیستم تعیین می‌کند چه چیزی روی صفحهٔ قفل دیده شود.</translation>
         </message>
         <message id="genycaster.settings.push_preview_unavailable">
-            <source>Only private, generic alerts are available on this device.</source>
-            <translation>در این دستگاه فقط اعلان‌های عمومی و محرمانه در دسترس هستند.</translation>
+            <source>Notification previews are unavailable. Generic alerts remain available.</source>
+            <translation>پیش‌نمایش اعلان‌ها در دسترس نیست. اعلان‌های بدون جزئیات همچنان فعال هستند.</translation>
         </message>
         <message id="genycaster.settings.push_example_quote">
             <source>Someone quoted your cast</source>

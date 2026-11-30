@@ -70,8 +70,8 @@
             <translation>この端末で名前とアクティビティの内容を表示します。ロック画面の表示はシステム設定に従います。</translation>
         </message>
         <message id="genycaster.settings.push_preview_unavailable">
-            <source>Only private, generic alerts are available on this device.</source>
-            <translation>この端末では内容を伏せた一般的な通知のみ利用できます。</translation>
+            <source>Notification previews are unavailable. Generic alerts remain available.</source>
+            <translation>通知のプレビューは利用できません。内容を伏せた通知は引き続き利用できます。</translation>
         </message>
         <message id="genycaster.settings.push_example_quote">
             <source>Someone quoted your cast</source>

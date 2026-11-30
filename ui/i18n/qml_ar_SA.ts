@@ -70,8 +70,8 @@
             <translation>عرض الأسماء ونص النشاط على هذا الجهاز. تحدد إعدادات النظام ما يظهر على شاشة القفل.</translation>
         </message>
         <message id="genycaster.settings.push_preview_unavailable">
-            <source>Only private, generic alerts are available on this device.</source>
-            <translation>تتوفر على هذا الجهاز التنبيهات العامة الخاصة فقط.</translation>
+            <source>Notification previews are unavailable. Generic alerts remain available.</source>
+            <translation>معاينات الإشعارات غير متاحة. تظل التنبيهات العامة متاحة.</translation>
         </message>
         <message id="genycaster.settings.push_example_quote">
             <source>Someone quoted your cast</source>

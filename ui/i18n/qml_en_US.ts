@@ -70,8 +70,8 @@
             <translation>Show names and activity text on this device. System settings determine what is visible on the lock screen.</translation>
         </message>
         <message id="genycaster.settings.push_preview_unavailable">
-            <source>Only private, generic alerts are available on this device.</source>
-            <translation>Only private, generic alerts are available on this device.</translation>
+            <source>Notification previews are unavailable. Generic alerts remain available.</source>
+            <translation>Notification previews are unavailable. Generic alerts remain available.</translation>
         </message>
         <message id="genycaster.settings.push_example_quote">
             <source>Someone quoted your cast</source>

@@ -92,7 +92,7 @@ export function createApnsAdapter({teamId,keyId,privateKey,topic,sandbox=false,r
         if(!cached||time-issued>=2700){issued=time;cached=jwt({alg:'ES256',kid:keyId},{iss:teamId,iat:time},key,'sha256',{dsaEncoding:'ieee-p1363'});}
         const result=await request(origin,{':method':'POST',':path':'/3/device/'+token,authorization:'bearer '+cached,
             'apns-topic':topic,'apns-push-type':'alert','apns-priority':'10','apns-expiration':String(time+(hint.eventId?.startsWith('prove:')?90:300)),
-            'apns-collapse-id':hint.subscriptionId},JSON.stringify({aps:{alert:{title:'Genycaster',body:hint.eventId?.startsWith('prove:')?'Verifying notification setup.':'You have new activity.'}},...hint}),deadline(signal));
+            'apns-collapse-id':hint.subscriptionId},JSON.stringify({aps:{alert:{'title-loc-key':'genycaster.notifications.system_title','loc-key':hint.eventId?.startsWith('prove:')?'genycaster.notifications.system_verification':'genycaster.notifications.system_activity'}},...hint}),deadline(signal));
         if(result.status===200)return 'delivered';
         if(result.status===410&&result.reason==='Unregistered')return 'expired';
         if(result.status===403&&result.reason==='ExpiredProviderToken')cached='';

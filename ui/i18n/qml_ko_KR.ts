@@ -70,8 +70,8 @@
             <translation>이 기기에서 이름과 활동 내용을 표시합니다. 잠금 화면에 표시되는 내용은 시스템 설정에 따릅니다.</translation>
         </message>
         <message id="genycaster.settings.push_preview_unavailable">
-            <source>Only private, generic alerts are available on this device.</source>
-            <translation>이 기기에서는 내용을 숨긴 일반 알림만 사용할 수 있습니다.</translation>
+            <source>Notification previews are unavailable. Generic alerts remain available.</source>
+            <translation>알림 미리보기를 사용할 수 없습니다. 일반 알림은 계속 사용할 수 있습니다.</translation>
         </message>
         <message id="genycaster.settings.push_example_quote">
             <source>Someone quoted your cast</source>

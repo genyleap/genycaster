@@ -70,8 +70,8 @@
             <translation>在此设备上显示姓名和活动文本。锁屏显示内容由系统设置决定。</translation>
         </message>
         <message id="genycaster.settings.push_preview_unavailable">
-            <source>Only private, generic alerts are available on this device.</source>
-            <translation>此设备仅支持隐藏详情的通用通知。</translation>
+            <source>Notification previews are unavailable. Generic alerts remain available.</source>
+            <translation>通知预览不可用，通用通知仍然可用。</translation>
         </message>
         <message id="genycaster.settings.push_example_quote">
             <source>Someone quoted your cast</source>

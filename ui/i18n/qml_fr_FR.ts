@@ -70,8 +70,8 @@
             <translation>Afficher les noms et le texte des activités sur cet appareil. Les réglages système déterminent ce qui apparaît sur l’écran verrouillé.</translation>
         </message>
         <message id="genycaster.settings.push_preview_unavailable">
-            <source>Only private, generic alerts are available on this device.</source>
-            <translation>Seules les alertes génériques privées sont disponibles sur cet appareil.</translation>
+            <source>Notification previews are unavailable. Generic alerts remain available.</source>
+            <translation>Les aperçus des notifications sont indisponibles. Les alertes génériques restent disponibles.</translation>
         </message>
         <message id="genycaster.settings.push_example_quote">
             <source>Someone quoted your cast</source>

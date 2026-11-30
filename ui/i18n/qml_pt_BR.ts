@@ -70,8 +70,8 @@
             <translation>Mostrar nomes e texto da atividade neste dispositivo. As configurações do sistema determinam o que aparece na tela de bloqueio.</translation>
         </message>
         <message id="genycaster.settings.push_preview_unavailable">
-            <source>Only private, generic alerts are available on this device.</source>
-            <translation>Apenas alertas genéricos privados estão disponíveis neste dispositivo.</translation>
+            <source>Notification previews are unavailable. Generic alerts remain available.</source>
+            <translation>As prévias de notificações estão indisponíveis. Os alertas genéricos continuam disponíveis.</translation>
         </message>
         <message id="genycaster.settings.push_example_quote">
             <source>Someone quoted your cast</source>

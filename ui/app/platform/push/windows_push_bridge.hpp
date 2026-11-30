@@ -27,5 +27,6 @@ public:
     [[nodiscard]] static bool bind(const QString& id);
     static void cancelAcquisition();
     static void clear();
+    static void setLanguage(const QString& language);
 };
 }

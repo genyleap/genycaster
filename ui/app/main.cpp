@@ -994,7 +994,7 @@ int main(int argc, char* argv[])
     QObject::connect(&localizationController, &LocalizationController::localeChanged,
                      &application, updateReleaseLocale);
 
-#if defined(GENYCASTER_ANDROID_FCM) || defined(GENYCASTER_DESKTOP_SESSION_PUSH) || defined(Q_OS_WASM)
+#if defined(GENYCASTER_ANDROID_FCM) || defined(GENYCASTER_DESKTOP_SESSION_PUSH) || defined(GENYCASTER_WINDOWS_PUSH) || defined(Q_OS_WASM)
     // Background receivers persist only the selected public language tag.
     // "system" remains dynamic even while the main application is closed.
     const auto syncNotificationLocale = [&localizationController] {
@@ -1003,6 +1003,8 @@ int main(int argc, char* argv[])
         genycaster::push::AndroidPushBridge::setLanguage(tag);
 #elif defined(GENYCASTER_DESKTOP_SESSION_PUSH)
         genycaster::push::DesktopSessionBridge::setLanguage(tag);
+#elif defined(GENYCASTER_WINDOWS_PUSH)
+        genycaster::push::WindowsPushBridge::setLanguage(tag);
 #elif defined(Q_OS_WASM)
         const auto bytes=tag.toUtf8();
         EM_ASM({

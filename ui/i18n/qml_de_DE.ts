@@ -70,8 +70,8 @@
             <translation>Namen und Aktivitätstext auf diesem Gerät anzeigen. Die Systemeinstellungen bestimmen die Anzeige auf dem Sperrbildschirm.</translation>
         </message>
         <message id="genycaster.settings.push_preview_unavailable">
-            <source>Only private, generic alerts are available on this device.</source>
-            <translation>Auf diesem Gerät sind nur allgemeine private Hinweise verfügbar.</translation>
+            <source>Notification previews are unavailable. Generic alerts remain available.</source>
+            <translation>Benachrichtigungsvorschauen sind nicht verfügbar. Allgemeine Hinweise bleiben verfügbar.</translation>
         </message>
         <message id="genycaster.settings.push_example_quote">
             <source>Someone quoted your cast</source>
