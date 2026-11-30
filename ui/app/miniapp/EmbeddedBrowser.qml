@@ -115,6 +115,8 @@ Popup {
     contentItem: ColumnLayout {
         spacing: 0
         Rectangle {
+            objectName: "miniAppHostToolbar"
+            z: 2
             Layout.fillWidth: true
             Layout.preferredHeight: Theme.scaleUi(52)
             color: Theme.surfaceRaised
@@ -123,7 +125,7 @@ Popup {
                 anchors.fill: parent
                 anchors.leftMargin: Theme.space3
                 anchors.rightMargin: Theme.space3
-                spacing: Theme.space2
+                spacing: Theme.space1
 
                 ActionButton {
                     iconOnly: true
@@ -141,8 +143,8 @@ Popup {
                     color: Theme.ink
                     font.pixelSize: Theme.typeLabelSize
                     font.weight: Theme.weightDemiBold
-                    horizontalAlignment: Text.AlignHCenter
-                    elide: Text.ElideMiddle
+                    horizontalAlignment: Text.AlignLeft
+                    elide: Text.ElideRight
                 }
                 ActionButton {
                     iconOnly: true
@@ -150,7 +152,7 @@ Popup {
                     compact: true
                     iconGlyph: Theme.iconRefresh
                     text: qsTrId("genycaster.feed_header.refresh")
-                    onClicked: web.reload()
+                    onClicked: root.adapter.requestRetry()
                 }
                 ActionButton {
                     iconOnly: true

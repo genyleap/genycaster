@@ -107,6 +107,7 @@ set(farcasterQmlFiles
     components/controls/BidiTextArea.qml
     components/composer/EditorContextMenu.qml
     components/composer/EditorMenuItem.qml
+    components/composer/EditorSelectionMenu.qml
     components/controls/BidiTextField.qml
     components/controls/EmptyState.qml
     components/feed/ExplorerFeedHeader.qml

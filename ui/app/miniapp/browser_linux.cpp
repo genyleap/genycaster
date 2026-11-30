@@ -27,6 +27,7 @@
 #include <QStatusBar>
 #include <QTimer>
 #include <QToolBar>
+#include <QtTranslation>
 #include <QWebChannel>
 #include <QWebEngineHttpRequest>
 #include <QWebEngineHistory>
@@ -267,9 +268,21 @@ public:
         auto* const toolbar = new QToolBar{m_window.get()};
         toolbar->setMovable(false);
         m_back = toolbar->addAction(QObject::tr("Back"));
-        auto* const close = toolbar->addAction(QObject::tr("Close"));
-        auto* const identity = new QLabel{origin.host(), toolbar};
+        auto* const identity = new QLabel{title.isEmpty() ? origin.host() : title, toolbar};
+        identity->setToolTip(origin.host());
         toolbar->addWidget(identity);
+        auto* const refresh = toolbar->addAction(qtTrId("genycaster.feed_header.refresh"));
+        auto* const share = toolbar->addAction(qtTrId("genycaster.miniapp.share"));
+        auto* const minimize = toolbar->addAction(qtTrId("genycaster.miniapp.minimize"));
+        auto* const close = toolbar->addAction(qtTrId("genycaster.shell.close"));
+        share->setVisible(m_role == BrowserRole::MiniApp);
+        minimize->setVisible(m_role == BrowserRole::MiniApp);
+        QObject::connect(refresh, &QAction::triggered, m_window.get(),
+            [this] { if (m_callbacks.retry) m_callbacks.retry(); });
+        QObject::connect(share, &QAction::triggered, m_window.get(),
+            [this] { if (m_callbacks.share) m_callbacks.share(); });
+        QObject::connect(minimize, &QAction::triggered, m_window.get(),
+            [this] { if (m_callbacks.minimize) m_callbacks.minimize(); });
         m_window->addToolBar(toolbar);
         QObject::connect(close, &QAction::triggered, m_window.get(),
                          [this] { if (m_window) m_window->close(); });

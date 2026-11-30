@@ -78,6 +78,7 @@ int main(int argc, char** argv)
         "import QtQuick.Controls\n"
         "ApplicationWindow { objectName: \"teardownWindow\"; visible: true;"
         " width: 180; height: 120;"
+        " SafeArea.additionalMargins: Qt.margins(0, 20, 0, 16);"
         " Item { id: owner; anchors.fill: parent;"
         " property bool anyPopupOpen: (confirmation && confirmation.opened) || (more && more.opened);"
         " Popup { id: confirmation; width: 80; height: 48; modal: true;"

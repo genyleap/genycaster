@@ -5,7 +5,9 @@ import Farcaster.Client
 TextField {
     id: root
 
-    // Keep Qt's default ContextMenu and IME on native platforms.
+    // Keep platform context-menu gestures and the Qt IME. The menu chooses
+    // the native presentation in System mode and a themed item fallback.
+    ContextMenu.menu: EditorSelectionMenu { editor: root }
     // DOM text ownership is isolated to the WASM adapter.
     EditorContextMenu { id: editorMenu; editor: root }
     property var clipboardPasteHandler: null

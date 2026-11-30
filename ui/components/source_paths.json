@@ -48,6 +48,7 @@
   "DrawerBackdrop.qml": "visual/DrawerBackdrop.qml",
   "EditorContextMenu.qml": "composer/EditorContextMenu.qml",
   "EditorMenuItem.qml": "composer/EditorMenuItem.qml",
+  "EditorSelectionMenu.qml": "composer/EditorSelectionMenu.qml",
   "EmbedCard.qml": "media/EmbedCard.qml",
   "EmbedPreview.qml": "media/EmbedPreview.qml",
   "EmojiPicker.qml": "composer/EmojiPicker.qml",

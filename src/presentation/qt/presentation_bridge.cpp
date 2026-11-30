@@ -33,6 +33,10 @@
 #include <QVariantList>
 #include <QVariantMap>
 
+#if defined(Q_OS_IOS)
+extern "C" bool genycaster_ios_share_url(const char* url);
+#endif
+
 #include <algorithm>
 #include <cmath>
 #include <utility>
@@ -3319,6 +3323,10 @@ void PresentationBridge::shareUrl(const QString& url)
             chooser.callMethod<QJniObject>("addFlags", "(I)Landroid/content/Intent;", jint{0x10000000});
         context.callMethod<void>("startActivity", "(Landroid/content/Intent;)V", chooser.object());
     });
+#elif defined(Q_OS_IOS)
+    const QByteArray encoded = parsed.toEncoded(QUrl::FullyEncoded);
+    if (!genycaster_ios_share_url(encoded.constData()))
+        copyText(url);
 #else
     // Desktop and native Qt platforms without a share-sheet adapter remain
     // functional via the clipboard. Never claim that a native sheet appeared.

@@ -177,7 +177,7 @@ public final class MiniAppBrowser {
         TextView heading=new TextView(activity); heading.setText(title); heading.setSingleLine(true);
         heading.setTextColor(ink);heading.setTextSize(14);
         heading.setTypeface(Typeface.DEFAULT,Typeface.BOLD);
-        heading.setGravity(android.view.Gravity.CENTER);
+        heading.setGravity(android.view.Gravity.START | android.view.Gravity.CENTER_VERTICAL);
         heading.setEllipsize(android.text.TextUtils.TruncateAt.END);
         bar.addView(heading,new LinearLayout.LayoutParams(0,-1,1));
         if(!wallet){

@@ -345,16 +345,19 @@ static NSWindow* genycasterHostWindow()
     NSTextField* heading = [NSTextField labelWithString:title.length ? title : origin.host];
     heading.font = [NSFont systemFontOfSize:14 weight:NSFontWeightSemibold];
     heading.lineBreakMode = NSLineBreakByTruncatingTail;
-    heading.alignment = NSTextAlignmentCenter;
+    heading.alignment = NSTextAlignmentLeft;
     NSTextField* domain = [NSTextField labelWithString:origin.host];
     domain.font = [NSFont systemFontOfSize:11];
     domain.textColor = NSColor.secondaryLabelColor;
     domain.lineBreakMode = NSLineBreakByTruncatingMiddle;
-    domain.alignment = NSTextAlignmentCenter;
+    domain.alignment = NSTextAlignmentLeft;
     NSStackView* identity = [NSStackView stackViewWithViews:@[heading, domain]];
     identity.orientation = NSUserInterfaceLayoutOrientationVertical;
-    identity.spacing = 3;
+    identity.spacing = 2;
+    identity.alignment = NSLayoutAttributeLeading;
     identity.translatesAutoresizingMaskIntoConstraints = NO;
+    [heading setContentCompressionResistancePriority:NSLayoutPriorityDefaultLow forOrientation:NSLayoutConstraintOrientationHorizontal];
+    [domain setContentCompressionResistancePriority:NSLayoutPriorityDefaultLow forOrientation:NSLayoutConstraintOrientationHorizontal];
     [toolbar addSubview:identity];
 
     WKWebViewConfiguration* configuration = [[WKWebViewConfiguration alloc] init];
@@ -384,6 +387,9 @@ static NSWindow* genycasterHostWindow()
     m_overlay = loadingSurface;
     m_overlay.translatesAutoresizingMaskIntoConstraints = NO;
     [content addSubview:m_overlay];
+    // Keep chrome above WKWebView and its opaque startup/error surface.
+    // Its controls remain clickable before the SDK emits ready().
+    [content addSubview:toolbar positioned:NSWindowAbove relativeTo:m_overlay];
     m_spinner = [[NSProgressIndicator alloc] init];
     m_spinner.style = NSProgressIndicatorStyleSpinning;
     m_spinner.controlSize = NSControlSizeRegular;

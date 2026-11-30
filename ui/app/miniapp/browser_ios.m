@@ -73,7 +73,8 @@ static UIWindow* hostWindow(void) {
     button.tintColor=UIColor.labelColor;
     button.accessibilityLabel=[self localized:label];
     [button addTarget:self action:action forControlEvents:UIControlEventTouchUpInside];
-    [button.widthAnchor constraintGreaterThanOrEqualToConstant:44].active=YES;
+    [button.widthAnchor constraintEqualToConstant:44].active=YES;
+    [button.heightAnchor constraintEqualToConstant:44].active=YES;
     return button;
 }
 - (BOOL)initializeTitle:(NSString*)title visible:(BOOL)visible {
@@ -97,9 +98,10 @@ static UIWindow* hostWindow(void) {
     self.back=[self button:@"chevron.left" action:@selector(goBack) label:"genycaster.profile.back"];
     UILabel* heading=[[UILabel alloc] init];
     heading.text=title;heading.font=[UIFont preferredFontForTextStyle:UIFontTextStyleSubheadline];
-    heading.textAlignment=NSTextAlignmentCenter;
+    heading.textAlignment=NSTextAlignmentNatural;
     heading.adjustsFontForContentSizeCategory=YES;heading.lineBreakMode=NSLineBreakByTruncatingTail;
     [heading setContentCompressionResistancePriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];
+    [heading setContentHuggingPriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];
     UIStackView* bar=[[UIStackView alloc] initWithArrangedSubviews:@[self.back,heading,
         [self button:@"arrow.clockwise" action:@selector(retry) label:"genycaster.feed_header.refresh"],
         [self button:@"square.and.arrow.up" action:@selector(share) label:"genycaster.miniapp.share"],
@@ -108,12 +110,24 @@ static UIWindow* hostWindow(void) {
     if(self.role!=GENY_MAC_MINIAPP) bar.arrangedSubviews[3].hidden=YES;
     if(self.role==GENY_MAC_WALLET_APPROVAL){bar.arrangedSubviews[2].hidden=YES;bar.arrangedSubviews[4].hidden=YES;}
     bar.axis=UILayoutConstraintAxisHorizontal;bar.alignment=UIStackViewAlignmentCenter;
-    [bar.heightAnchor constraintGreaterThanOrEqualToConstant:52].active=YES;
+    bar.distribution=UIStackViewDistributionFill;
+    bar.spacing=2;
+    bar.layoutMarginsRelativeArrangement=YES;
+    bar.directionalLayoutMargins=NSDirectionalEdgeInsetsMake(0,8,0,8);
+    [bar.heightAnchor constraintEqualToConstant:52].active=YES;
     self.statusLabel=[[UILabel alloc] init];self.statusLabel.numberOfLines=0;
     self.statusLabel.font=[UIFont preferredFontForTextStyle:UIFontTextStyleFootnote];
+    self.statusLabel.textAlignment=NSTextAlignmentCenter;
+    self.statusLabel.textColor=UIColor.secondaryLabelColor;
+    self.statusLabel.adjustsFontForContentSizeCategory=YES;
     self.statusLabel.hidden=YES;
+    [self.statusLabel setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisVertical];
+    [self.statusLabel setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisVertical];
+    [self.web setContentHuggingPriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisVertical];
     UIStackView* stack=[[UIStackView alloc] initWithArrangedSubviews:@[bar,self.statusLabel,self.web]];
     stack.axis=UILayoutConstraintAxisVertical;stack.translatesAutoresizingMaskIntoConstraints=NO;
+    stack.distribution=UIStackViewDistributionFill;
+    stack.spacing=0;
     [self.surface addSubview:stack];
     UILayoutGuide* safe=self.surface.safeAreaLayoutGuide;
     [NSLayoutConstraint activateConstraints:@[

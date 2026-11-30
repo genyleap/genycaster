@@ -125,6 +125,20 @@ void releaseQmlRoots(QQmlApplicationEngine& engine, QQuickWindow* mainWindow)
         QQuickItem* const content = window->contentItem();
         if (!content) return;
 
+        // ApplicationWindow binds its public padding to the internal
+        // content control's SafeArea. Detaching/destroying that control emits
+        // marginsChanged while its destructor is running (Qt 6.12).
+        // Freeze the four live values before any scene item is destroyed.
+        // QQmlProperty::write removes the property binding even for an
+        // unchanged value; no layout or runtime policy changes before exit.
+        if (window->inherits("QQuickApplicationWindow")) {
+            for (const char* const name : {"topPadding", "bottomPadding", "leftPadding", "rightPadding"}) {
+                const QQmlProperty padding{window, QString::fromLatin1(name)};
+                if (padding.isValid() && padding.isWritable())
+                    padding.write(padding.read());
+            }
+        }
+
         window->setPersistentGraphics(true);
         window->setPersistentSceneGraph(true);
 
