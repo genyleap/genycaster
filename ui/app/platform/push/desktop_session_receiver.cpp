@@ -1,6 +1,9 @@
 // Independent desktop-session receiver. Never loads QML, account cookies or social clients.
 // Linux uses Qt Core/DBus; macOS/Windows use a windowless Qt Widgets tray adapter.
 #include "desktop_session_state.hpp"
+#if defined(Q_OS_MACOS)
+#include "macos_receiver_activation.hpp"
+#endif
 #if defined(Q_OS_LINUX)
 #include <QDBusConnection>
 #include <QDBusInterface>
@@ -24,6 +27,9 @@
 #include <QNetworkReply>
 #include <QNetworkRequest>
 #include <QProcess>
+#if defined(Q_OS_MACOS)
+#include <QProcessEnvironment>
+#endif
 #include <QRandomGenerator>
 #include <QTimer>
 #include <algorithm>
@@ -52,9 +58,12 @@ int diagnostics(bool display)
 #else
     const bool presentation=QSystemTrayIcon::isSystemTrayAvailable()&&QSystemTrayIcon::supportsMessages();
 #endif
-    const QJsonObject result{{QStringLiteral("privateStorage"),storage},
+    QJsonObject result{{QStringLiteral("privateStorage"),storage},
         {QStringLiteral("tls"),tls},{QStringLiteral("localPresentationAvailable"),presentation},
         {QStringLiteral("mode"),display?QStringLiteral("local-notification-test"):QStringLiteral("check")}};
+#if defined(Q_OS_MACOS)
+    result.insert(QStringLiteral("dockHidden"),macReceiverDockHidden());
+#endif
     QTextStream out(stdout);
     out<<QJsonDocument(result).toJson(QJsonDocument::Compact)<<Qt::endl;
     if(!display)return storage&&tls&&presentation?0:2;
@@ -154,8 +163,19 @@ private:
         if(!sameBinding())return;
         const auto launcher=m_binding.value(QStringLiteral("launcher")).toString();
         const QFileInfo info(launcher);
-        if(info.isAbsolute()&&info.isExecutable())
-            static_cast<void>(QProcess::startDetached(launcher,{}));
+        if(!info.isAbsolute()||!info.isExecutable())return;
+#if defined(Q_OS_MACOS)
+        // Accessory policy is process-local. Never pass the receiver's Qt
+        // foreground-transform override to the real GUI on cold activation.
+        QProcess process;
+        auto environment=QProcessEnvironment::systemEnvironment();
+        environment.remove(QStringLiteral("QT_MAC_DISABLE_FOREGROUND_APPLICATION_TRANSFORM"));
+        process.setProcessEnvironment(environment);
+        process.setProgram(launcher);
+        static_cast<void>(process.startDetached());
+#else
+        static_cast<void>(QProcess::startDetached(launcher,{}));
+#endif
     }
     void openReceipt()
     {
@@ -359,7 +379,17 @@ int main(int argc,char** argv)
 #if defined(Q_OS_LINUX)
     QCoreApplication application(argc,argv);
 #else
+#if defined(Q_OS_MACOS)
+    // Do not let Cocoa QPA promote this companion to a foreground app.
+    qputenv("QT_MAC_DISABLE_FOREGROUND_APPLICATION_TRANSFORM","1");
+#endif
     QApplication application(argc,argv);
+#if defined(Q_OS_MACOS)
+    if(!genycaster::push::configureMacReceiverActivation()){
+        QTextStream(stderr)<<"GenycasterNotify: accessory activation unavailable"<<Qt::endl;
+        return 2;
+    }
+#endif
     application.setQuitOnLastWindowClosed(false);
 #endif
     QCoreApplication::setApplicationName(QStringLiteral("GenycasterNotify"));

@@ -23,7 +23,7 @@ namespace genycaster::ui {
         base.paint(&painter,QRect(0,0,size-2,size-2));
         const qreal width=text.size()>2?20.0:text.size()>1?16.0:13.0;
         const QRectF badge(size-width,0,width,12);
-        painter.setPen(QPen(Qt::white,0.8));
+        painter.setPen(Qt::NoPen);
         painter.setBrush(QColor(QStringLiteral("#ED334D")));
         painter.drawRoundedRect(badge,6,6);
         auto font=painter.font();

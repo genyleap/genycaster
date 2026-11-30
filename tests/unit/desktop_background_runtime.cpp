@@ -60,6 +60,15 @@ int main(int argc, char** argv)
             if(c.red()>180&&c.green()<100&&c.blue()<130&&c.alpha()>200)++red;
         }
         assert(red>0);
+        // A solid red badge has no opaque white perimeter. Render on a
+        // transparent logo to isolate the badge from the icon's own pixels.
+        QPixmap transparent(24,24);transparent.fill(Qt::transparent);
+        const auto solid=genycaster::ui::notificationBadgeIcon(QIcon(transparent),1).pixmap(QSize(24,24),3.0).toImage();
+        assert(solid.width()==72&&solid.height()==72);
+        // Along the horizontal center of the top edge, the fill must be red,
+        // never the previous white outline. Interior text is below this edge.
+        const auto edge=solid.pixelColor(52,1);
+        assert(edge.red()>180&&edge.green()<100&&edge.blue()<130&&edge.alpha()>180);
         controller.setUnreadCount(12);
         controller.setUnreadCount(0);
         controller.setExternalTray(true);

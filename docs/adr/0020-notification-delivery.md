@@ -94,3 +94,25 @@ iOS native background push still requires Apple entitlements. On WebKit with Pus
 ### Stage 9 — Desktop presentation and unread state
 
 macOS/Windows use a single status item owned by the registered companion, with local-only menu actions to restore the main client and quit its GUI without stopping the opted-in companion. The quit receipt is bound to a per-process nonce, PID, subscription and ten-second window. Linux retains the main app's status item because its receiver has no tray. The main application uses Qt's native badge-number API while it is running; status items use a density-aware numeric red overlay and clear at zero. The bounded badge count uses the first 100 canonical indexed rows and the existing owner-specific monotonic read watermark, not delivery attempts. A snapshot of validated timestamps is held in the existing CAS cursor field; the desktop capability returns only the count and timestamps, not actor identities or message bodies. A private binding-scoped local snapshot synchronizes the visible client count/read watermark with the helper; the newer observation wins at a matching watermark. If a source is unavailable or incomplete, the last confirmed count may be stale. The existing cursor format remains accepted; no database migration is needed. The desktop receiver receives a validated category outside the unchanged wake envelope and chooses local category-specific text. Sender names, cast text and private message bodies remain excluded. OS taskbar/Dock badges depend on platform support and are only guaranteed to be requested while the graphical app exists; after complete Quit the companion status item remains. Signed native Windows and macOS visual/activation verification is still required.
+
+
+### Stage 10 — Single desktop identity and borderless badges
+
+Use the same solid-red, white-number badge renderer on every Qt status item,
+without the previous white border. The macOS companion uses the process-local
+AppKit accessory activation policy (no Dock tile or application switcher entry),
+and its diagnostic output reports dockHidden. The main app's Info.plist and
+identity are unchanged; the helper's Qt foreground-transform environment
+override is removed when launching the main GUI. Windows keeps a windowless
+tray companion; Linux keeps the D-Bus-only helper. The shared binding revision
+retires earlier receiver processes on refresh without replacing their server
+subscription. The main app retains the native Dock/taskbar number.
+
+On iOS, foreground authoritative unread updates use Qt's native badge API; on
+installed web apps they use feature-detected Badging API methods. Android's
+optional FCM adapter updates an existing notification's number without posting
+a badge-only notification or replaying an alert. The OS/launcher owns these
+appearances; Android may show only a dot. No unverified push wake increments
+an unread count. These mobile/web foreground changes do not imply an
+authoritative background count when the app is closed, or enable native iOS
+push without Apple provisioning. No server changes or database migration.

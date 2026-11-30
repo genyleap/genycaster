@@ -101,6 +101,12 @@ void AndroidPushBridge::cancelAcquisition()
 {
     QJniObject::callStaticMethod<void>(java,"cancelAcquisition","()V");
 }
+void AndroidPushBridge::setUnreadCount(int count)
+{
+    const auto ctx=context();
+    if(ctx.isValid())QJniObject::callStaticMethod<void>(java,"setUnreadCount",
+        "(Landroid/content/Context;I)V",ctx.object(),jint(count));
+}
 void AndroidPushBridge::clear()
 {
     const auto ctx=context();

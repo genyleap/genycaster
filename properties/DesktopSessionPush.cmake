@@ -26,6 +26,11 @@ else()
         target_link_libraries(genycaster PRIVATE advapi32)
         target_compile_definitions(genycaster_notify PRIVATE NOMINMAX)
     elseif(APPLE)
+        enable_language(OBJCXX)
+        target_sources(genycaster_notify PRIVATE
+            "${CMAKE_SOURCE_DIR}/ui/app/platform/push/macos_receiver_activation.mm")
+        set_target_properties(genycaster_notify PROPERTIES OBJCXX_STANDARD 20 OBJCXX_STANDARD_REQUIRED ON)
+        target_link_libraries(genycaster_notify PRIVATE "-framework AppKit")
         # A companion in Contents/MacOS can use the containing app's Qt frameworks.
         set_target_properties(genycaster_notify PROPERTIES INSTALL_RPATH "@executable_path/../Frameworks" BUILD_RPATH "@executable_path/../Frameworks")
         # Ninja/Make must refresh the bundled copy even on a helper-only edit.

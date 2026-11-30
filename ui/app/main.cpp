@@ -1601,6 +1601,38 @@ int main(int argc, char* argv[])
                 id,presentationBridge.bookmarkEntry(id));
         }
     });
+#if defined(Q_OS_IOS) || defined(Q_OS_WASM) || defined(GENYCASTER_ANDROID_FCM)
+    // Use the authoritative in-app unread count; the operating system owns
+    // the home-screen badge appearance. Never increment for each push wake.
+    const auto syncMobileBadge=[&presentationBridge]{
+        const int count=std::clamp(presentationBridge.notificationUnreadCount(),0,100);
+#if defined(Q_OS_WASM)
+        EM_ASM({
+            const n=$0;
+            try {
+                if(n>0&&typeof navigator.setAppBadge==="function")
+                    Promise.resolve(navigator.setAppBadge(n)).catch(()=>{});
+                else if(n===0&&typeof navigator.clearAppBadge==="function")
+                    Promise.resolve(navigator.clearAppBadge()).catch(()=>{});
+            }catch{}
+        },count);
+#elif defined(Q_OS_IOS)
+        qGuiApp->setBadgeNumber(count);
+#elif defined(GENYCASTER_ANDROID_FCM)
+        genycaster::push::AndroidPushBridge::setUnreadCount(count);
+#endif
+    };
+    // A startup/refresh placeholder is not an authoritative zero. Update
+    // only on a completed provider badge read, actual read action or logout.
+    QObject::connect(&presentationBridge,&PresentationBridge::notificationActivityObserved,
+                     &presentationBridge,syncMobileBadge);
+    QObject::connect(&presentationBridge,&PresentationBridge::notificationSeenAtChanged,
+                     &presentationBridge,syncMobileBadge);
+    QObject::connect(&presentationBridge,&PresentationBridge::notificationsChanged,
+                     &presentationBridge,[&presentationBridge,syncMobileBadge]{
+        if(!presentationBridge.isAuthenticated())syncMobileBadge();
+    });
+#endif
     QObject::connect(&presentationBridge, &PresentationBridge::notificationSeenAtChanged,
                      &openProofConnections,
                      [&openProofConnections](const qulonglong fid, const qlonglong seenAtMs) {

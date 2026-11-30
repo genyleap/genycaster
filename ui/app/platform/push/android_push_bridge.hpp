@@ -23,6 +23,7 @@ public:
     [[nodiscard]] static bool bind(const QString& id);
     static void cancelAcquisition();
     static void clear();
+    static void setUnreadCount(int count);
 private:
     bool m_eventDriven{};
 };

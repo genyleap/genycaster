@@ -104,7 +104,7 @@ bool DesktopSessionBridge::bind(const QString& id)
     if(pendingCapability.isEmpty()||!subscriptionId(id.toStdString()))return false;
     const QJsonObject state{{QStringLiteral("id"),id},{QStringLiteral("origin"),configuredOrigin.toString()},
         {QStringLiteral("capability"),pendingCapability},{QStringLiteral("launcher"),launcher()},
-        {QStringLiteral("receiverRevision"),2}};
+        {QStringLiteral("receiverRevision"),session::receiverRevision}};
     const auto previous=session::read(QStringLiteral("binding"));
     if(!session::valid(state)||!session::write(QStringLiteral("binding"),state))return false;
     // A replaced binding must launch a successor even while the old agent
@@ -118,9 +118,9 @@ bool DesktopSessionBridge::ensureReceiver()
     if(binding().isEmpty()||!available())return false;
     // A newly installed receiver must replace a still-running older binary.
     auto state=session::read(QStringLiteral("binding"));
-    if(state.value(QStringLiteral("receiverRevision")).toInt()!=2||
+    if(state.value(QStringLiteral("receiverRevision")).toInt()!=session::receiverRevision||
        state.value(QStringLiteral("launcher")).toString()!=launcher()){
-        state.insert(QStringLiteral("receiverRevision"),2);
+        state.insert(QStringLiteral("receiverRevision"),session::receiverRevision);
         state.insert(QStringLiteral("launcher"),launcher());
         if(!session::write(QStringLiteral("binding"),state))return false;
         return QProcess::startDetached(helperPath(),{});

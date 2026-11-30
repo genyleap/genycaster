@@ -11,6 +11,7 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.os.Build;
+import android.service.notification.StatusBarNotification;
 import com.google.android.gms.tasks.Task;
 import com.google.firebase.FirebaseApp;
 import com.google.firebase.messaging.FirebaseMessaging;
@@ -83,6 +84,22 @@ public final class GenyPush {
         if(manager!=null)manager.cancel(ALERT);
         try{FirebaseMessaging.getInstance().setAutoInitEnabled(false);
             if(retiringToken==null||retiringToken.isComplete())retiringToken=FirebaseMessaging.getInstance().deleteToken();}catch(Exception ignored){}
+    }
+    /** Update an existing alert only; never create a badge-only notification. */
+    public static synchronized void setUnreadCount(Context c,int count) {
+        if(!nativeReady||binding(c).isEmpty()||!permitted(c)||Build.VERSION.SDK_INT<26)return;
+        NotificationManager manager=c.getSystemService(NotificationManager.class);
+        if(manager==null)return;
+        count=Math.max(0,Math.min(100,count));
+        if(count==0){manager.cancel(ALERT);return;}
+        for(StatusBarNotification active:manager.getActiveNotifications()){
+            if(active.getId()!=ALERT||active.getTag()!=null)continue;
+            Notification previous=active.getNotification();
+            if(previous.number==count)return;
+            manager.notify(ALERT,Notification.Builder.recoverBuilder(c,previous)
+                .setNumber(count).setOnlyAlertOnce(true).build());
+            return;
+        }
     }
     public static synchronized boolean rotationPending(Context c) {
         SharedPreferences p=prefs(c);

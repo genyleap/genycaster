@@ -13,7 +13,8 @@ beside the main executable. Run it explicitly:
 ```
 
 On macOS use the full path inside the app bundle if necessary. The first command
-reports only private-storage, TLS support and local presentation availability.
+reports private-storage, TLS support and local presentation availability; on macOS
+it also reports dockHidden=true for the accessory-only companion.
 The second requests a generic local notification and exits; it neither reads a
 device binding nor contacts the server. A successful request does not guarantee
 the OS displays a banner. Verify the banner visually and review OS notifications,
