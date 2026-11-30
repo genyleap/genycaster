@@ -117,6 +117,8 @@ test("popup-host QML bindings stay null-safe during native scene destruction", (
     assert.match(shell, /accountScroll \? accountScroll\.availableWidth : 0/);
     assert.match(shell, /nativeRecoveryScroll \? nativeRecoveryScroll\.availableWidth : 0/);
     assert.match(composer, /topicFilterNeedle: topicSearch/);
+    assert.match(composer, /\(channelPicker && channelPicker\.visible\) \|\| \(topicPicker && topicPicker\.visible\)/);
+    assert.doesNotMatch(composer, /channelPicker\.visible \|\| topicPicker\.visible/);
     assert.doesNotMatch(composer, /topicSearch\.text\.trim\(\)/);
     assert.match(video, /\(qualityPopup && qualityPopup\.opened\)/);
     assert.match(video, /x: Math\.max\(0, \(parent \? parent\.width : 0\) - width - Theme\.space4\)/);

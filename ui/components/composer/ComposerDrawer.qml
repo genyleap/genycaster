@@ -271,7 +271,7 @@ GenyDrawer {
     // Dropdowns in the phone composer occupy real layout space, never cover
     // the avatar/editor or the fixed media/actions footer.
     readonly property bool mobileSelectorOpen: root.compact
-        && (channelPicker.visible || topicPicker.visible)
+        && ((channelPicker && channelPicker.visible) || (topicPicker && topicPicker.visible))
     // Presentation mode is captured when the composer opens. Resizing an
     // already-open editor must never replace its desktop chrome, editor or
     // selection with a different mobile component tree.
@@ -1812,7 +1812,7 @@ GenyDrawer {
         sequence: "Escape"
         context: Qt.ApplicationShortcut
         enabled: root.opened && !emojiPicker.opened && !stickerPicker.opened
-                 && !channelPicker.opened && !topicPicker.opened
+                 && !(channelPicker && channelPicker.opened) && !(topicPicker && topicPicker.opened)
                  && !clearContentConfirmation.opened
         onActivated: {
             if (mentionPopup.opened) root.dismissMentionLookup()

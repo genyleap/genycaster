@@ -9,6 +9,7 @@ module;
 #include <QSet>
 #include <QLoggingCategory>
 #include <QMetaProperty>
+#include <QMetaMethod>
 #include <QString>
 #include <QVariant>
 #include <QQmlApplicationEngine>
@@ -125,6 +126,9 @@ void releaseQmlRoots(QQmlApplicationEngine& engine, QQuickWindow* mainWindow)
         QQuickItem* const content = window->contentItem();
         if (!content) return;
 
+        QQuickItem* applicationContent = nullptr;
+        QQuickItem* internalControl = nullptr;
+
         // ApplicationWindow binds its public padding to the internal
         // content control's SafeArea. Detaching/destroying that control emits
         // marginsChanged while its destructor is running (Qt 6.12).
@@ -136,6 +140,30 @@ void releaseQmlRoots(QQmlApplicationEngine& engine, QQuickWindow* mainWindow)
                 const QQmlProperty padding{window, QString::fromLatin1(name)};
                 if (padding.isValid() && padding.isWritable())
                     padding.write(padding.read());
+            }
+
+            // Qt 6.12 also connects the root item's attached SafeArea
+            // marginsChanged directly to ApplicationWindowPrivate::relayout.
+            // It is independent of the padding bindings. During destruction,
+            // derefWindow emits that signal after the private control is gone.
+            // Disconnect only this sender/signal/receiver, not other observers.
+            for (QObject* const child : content->children()) {
+                if (!child->inherits("QQuickSafeArea"))
+                    continue;
+                const auto* const meta = child->metaObject();
+                const int index = meta->indexOfSignal("marginsChanged()");
+                if (index >= 0)
+                    QObject::disconnect(child, meta->method(index), window, QMetaMethod{});
+            }
+
+            // QQuickApplicationWindowPrivate owns a raw control pointer.
+            // Leave its internal control and content item to Qt; destroy
+            // application-owned scene children, not the framework container.
+            applicationContent = window->property("contentItem").value<QQuickItem*>();
+            if (applicationContent && applicationContent != content
+                && applicationContent->parentItem()
+                && applicationContent->parentItem()->parentItem() == content) {
+                internalControl = applicationContent->parentItem();
             }
         }
 
@@ -149,11 +177,16 @@ void releaseQmlRoots(QQmlApplicationEngine& engine, QQuickWindow* mainWindow)
         // QQuickOverlayAttached::setWindowAndParent() into stale connections.
         QList<QPointer<QQuickItem>> sceneItems;
         for (QQuickItem* const child : content->childItems()) {
-            if (child && !child->inherits("QQuickOverlay"))
+            if (child && child != internalControl && !child->inherits("QQuickOverlay"))
+                sceneItems.append(QPointer<QQuickItem>{child});
+        }
+        if (internalControl) {
+            for (QQuickItem* const child : applicationContent->childItems())
                 sceneItems.append(QPointer<QQuickItem>{child});
         }
         for (const QPointer<QQuickItem>& item : sceneItems) {
-            if (item && item->parentItem() == content)
+            if (item && (item->parentItem() == content
+                         || (internalControl && item->parentItem() == applicationContent)))
                 delete item.data();
         }
         QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);

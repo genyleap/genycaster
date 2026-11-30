@@ -31,6 +31,7 @@ struct WindowOrder {
     int popupsDestroyed = 0;
     int overlaysDestroyed = 0;
     int windowsDestroyed = 0;
+    QPointer<QQuickItem> internalControl;
     bool orderValid = true;
 };
 
@@ -200,13 +201,20 @@ int main(int argc, char** argv)
                     ++state->popupsDestroyed;
                 });
         }
-        for (QQuickItem* const child : content->childItems()) {
+        auto* const appContent = itemWindow->property("contentItem").value<QQuickItem*>();
+        if (!appContent || appContent == content || !appContent->parentItem()) return 33;
+        state->internalControl = appContent->parentItem();
+        QList<QQuickItem*> sceneChildren = content->childItems();
+        sceneChildren.removeAll(state->internalControl.data());
+        sceneChildren.append(appContent->childItems());
+        for (QQuickItem* const child : sceneChildren) {
             if (!child || child->window() != itemWindow) continue;
             if (child->inherits("QQuickOverlay")) {
                 ++overlays;
                 QObject::connect(child, &QObject::destroyed, &app,
                     [state] {
-                        if (state->popupsDestroyed != state->popupsExpected
+                        if (!state->internalControl
+                            || state->popupsDestroyed != state->popupsExpected
                             || state->sceneItemsDestroyed != state->sceneItemsExpected)
                             state->orderValid = false;
                         ++state->overlaysDestroyed;
@@ -263,7 +271,8 @@ int main(int argc, char** argv)
         if (!state.orderValid
             || state.sceneItemsDestroyed != state.sceneItemsExpected
             || state.popupsDestroyed != state.popupsExpected
-            || state.overlaysDestroyed != 1 || state.windowsDestroyed != 1)
+            || state.overlaysDestroyed != 1 || state.windowsDestroyed != 1
+            || state.internalControl)
             return 8;
     }
     if (nullBindingErrors.load(std::memory_order_relaxed) != 0) return 9;

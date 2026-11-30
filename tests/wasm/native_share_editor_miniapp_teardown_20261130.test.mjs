@@ -8,6 +8,9 @@ test("freeze window padding bindings before deleting its scene", () => {
     const freeze = cpp.indexOf("padding.write(padding.read())");
     assert.ok(freeze > 0 && freeze < cpp.indexOf("delete item.data()"));
     assert.match(cpp, /"topPadding", "bottomPadding", "leftPadding", "rightPadding"/);
+    assert.match(cpp, /indexOfSignal\("marginsChanged\(\)"\)/);
+    assert.match(cpp, /QObject::disconnect\(child, meta->method\(index\), window, QMetaMethod\{\}\)/);
+    assert.match(cpp, /child != internalControl && !child->inherits\("QQuickOverlay"\)/);
 });
 test("text editing uses platform context gesture and a styled fallback", () => {
     for (const type of ["BidiTextArea", "BidiTextField"])
