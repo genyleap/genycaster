@@ -224,3 +224,13 @@ uses its existing bounded retry backoff. DEB and Windows staging reject
 missing companion binaries; Windows checks target PE architecture and
 Qt Widgets presence. Local Windows packaging also stages the companion.
 AppImage mount lifetime after main-process exit remains a release test.
+
+### Android system notification presentation
+
+The Android alert uses a transparent monochrome status glyph derived from the
+launcher brand mark, with a localized activity title rather than a duplicate
+application name. The system owns notification coloring and launcher badge
+presentation; no artificial numeric unread value is inferred from a wake.
+The content remains generic and the authenticated target resolution and
+subscription gate are unchanged. Native Android presentation qualification
+is still required after resource changes.

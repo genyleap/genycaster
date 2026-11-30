@@ -1,1 +1,5 @@
-<resources><string name="geny_push_channel">Activity</string><string name="geny_push_activity">You have new activity.</string></resources>
+<resources>
+    <string name="geny_push_channel">Activity</string>
+    <string name="geny_push_title">New activity</string>
+    <string name="geny_push_activity">Open Genycaster to see what’s new.</string>
+</resources>

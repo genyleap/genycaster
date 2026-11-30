@@ -73,3 +73,29 @@ class FirebaseConfigurationTest(unittest.TestCase):
         self.assertIn('"${CMAKE_SOURCE_DIR}/google-services.json"', cmake)
         self.assertIn("generate_android_firebase_config.py", cmake)
         self.assertIn("GENYCASTER_ANDROID_FCM=1", cmake)
+
+    def test_notification_brand_and_generic_localized_content(self):
+        root = Path(__file__).resolve().parents[1] / "properties/Android"
+        ns = "{http://schemas.android.com/apk/res/android}"
+        status = ET.parse(root / "push-res/drawable/geny_push_status.xml").getroot()
+        launcher = ET.parse(root / "res/drawable/ic_launcher_monochrome.xml").getroot()
+        self.assertEqual(status.attrib[ns + "width"], "24dp")
+        self.assertEqual(status.attrib[ns + "height"], "24dp")
+        self.assertEqual(
+            [p.attrib[ns + "pathData"] for p in status.iter("path")],
+            [p.attrib[ns + "pathData"] for p in launcher.iter("path")])
+        self.assertTrue(all(p.attrib[ns + "fillColor"] == "#FFFFFFFF"
+                            for p in status.iter("path")))
+        for locale in ("values", "values-fa"):
+            values = {p.attrib["name"]: p.text for p in ET.parse(
+                root / "push-res" / locale / "geny_push_strings.xml").getroot()}
+            self.assertEqual(set(values), {"geny_push_channel", "geny_push_title", "geny_push_activity"})
+            self.assertNotEqual(values["geny_push_title"].lower(), "genycaster")
+            self.assertTrue(all("%" not in value for value in values.values()))
+        java = (root / "push-src/com/genyleap/genycaster/GenyPush.java").read_text()
+        self.assertIn("setSmallIcon(R.drawable.geny_push_status)", java)
+        self.assertIn("setContentTitle(c.getString(R.string.geny_push_title))", java)
+        self.assertIn("setCategory(Notification.CATEGORY_SOCIAL)", java)
+        self.assertIn("setVisibility(Notification.VISIBILITY_PRIVATE)", java)
+        self.assertIn("setContentIntent(open)", java)
+        self.assertNotIn('setContentTitle("Genycaster")', java)

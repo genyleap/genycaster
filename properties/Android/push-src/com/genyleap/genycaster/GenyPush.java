@@ -172,7 +172,9 @@ public final class GenyPush {
         Notification.Builder notification=Build.VERSION.SDK_INT>=26
             ?new Notification.Builder(c,CHANNEL):new Notification.Builder(c);
         notification.setSmallIcon(R.drawable.geny_push_status)
-            .setContentTitle("Genycaster").setContentText(c.getString(R.string.geny_push_activity))
+            .setContentTitle(c.getString(R.string.geny_push_title))
+            .setContentText(c.getString(R.string.geny_push_activity))
+            .setCategory(Notification.CATEGORY_SOCIAL)
             .setVisibility(Notification.VISIBILITY_PRIVATE).setAutoCancel(true).setContentIntent(open);
         NotificationManager manager=c.getSystemService(NotificationManager.class);
         if(manager!=null){

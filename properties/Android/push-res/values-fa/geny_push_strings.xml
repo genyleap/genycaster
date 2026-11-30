@@ -1,1 +1,5 @@
-<resources><string name="geny_push_channel">فعالیت</string><string name="geny_push_activity">فعالیت جدیدی دارید.</string></resources>
+<resources>
+    <string name="geny_push_channel">فعالیت</string>
+    <string name="geny_push_title">فعالیت جدید</string>
+    <string name="geny_push_activity">برای مشاهدهٔ اعلان‌های جدید، جنی‌کستر را باز کنید.</string>
+</resources>
