@@ -1,0 +1,49 @@
+# A native launch storyboard must be compiled and bundled before any code
+# signing. Reuse the canonical iOS icon as a normal image asset, not AppIcon.
+if(IOS AND _genyDefaultLaunchScreen AND CMAKE_GENERATOR MATCHES "^Ninja( Multi-Config)?$")
+    set(_genyLaunchCatalog "${CMAKE_CURRENT_BINARY_DIR}/GenycasterLaunchAssets.xcassets")
+    set(_genyLaunchImageSet "${_genyLaunchCatalog}/GenycasterLaunchLogo.imageset")
+    file(MAKE_DIRECTORY "${_genyLaunchImageSet}")
+    configure_file("${CMAKE_CURRENT_LIST_DIR}/Assets.xcassets/Contents.json"
+        "${_genyLaunchCatalog}/Contents.json" COPYONLY)
+    configure_file("${CMAKE_CURRENT_LIST_DIR}/LaunchLogoContents.json"
+        "${_genyLaunchImageSet}/Contents.json" COPYONLY)
+    configure_file("${CMAKE_CURRENT_LIST_DIR}/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png"
+        "${_genyLaunchImageSet}/LaunchLogo.png" COPYONLY)
+
+    set(_launchSource "${CMAKE_CURRENT_LIST_DIR}/LaunchScreen.storyboard")
+    set(_launchStage "${CMAKE_CURRENT_BINARY_DIR}/ios-launch-screen")
+    set(_launchCompiled "${_launchStage}/LaunchScreen.storyboardc")
+    set(_launchStamp "${_launchStage}/complete")
+    get_filename_component(_launchSdk "${CMAKE_OSX_SYSROOT}" NAME)
+    string(TOLOWER "${_launchSdk}" _launchSdk)
+    if(_launchSdk MATCHES "^iphonesimulator")
+        set(_launchPlatform iphonesimulator)
+    else()
+        set(_launchPlatform iphoneos)
+    endif()
+    set(_launchMinimum "${CMAKE_OSX_DEPLOYMENT_TARGET}")
+    if(NOT _launchMinimum)
+        set(_launchMinimum 18.0)
+    endif()
+
+    add_custom_command(OUTPUT "${_launchStamp}"
+        COMMAND "${CMAKE_COMMAND}" -E rm -rf "${_launchStage}"
+        COMMAND "${CMAKE_COMMAND}" -E make_directory "${_launchStage}"
+        COMMAND xcrun --sdk "${_launchPlatform}" ibtool
+            --minimum-deployment-target "${_launchMinimum}"
+            --target-device iphone --target-device ipad
+            --compile "${_launchCompiled}" "${_launchSource}"
+        COMMAND "${CMAKE_COMMAND}" -E touch "${_launchStamp}"
+        DEPENDS "${_launchSource}" "${CMAKE_CURRENT_LIST_FILE}"
+        COMMENT "Compiling native Genycaster iOS launch storyboard"
+        VERBATIM)
+    add_custom_target(genycaster_ios_launch_screen DEPENDS "${_launchStamp}")
+    add_dependencies(genycaster genycaster_ios_launch_screen)
+    set_property(TARGET genycaster APPEND PROPERTY LINK_DEPENDS "${_launchStamp}")
+    add_custom_command(TARGET genycaster POST_BUILD
+        COMMAND "${CMAKE_COMMAND}" -E copy_directory "${_launchCompiled}"
+            "$<TARGET_BUNDLE_DIR:genycaster>/LaunchScreen.storyboardc"
+        COMMENT "Installing native launch storyboard before signing"
+        VERBATIM)
+endif()

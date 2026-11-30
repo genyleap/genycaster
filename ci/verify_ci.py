@@ -428,7 +428,12 @@ def main() -> None:
     icon_cmake = Path("properties/iOS/AppIcon.cmake").read_text(encoding="utf-8")
     assert "actool" in icon_cmake and "--output-partial-info-plist" in icon_cmake
     assert "install_app_icon.py" in icon_cmake and "POST_BUILD" in icon_cmake
-    assert "<key>UILaunchScreen</key><dict/>" in ios_package
+    assert "<key>UILaunchStoryboardName</key><string>LaunchScreen</string>" in ios_package
+    assert ios_package.index("LaunchScreen.cmake") < ios_package.index("AppIcon.cmake")
+    launch_cmake = Path("properties/iOS/LaunchScreen.cmake").read_text(encoding="utf-8")
+    assert "ibtool" in launch_cmake and "LaunchScreen.storyboardc" in launch_cmake
+    assert "AppIcon-1024.png" in launch_cmake and "POST_BUILD" in launch_cmake
+    assert "_genyLaunchCatalog" in icon_cmake
     assert '<key>UILaunchStoryboardName</key>' in ios_package
     assert 'include("${CMAKE_CURRENT_LIST_DIR}/SimulatorEntitlements.cmake")' in ios_package
     ios_entitlements = Path("properties/iOS/SimulatorEntitlements.cmake").read_text(encoding="utf-8")

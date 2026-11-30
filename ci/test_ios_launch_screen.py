@@ -1,6 +1,8 @@
 """Configure the actual iOS package template with a host-only CMake fixture."""
 from pathlib import Path
 import plistlib
+import json
+import xml.etree.ElementTree as ET
 import subprocess
 import tempfile
 import unittest
@@ -34,13 +36,44 @@ class IOSLaunchScreenTest(unittest.TestCase):
 
     def test_default_launch_screen_and_device_families(self):
         result = self.configure({"CFBundleIdentifier": "com.genyleap.genycaster"})
-        self.assertEqual(result["UILaunchScreen"], {})
+        self.assertEqual(result["UILaunchStoryboardName"], "LaunchScreen")
+        self.assertNotIn("UILaunchScreen", result)
         self.assertEqual(result["UIDeviceFamily"], [1, 2])
         self.assertIn("UISupportedInterfaceOrientations~ipad", result)
         self.assertEqual(
             result["NSAppTransportSecurity"]["NSExceptionDomains"],
             {"127.0.0.1": {"NSExceptionAllowsInsecureHTTPLoads": True}},
         )
+
+    def test_storyboard_centers_existing_brand_asset_on_system_background(self):
+        directory = CONFIGURE.parent
+        document = ET.parse(directory / "LaunchScreen.storyboard").getroot()
+        self.assertEqual(document.get("launchScreen"), "YES")
+        image = document.find(".//imageView")
+        self.assertEqual(image.get("image"), "GenycasterLaunchLogo")
+        self.assertEqual(image.get("contentMode"), "scaleAspectFit")
+        self.assertEqual({c.get("firstAttribute"): c.get("constant")
+                          for c in image.findall("./constraints/constraint")},
+                         {"width": "96", "height": "96"})
+        self.assertEqual({c.get("firstAttribute") for c in document.findall(".//constraint")
+                          if c.get("firstItem") == image.get("id")}, {"centerX", "centerY"})
+        self.assertIsNotNone(document.find(".//color[@systemColor='systemBackgroundColor']"))
+        asset = json.loads((directory / "LaunchLogoContents.json").read_text())
+        self.assertEqual(asset["images"][0]["filename"], "LaunchLogo.png")
+        self.assertTrue((directory / "Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png").is_file())
+
+    def test_launch_resources_precede_signing(self):
+        cmake = CONFIGURE.read_text()
+        self.assertLess(cmake.index("LaunchScreen.cmake"), cmake.index("AppIcon.cmake"))
+        self.assertLess(cmake.index("AppIcon.cmake"), cmake.index("FFmpeg.cmake"))
+        self.assertLess(cmake.index("FFmpeg.cmake"), cmake.index("DeviceSigning.cmake"))
+        launch = (CONFIGURE.parent / "LaunchScreen.cmake").read_text()
+        self.assertIn("ibtool", launch)
+        self.assertIn("LaunchScreen.storyboardc", launch)
+        self.assertIn("LINK_DEPENDS", launch)
+        self.assertIn("AppIcon-1024.png", launch)
+        assets = (CONFIGURE.parent / "AppIcon.cmake").read_text()
+        self.assertIn('list(APPEND _iconCatalogs "${_genyLaunchCatalog}")', assets)
 
     def test_explicit_launch_screen_is_preserved(self):
         result = self.configure({"UILaunchScreen": {"UIColorName": "BrandBackground"}})

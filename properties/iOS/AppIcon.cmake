@@ -18,6 +18,12 @@ if(IOS AND CMAKE_GENERATOR MATCHES "^Ninja( Multi-Config)?$")
     set(_partial "${_stage}/asset-info.plist")
     set(_merge "${CMAKE_CURRENT_LIST_DIR}/install_app_icon.py")
     file(GLOB_RECURSE _iconInputs CONFIGURE_DEPENDS "${_catalog}/*")
+    set(_iconCatalogs "${_catalog}")
+    if(_genyLaunchCatalog)
+        list(APPEND _iconCatalogs "${_genyLaunchCatalog}")
+        file(GLOB_RECURSE _launchAssets "${_genyLaunchCatalog}/*")
+        list(APPEND _iconInputs ${_launchAssets})
+    endif()
     add_custom_command(OUTPUT "${_stamp}"
         BYPRODUCTS "${_partial}" "${_stage}/Assets.car"
         COMMAND "${CMAKE_COMMAND}" -E rm -rf "${_stage}"
@@ -27,7 +33,7 @@ if(IOS AND CMAKE_GENERATOR MATCHES "^Ninja( Multi-Config)?$")
             --minimum-deployment-target "${_iconMinimum}"
             --target-device iphone --target-device ipad
             --app-icon AppIcon --output-partial-info-plist "${_partial}"
-            --output-format human-readable-text --notices --warnings "${_catalog}"
+            --output-format human-readable-text --notices --warnings ${_iconCatalogs}
         COMMAND "${CMAKE_COMMAND}" -E touch "${_stamp}"
         DEPENDS ${_iconInputs} "${CMAKE_CURRENT_LIST_FILE}"
         COMMENT "Compiling Genycaster iOS app icon catalog"
