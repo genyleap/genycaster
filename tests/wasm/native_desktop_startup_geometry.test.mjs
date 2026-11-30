@@ -52,12 +52,22 @@ test("Android and browser keep their previous platform-controlled viewport", () 
     assert.match(qml, /minimumHeight: nativeDesktop \? 640 : 0/);
 });
 
-test("iOS starts maximized in the native scene rather than a fixed phone rectangle", () => {
+test("iOS requests fullscreen in the native scene rather than a fixed phone rectangle", () => {
     const Qt = { platform: { os: "ios" } };
     for (const [width, height] of [[402, 874], [820, 1180], [1180, 820]]) {
         assert.equal(initialWidth(false, { width }, Qt), width);
         assert.equal(initialHeight(false, { height }, Qt), height);
     }
-    assert.match(qml, /visibility: Qt\.platform\.os === "ios" \? Window\.Maximized : Window\.AutomaticVisibility/);
+    assert.match(qml, /visibility: Qt\.platform\.os === "ios" \? Window\.FullScreen : Window\.AutomaticVisibility/);
     assert.doesNotMatch(qml, /onWidthChanged\s*:|onHeightChanged\s*:/);
+});
+
+test("only iOS requests fullscreen by default", () => {
+    const expression = extract("    visibility: ", "\n    color:");
+    const Window = { FullScreen: 5, AutomaticVisibility: 1 };
+    const visibility = new Function("Qt", "Window", "return (" + expression + ")");
+    for (const os of ["ios", "android", "osx", "windows", "linux", "wasm"]) {
+        assert.equal(visibility({ platform: { os } }, Window),
+            os === "ios" ? Window.FullScreen : Window.AutomaticVisibility);
+    }
 });

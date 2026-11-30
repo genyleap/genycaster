@@ -29,10 +29,10 @@ ApplicationWindow {
     // software keyboard can reduce mobile and browser viewports below 640dp.
     minimumWidth: nativeDesktop ? 360 : 0
     minimumHeight: nativeDesktop ? 640 : 0
-    // Qt iOS maximized geometry follows the UIKit window and its safe area.
-    // Do not use FullScreen, which hides system chrome, or enforce screen
-    // dimensions on every resize: iPadOS owns multitasking window geometry.
-    visibility: Qt.platform.os === "ios" ? Window.Maximized : Window.AutomaticVisibility
+    // Prefer an immersive native iOS window at startup. UIKit still owns
+    // the containing scene on iPadOS; retain adaptive layout and the
+    // ApplicationWindow safe-area padding when the system resizes it.
+    visibility: Qt.platform.os === "ios" ? Window.FullScreen : Window.AutomaticVisibility
     color: Theme.background
     title: qsTrId("genycaster.app.genycaster")
     font.family: Theme.fontFamily
