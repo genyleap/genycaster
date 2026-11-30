@@ -573,6 +573,15 @@ async function enableOfflineCache() {
     if(!window.isSecureContext || typeof navigator==="undefined" || !navigator.serviceWorker)return false;
     if(isWebKitRuntime){
         try {
+            // Preserve the same registration (and its Push subscription) on
+            // supported Safari/macOS and iOS Home Screen web apps. The
+            // push-only worker has no fetch handler or cache precaching.
+            if(window.PushManager&&typeof window.Notification?.requestPermission==="function"){
+                const version=typeof currentVersion==="string"&&/^[0-9a-f]{20}$/.test(currentVersion)
+                    ?"&v="+currentVersion:"";
+                await navigator.serviceWorker.register("./genycaster-sw.js?mode=push"+version);
+                return false;
+            }
             const registration=await navigator.serviceWorker.getRegistration(location.href);
             if(registration)await registration.unregister();
             // A former controller stays attached to an already-open tab
@@ -972,7 +981,7 @@ async function start() {
         // Loading genycaster.js alone does NOT select that factory.
         if(typeof window.genycaster_entry!=="function")
             throw new Error("genycaster.js did not expose genycaster_entry");
-        if(isWebKitRuntime && await cacheStartup)return;
+        if(isWebKitRuntime && await Promise.race([cacheStartup,new Promise(resolve=>window.setTimeout(()=>resolve(false),1800))]))return;
         if(!isWebKitRuntime && !seen && window.isSecureContext && navigator.serviceWorker
             && !navigator.serviceWorker.controller) {
             // On first installation briefly allow the worker to activate

@@ -185,7 +185,7 @@ OpenProofConnectionsController::OpenProofConnectionsController(QObject* parent, 
     connect(&m_pushPoll,&QTimer::timeout,this,&OpenProofConnectionsController::pollPushOperation);
 #if defined(GENYCASTER_NATIVE_PUSH)
     m_nativePush=std::make_unique<NativePushBridge>(
-#if defined(GENYCASTER_LINUX_SESSION_PUSH)
+#if defined(GENYCASTER_DESKTOP_SESSION_PUSH)
         m_cloudUrl,
 #endif
         [this](NativePushBridge::Wake reason){
@@ -1290,7 +1290,7 @@ void OpenProofConnectionsController::startPushOperation(const QString& action, c
                 m_pushPreferences.insert(QStringLiteral("permission"),allowed?QStringLiteral("granted"):QStringLiteral("default"));
                 m_pushPreferences.insert(QStringLiteral("kinds"),sub.value(QStringLiteral("kinds")).toArray().toVariantList());
                 finishNativePush();
-#if defined(GENYCASTER_LINUX_SESSION_PUSH)
+#if defined(GENYCASTER_DESKTOP_SESSION_PUSH)
                 if(enabled&&!NativePushBridge::ensureReceiver()){
                     m_pushPreferences.insert(QStringLiteral("enabled"),false);
                     m_pushPreferences.insert(QStringLiteral("error"),QStringLiteral("unavailable"));
@@ -1315,7 +1315,7 @@ void OpenProofConnectionsController::startPushOperation(const QString& action, c
     }else if(action==QStringLiteral("enable")||action==QStringLiteral("preferences")) {
         if(kinds.isEmpty()||!NativePushBridge::acquire(action==QStringLiteral("enable")))
             finishNativePush(QStringLiteral("registration_failed"));
-#if defined(GENYCASTER_LINUX_SESSION_PUSH)
+#if defined(GENYCASTER_DESKTOP_SESSION_PUSH)
         else QTimer::singleShot(0,this,&OpenProofConnectionsController::pollPushOperation);
 #endif
     }else finishNativePush();

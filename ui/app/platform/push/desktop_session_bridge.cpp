@@ -1,6 +1,10 @@
-#include "linux_push_bridge.hpp"
-#include "linux_session_state.hpp"
+#include "desktop_session_bridge.hpp"
+#include "desktop_session_state.hpp"
+#if defined(Q_OS_LINUX)
 #include <QDBusConnection>
+#else
+#include <QSystemTrayIcon>
+#endif
 #include <QFileSystemWatcher>
 #include <QProcess>
 #include <QLockFile>
@@ -15,7 +19,13 @@ QString pendingCapability;
 QString tokenResult;
 QString helperPath()
 {
-    return QDir(QCoreApplication::applicationDirPath()).filePath(QStringLiteral("GenycasterNotify"));
+    return QDir(QCoreApplication::applicationDirPath()).filePath(QStringLiteral(
+#if defined(Q_OS_WIN)
+        "GenycasterNotify.exe"
+#else
+        "GenycasterNotify"
+#endif
+    ));
 }
 QString launcher()
 {
@@ -33,7 +43,7 @@ QString capability()
     return QString::fromLatin1(bytes.toBase64(QByteArray::Base64UrlEncoding|QByteArray::OmitTrailingEquals));
 }
 }
-LinuxPushBridge::LinuxPushBridge(const QUrl& origin,std::function<void(Wake)> wake)
+DesktopSessionBridge::DesktopSessionBridge(const QUrl& origin,std::function<void(Wake)> wake)
 {
     configuredOrigin=origin.adjusted(QUrl::RemovePath|QUrl::RemoveQuery|QUrl::RemoveFragment);
     auto* watcher=new QFileSystemWatcher(this);
@@ -43,20 +53,26 @@ LinuxPushBridge::LinuxPushBridge(const QUrl& origin,std::function<void(Wake)> wa
         if(wake&&QFileInfo::exists(session::path(QStringLiteral("activation"))))wake(Wake::activation);
     });
 }
-LinuxPushBridge::~LinuxPushBridge() { cancelAcquisition(); }
-bool LinuxPushBridge::available()
+DesktopSessionBridge::~DesktopSessionBridge() { cancelAcquisition(); }
+bool DesktopSessionBridge::available()
 {
     return session::originValid(configuredOrigin)&&!session::directory().isEmpty()
-        &&QFileInfo(helperPath()).isExecutable()&&QDBusConnection::sessionBus().isConnected();
+        &&QFileInfo(helperPath()).isExecutable()
+#if defined(Q_OS_LINUX)
+        &&QDBusConnection::sessionBus().isConnected()
+#else
+        &&QSystemTrayIcon::isSystemTrayAvailable()&&QSystemTrayIcon::supportsMessages()
+#endif
+        ;
 }
-bool LinuxPushBridge::permitted() { return available(); }
-QString LinuxPushBridge::binding()
+bool DesktopSessionBridge::permitted() { return available(); }
+QString DesktopSessionBridge::binding()
 {
     const auto state=session::read(QStringLiteral("binding"));
     return session::valid(state)&&state.value(QStringLiteral("origin")).toString()==configuredOrigin.toString()
         ?state.value(QStringLiteral("id")).toString():QString{};
 }
-bool LinuxPushBridge::acquire(bool)
+bool DesktopSessionBridge::acquire(bool)
 {
     if(!available())return false;
     const auto state=session::read(QStringLiteral("binding"));
@@ -66,8 +82,8 @@ bool LinuxPushBridge::acquire(bool)
     }).toJson(QJsonDocument::Compact));
     return true;
 }
-QString LinuxPushBridge::takeToken() { return std::exchange(tokenResult,{}); }
-bool LinuxPushBridge::bind(const QString& id)
+QString DesktopSessionBridge::takeToken() { return std::exchange(tokenResult,{}); }
+bool DesktopSessionBridge::bind(const QString& id)
 {
     if(pendingCapability.isEmpty()||!subscriptionId(id.toStdString()))return false;
     const QJsonObject state{{QStringLiteral("id"),id},{QStringLiteral("origin"),configuredOrigin.toString()},
@@ -80,7 +96,7 @@ bool LinuxPushBridge::bind(const QString& id)
     session::remove(QStringLiteral("binding"));
     return false;
 }
-bool LinuxPushBridge::ensureReceiver()
+bool DesktopSessionBridge::ensureReceiver()
 {
     if(binding().isEmpty()||!available())return false;
     // Avoid spawning a redundant agent on every foreground refresh.
@@ -91,19 +107,19 @@ bool LinuxPushBridge::ensureReceiver()
     lock.unlock();
     return QProcess::startDetached(helperPath(),{});
 }
-void LinuxPushBridge::cancelAcquisition()
+void DesktopSessionBridge::cancelAcquisition()
 {
     pendingCapability.fill(QChar{});pendingCapability.clear();
     tokenResult.fill(QChar{});tokenResult.clear();
 }
-void LinuxPushBridge::clear()
+void DesktopSessionBridge::clear()
 {
     cancelAcquisition();
     session::remove(QStringLiteral("binding"));
     session::remove(QStringLiteral("activation"));
     session::remove(QStringLiteral("last-event"));
 }
-QString LinuxPushBridge::takeActivation()
+QString DesktopSessionBridge::takeActivation()
 {
     const auto receipt=session::read(QStringLiteral("activation"));
     if(receipt.isEmpty())return {};

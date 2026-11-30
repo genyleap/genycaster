@@ -5,11 +5,11 @@
 #include <QString>
 
 namespace genycaster::push {
-class LinuxPushBridge final : public QObject {
+class DesktopSessionBridge final : public QObject {
 public:
     enum class Wake { progress,rotation,activation };
-    explicit LinuxPushBridge(const QUrl& origin,std::function<void(Wake)> wake);
-    ~LinuxPushBridge() override;
+    explicit DesktopSessionBridge(const QUrl& origin,std::function<void(Wake)> wake);
+    ~DesktopSessionBridge() override;
     [[nodiscard]] static QString transport() { return QStringLiteral("linux-session"); }
     [[nodiscard]] bool eventDriven() const noexcept { return m_eventDriven; }
     [[nodiscard]] static bool available();

@@ -31,10 +31,10 @@
 #include "../platform/push/android_push_bridge.hpp"
 #define GENYCASTER_NATIVE_PUSH 1
 namespace genycaster::push { using NativePushBridge = AndroidPushBridge; }
-#elif defined(Q_OS_LINUX) && !defined(Q_OS_ANDROID) && defined(GENYCASTER_LINUX_SESSION_PUSH)
-#include "../platform/push/linux_push_bridge.hpp"
+#elif defined(GENYCASTER_DESKTOP_SESSION_PUSH)
+#include "../platform/push/desktop_session_bridge.hpp"
 #define GENYCASTER_NATIVE_PUSH 1
-namespace genycaster::push { using NativePushBridge = LinuxPushBridge; }
+namespace genycaster::push { using NativePushBridge = DesktopSessionBridge; }
 #elif defined(Q_OS_DARWIN) && defined(GENYCASTER_APPLE_PUSH)
 #include "../platform/push/apple_push_bridge.hpp"
 #define GENYCASTER_NATIVE_PUSH 1

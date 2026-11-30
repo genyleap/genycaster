@@ -9,26 +9,47 @@
 #include <QSaveFile>
 #include <QStandardPaths>
 #include <QUrl>
+#if defined(Q_OS_WIN)
+#include "windows_session_acl.hpp"
+#else
 #include <sys/stat.h>
 #include <unistd.h>
+#endif
 
 namespace genycaster::push::session {
 inline constexpr auto privateFile = QFileDevice::ReadOwner | QFileDevice::WriteOwner;
 [[nodiscard]] inline bool owned(const QString& path, bool directory)
 {
+#if defined(Q_OS_WIN)
+    return win::owned(path,directory);
+#else
     struct stat info{};
     return ::lstat(QFile::encodeName(path).constData(), &info)==0
         && info.st_uid==::geteuid() && (info.st_mode & 0077)==0
         && (directory?S_ISDIR(info.st_mode):S_ISREG(info.st_mode));
+#endif
 }
 [[nodiscard]] inline QString directory()
 {
+#if defined(Q_OS_WIN)
+    const auto runtime=QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation);
+    if(runtime.isEmpty()||!QFileInfo(runtime).isDir())return {};
+    DWORD sessionId{};
+    if(!ProcessIdToSessionId(GetCurrentProcessId(),&sessionId))return {};
+    const auto path=QDir(runtime).filePath(QStringLiteral("genycaster-push-v1-%1").arg(sessionId));
+    if(!QFileInfo::exists(path)&&!win::create(path))return {};
+#else
+#if defined(Q_OS_MACOS)
+    const auto runtime=QDir::tempPath();
+#else
     const auto runtime=QStandardPaths::writableLocation(QStandardPaths::RuntimeLocation);
+#endif
     if(runtime.isEmpty()||!owned(runtime,true))return {};
     const auto path=QDir(runtime).filePath(QStringLiteral("genycaster-push-v1"));
     if(!QFileInfo::exists(path)){
-        if(!QDir().mkdir(path)||!QFile::setPermissions(path,privateFile|QFileDevice::ExeOwner))return {};
+        if(::mkdir(QFile::encodeName(path).constData(),0700)!=0&&!QFileInfo::exists(path))return {};
     }
+#endif
     return owned(path,true)?path:QString{};
 }
 [[nodiscard]] inline QString path(const QString& name)
@@ -50,10 +71,16 @@ inline constexpr auto privateFile = QFileDevice::ReadOwner | QFileDevice::WriteO
     if(filePath.isEmpty()||(QFileInfo::exists(filePath)&&!owned(filePath,false)))return false;
     QSaveFile file(filePath);
     file.setDirectWriteFallback(false);
-    if(!file.open(QIODevice::WriteOnly)||!file.setPermissions(privateFile))return false;
+    if(!file.open(QIODevice::WriteOnly))return false;
+#if !defined(Q_OS_WIN)
+    if(!file.setPermissions(privateFile))return false;
+#endif
     const auto bytes=QJsonDocument(value).toJson(QJsonDocument::Compact);
     if(bytes.size()>8192||file.write(bytes)!=bytes.size())return false;
-    return file.commit();
+    if(!file.commit())return false;
+    if(owned(filePath,false))return true;
+    QFile::remove(filePath);
+    return false;
 }
 inline void remove(const QString& name)
 {

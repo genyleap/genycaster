@@ -1,6 +1,8 @@
 /* Public application assets only. Never cache user API responses or credentials. */
 "use strict";
 const CACHE="genycaster-static-v17";
+// Safari needs Web Push but must never route WASM startup through a fetch handler.
+const PUSH_ONLY=new URL(self.location.href).searchParams.get("mode")==="push";
 const WASM_HASH=/^genycaster\.[0-9a-f]{20}\.wasm$/;
 // Explicit allowlist: a same-origin .json/.html URL might contain personal
 // account data. Never cache arbitrary paths based solely on file extension.
@@ -40,6 +42,7 @@ function cacheResponse(response){
         (!response.headers.get("cache-control")?.includes("no-store"));
 }
 self.addEventListener("install",event=>{
+    if(PUSH_ONLY){self.skipWaiting();return;}
     event.waitUntil((async()=>{
         // Caching is an optional optimization, never a startup prerequisite.
         // A blocked request, offline browser, corrupt manifest or denied
@@ -88,13 +91,13 @@ self.addEventListener("install",event=>{
 });
 self.addEventListener("activate",event=>{
     event.waitUntil((async()=>{
-        await Promise.all((await caches.keys()).filter(key=>
+        if(!PUSH_ONLY)await Promise.all((await caches.keys()).filter(key=>
             key.startsWith("genycaster-static-") && key!==CACHE)
             .map(key=>caches.delete(key)));
         await self.clients.claim();
     })());
 });
-self.addEventListener("fetch",event=>{
+if(!PUSH_ONLY)self.addEventListener("fetch",event=>{
     const request=event.request;
     if(request.method!=="GET" || request.credentials==="include")return;
     const url=new URL(request.url);

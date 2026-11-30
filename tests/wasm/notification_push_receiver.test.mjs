@@ -4,7 +4,7 @@ import {readFileSync} from 'node:fs';
 import vm from 'node:vm';
 const code=readFileSync(new URL('../../ui/wasm/genycaster-sw.js',import.meta.url),'utf8');
 const wake={version:2,eventId:'social:test',kind:'inbox-wake',subscriptionId:'11111111-2222-4333-8444-555555555555'};
-function fixture(active=true,windows=[],localId=wake.subscriptionId) {
+function fixture(active=true,windows=[],localId=wake.subscriptionId,mode="") {
     const handlers={},shown=[],requests=[],opened=[];
     const indexedDB={open(){
         const request={};
@@ -15,7 +15,7 @@ function fixture(active=true,windows=[],localId=wake.subscriptionId) {
             }};request.onsuccess();
         });return request;
     }};
-    const self={indexedDB,location:{href:'https://example.test/genycaster-sw.js',origin:'https://example.test'},
+    const self={indexedDB,location:{href:'https://example.test/genycaster-sw.js'+mode,origin:'https://example.test'},
         addEventListener:(name,fn)=>handlers[name]=fn,
         registration:{scope:'https://example.test/',showNotification:async(...args)=>shown.push(args)},
         clients:{matchAll:async()=>windows,openWindow:async url=>opened.push(url)}};
@@ -28,7 +28,7 @@ function fixture(active=true,windows=[],localId=wake.subscriptionId) {
         handlers[name]({...props,waitUntil:p=>pending=p});
         await pending;
     }
-    return {fire,shown,requests,opened};
+    return {fire,shown,requests,opened,handlers};
 }
 test('push only displays a generic wake after an uncached same-origin authorization check',async()=>{
     const f=fixture();
@@ -80,4 +80,13 @@ test('verification wakes deliver proof only to same-origin app windows and never
     assert.ok(!JSON.stringify(f.shown).includes(secret));
     await f.fire('notificationclick',{notification:{data:proof,close(){}}});
     assert.equal(f.opened.length,0);
+});
+
+test('WebKit push-only worker never registers a fetch interceptor',async()=>{
+    const f=fixture(true,[],wake.subscriptionId,'?mode=push');
+    assert.equal(f.handlers.fetch,undefined);
+    await f.fire('push',{data:{text:()=>JSON.stringify(wake)}});
+    assert.equal(f.shown.length,1);
+    await f.fire('notificationclick',{notification:{data:wake,close(){}}});
+    assert.equal(f.opened.length,1);
 });

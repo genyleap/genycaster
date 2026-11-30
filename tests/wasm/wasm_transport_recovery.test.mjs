@@ -211,9 +211,9 @@ test("Safari, Chromium and Firefox stream the same gzip sidecar without cloning 
         const module=await WebAssembly.compileStreaming(Promise.resolve(result.response));
         assert.ok(module instanceof WebAssembly.Module,browser+" streams decompressed wasm");
         assert.equal(assetRequests.at(-1).request,
-            url+".gz?v=1234567890abcdef1234");
-        assert.equal(assetRequests.at(-1).options.cache,"no-cache",
-            "do not reuse cached 200 HTML from a previously missing sidecar");
+            url+".gz?v=0123456789abcdef0123");
+        assert.equal(assetRequests.at(-1).options.cache,"force-cache",
+            "the immutable binary fingerprint preserves the engine cache");
     }
     assert.equal(assetRequests.length,4);
     // Legacy browser compatibility: don't fetch the gzip sidecar if its
@@ -221,4 +221,18 @@ test("Safari, Chromium and Firefox stream the same gzip sidecar without cloning 
     ctx.DecompressionStream=undefined;
     assert.equal(await ctx.loadCompressed(new URL(url),{}),null);
     assert.equal(assetRequests.length,4,"unsupported browser never fetches gzip");
+});
+
+
+test("Push-capable WebKit retains its registration and installs the network-only worker",async()=>{
+    const begin=source.indexOf("async function enableOfflineCache() {");
+    const end=source.indexOf("// An already-running PWA",begin);
+    const registrations=[];
+    const context={isWebKitRuntime:true,currentVersion:"12345678901234567890",URL,console,
+        window:{isSecureContext:true,PushManager:{},Notification:{requestPermission(){}}},
+        navigator:{serviceWorker:{getRegistration:async()=>{throw Error("must not unregister");},
+            register:async url=>registrations.push(url)}}};
+    vm.runInNewContext(source.slice(begin,end).replace("const cacheStartup=enableOfflineCache();","")+"\nthis.boot=()=>enableOfflineCache();",context);
+    assert.equal(await context.boot(),false);
+    assert.deepEqual(registrations,["./genycaster-sw.js?mode=push&v=12345678901234567890"]);
 });

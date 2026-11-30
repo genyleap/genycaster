@@ -22,6 +22,9 @@ add_custom_command(TARGET genycaster POST_BUILD
     VERBATIM)
 
 include("${CMAKE_CURRENT_LIST_DIR}/../ApplePush.cmake")
+if(NOT GENYCASTER_ENABLE_APPLE_PUSH)
+    include("${CMAKE_CURRENT_LIST_DIR}/../DesktopSessionPush.cmake")
+endif()
 
 # For repeated local Ninja builds, use the same real signing identity.
 # CI signs its finalized bundle separately after macdeployqt.
@@ -77,6 +80,11 @@ if(GENYCASTER_MACOS_LOCAL_SIGNING_IDENTITY)
                 "${GENYCASTER_MACOS_PUSH_PROFILE}"
                 "$<TARGET_BUNDLE_DIR:genycaster>/Contents/embedded.provisionprofile" VERBATIM)
         list(APPEND _genycasterSigningEntitlements --entitlements "${GENYCASTER_APPLE_PUSH_ENTITLEMENTS}")
+    endif()
+    if(TARGET genycaster_notify)
+        add_custom_command(TARGET genycaster POST_BUILD
+            COMMAND "${_genycasterCodesign}" --force --sign "${GENYCASTER_MACOS_LOCAL_SIGNING_IDENTITY}"
+                "$<TARGET_BUNDLE_DIR:genycaster>/Contents/MacOS/GenycasterNotify" VERBATIM)
     endif()
     add_custom_command(TARGET genycaster POST_BUILD
         COMMAND "${_genycasterCodesign}" --force ${_genycasterSigningEntitlements}
