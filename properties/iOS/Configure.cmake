@@ -26,6 +26,15 @@ endif()
 # Ninja does not process XCODE_ATTRIBUTE_TARGETED_DEVICE_FAMILY. Write the
 # device families into the actual plist, while preserving existing Qt keys.
 set(_genyDeviceMetadata "")
+# iOS 14+ supports a declarative launch screen without a storyboard or
+# image assets. Without a launch configuration, modern iPhones can run
+# the app in a legacy letterboxed viewport. Ninja does not generate this
+# Info.plist entry as Xcode does. Preserve a valid explicit configuration.
+if(NOT _genyInfo MATCHES "<key>UILaunchScreen</key>" AND
+   NOT _genyInfo MATCHES "<key>UILaunchStoryboardName</key>" AND
+   NOT _genyInfo MATCHES "<key>UILaunchScreens</key>")
+    string(APPEND _genyDeviceMetadata "<key>UILaunchScreen</key><dict/>")
+endif()
 if(NOT _genyInfo MATCHES "<key>UIDeviceFamily</key>")
     string(APPEND _genyDeviceMetadata "<key>UIDeviceFamily</key><array><integer>1</integer><integer>2</integer></array>")
 endif()

@@ -1726,7 +1726,10 @@ Item {
                    : !root.phone && root.currentStep > 0
                    ? Theme.space4
                    : root.currentStep === 0 || root.currentStep === 7
-                   ? Math.max(root.phone ? 110 : 52, (stageScroll.height - stageLoader.implicitHeight) * 0.39)
+                   ? Math.max(Math.min(root.phone ? 110 : 52,
+                                      Math.max(Theme.space4, stageScroll.height
+                                               - stageLoader.implicitHeight - Theme.space5)),
+                              (stageScroll.height - stageLoader.implicitHeight) * 0.39)
                    : root.currentStep === 5
                    ? Math.max(96, (stageScroll.height - stageLoader.implicitHeight) * 0.38)
                    : root.phone && (root.currentStep === 3 || root.currentStep === 4)

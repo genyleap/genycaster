@@ -406,6 +406,8 @@ def main() -> None:
     assert "genycaster_ios_setup_boost_headers()" in root_cmake
     ios_package = Path("properties/iOS/Configure.cmake").read_text(encoding="utf-8")
     assert 'include("${CMAKE_CURRENT_LIST_DIR}/FFmpeg.cmake")' in ios_package
+    assert "<key>UILaunchScreen</key><dict/>" in ios_package
+    assert '<key>UILaunchStoryboardName</key>' in ios_package
     assert 'include("${CMAKE_CURRENT_LIST_DIR}/SimulatorEntitlements.cmake")' in ios_package
     ios_entitlements = Path("properties/iOS/SimulatorEntitlements.cmake").read_text(encoding="utf-8")
     assert 'if(_genySigningSdk MATCHES "^iphonesimulator")' in ios_entitlements

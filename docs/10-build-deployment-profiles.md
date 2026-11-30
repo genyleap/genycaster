@@ -87,6 +87,8 @@ XCFramework manifest. The executable uses bundle-relative runpaths for both
 Qt FFmpeg install-name layouts, without automatically generated SDK build-tree
 paths. The post-build step inspects actual Mach-O dependencies and signs the
 simulator frameworks and app inside-out, verifying the resulting signature.
+The iOS bundle declares a native launch screen in Info.plist when no explicit
+launch configuration exists, avoiding legacy iPhone viewport letterboxing.
 Ninja simulator builds also embed XML and DER simulated entitlements in the
 executable, using only the app's own Keychain group. These are not device
 provisioning entitlements. Physical device signing remains profile-managed.
