@@ -39,7 +39,7 @@ export async function createPgStore(connectionString, {poolFactory}={}) {
   // endpoints fail closed until the additive migration is applied and the
   // backend is restarted; the other account data remains available.
   const migrations=await pool.query(
-    'SELECT version FROM schema_migrations WHERE version IN (3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19)');
+    'SELECT version FROM schema_migrations WHERE version IN (3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20)');
   const versions=new Set(migrations.rows.map(row=>Number(row.version)));
   if (!versions.has(3)) {
     await pool.end();
@@ -76,8 +76,8 @@ export async function createPgStore(connectionString, {poolFactory}={}) {
   }
   return {
     close:()=>pool.end(),
-    createNotificationDelivery: key => cloudDevicesReady && versions.has(19)
-        ? createDeliveryStore(pool,createEndpointCipher(key),{buzzReady}) : null,
+    createNotificationDelivery: key => cloudDevicesReady && versions.has(19) && versions.has(20)
+        ? createDeliveryStore(pool,createEndpointCipher(key),{buzzReady,proofReady:true}) : null,
     proBillingReady:()=>proBillingReady,
     proMultiProtocolQuoteReady:()=>proMultiProtocolQuoteReady,
     proWalletReady:()=>proWalletReady,

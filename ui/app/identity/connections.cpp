@@ -1188,6 +1188,9 @@ void OpenProofConnectionsController::pushCloudRequest(const QString& path, const
 
 void OpenProofConnectionsController::finishNativePush(const QString& error)
 {
+    m_pushChallengeId.clear();
+    m_pushPendingRegistration.fill('\0');
+    m_pushPendingRegistration.clear();
     m_pushOperation.clear();
     m_pushPreferences.insert(QStringLiteral("busy"),false);
     m_pushPreferences.insert(QStringLiteral("error"),error);
@@ -1336,6 +1339,18 @@ void OpenProofConnectionsController::pollPushOperation()
         return;
     }
     if(m_pushOperation!=QStringLiteral("enable")&&m_pushOperation!=QStringLiteral("preferences"))return;
+    if(!m_pushChallengeId.isEmpty()){
+        if(QDateTime::currentMSecsSinceEpoch()>=m_pushDeadline){finishNativePush(QStringLiteral("registration_failed"));return;}
+        const auto challenge=QJniObject::fromString(m_pushChallengeId);
+        const auto secret=QJniObject::callStaticObjectMethod(java,"takeProof","(Ljava/lang/String;)Ljava/lang/String;",challenge.object<jstring>()).toString();
+        if(secret.isEmpty())return;
+        const auto subscription=QJsonDocument::fromJson(m_pushPendingRegistration).object();
+        const QJsonObject body{{QStringLiteral("id"),m_pushChallengeId},{QStringLiteral("secret"),secret},{QStringLiteral("subscription"),subscription}};
+        m_pushChallengeId.clear();
+        pushCloudRequest(QStringLiteral("confirm"),QStringLiteral("POST"),body,
+            [this](int status,const QJsonObject& result){finishPushRegistration(status,result);});
+        return;
+    }
     const auto raw=QJniObject::callStaticObjectMethod(java,"takeToken","()Ljava/lang/String;").toString();
     if(raw.isEmpty()){
         if(QDateTime::currentMSecsSinceEpoch()>=m_pushDeadline)finishNativePush(QStringLiteral("registration_failed"));
@@ -1348,25 +1363,42 @@ void OpenProofConnectionsController::pollPushOperation()
             m_pushPreferences.insert(QStringLiteral("permission"),QStringLiteral("denied"));
         finishNativePush(QStringLiteral("registration_failed"));return;
     }
-    const auto selected=m_pushRequestedKinds;
-    pushCloudRequest(QStringLiteral("subscriptions"),QStringLiteral("POST"),
-        {{QStringLiteral("transport"),QStringLiteral("fcm")},{QStringLiteral("endpoint"),endpoint},
-         {QStringLiteral("kinds"),QJsonArray::fromStringList(selected)}},
-        [this,selected](int status,const QJsonObject& result){
-            const auto id=result.value(QStringLiteral("id")).toString();
-            const auto ctx=QNativeInterface::QAndroidApplication::context();
-            const auto value=QJniObject::fromString(id);
-            const bool bound=status==200&&!id.isEmpty()&&QJniObject::callStaticMethod<jboolean>(
-                "com/genyleap/genycaster/GenyPush","bind","(Landroid/content/Context;Ljava/lang/String;)Z",ctx.object(),value.object<jstring>());
-            if(bound){
-                m_pushSubscriptionId=id;
-                m_pushPreferences.insert(QStringLiteral("enabled"),true);
-                m_pushPreferences.insert(QStringLiteral("registered"),true);
-                m_pushPreferences.insert(QStringLiteral("permission"),QStringLiteral("granted"));
-                m_pushPreferences.insert(QStringLiteral("kinds"),selected);
-            }
-            finishNativePush(bound?QString{}:QStringLiteral("registration_failed"));
-        });
+    const QJsonObject subscription{{QStringLiteral("transport"),QStringLiteral("fcm")},
+        {QStringLiteral("endpoint"),endpoint},{QStringLiteral("kinds"),QJsonArray::fromStringList(m_pushRequestedKinds)}};
+    m_pushPendingRegistration=QJsonDocument(subscription).toJson(QJsonDocument::Compact);
+    pushCloudRequest(QStringLiteral("subscriptions"),QStringLiteral("POST"),subscription,
+        [this](int status,const QJsonObject& result){finishPushRegistration(status,result);});
+#endif
+}
+
+void OpenProofConnectionsController::finishPushRegistration(int status,const QJsonObject& result)
+{
+#if defined(Q_OS_ANDROID) && defined(GENYCASTER_ANDROID_FCM)
+    if(status==202) {
+        static const QRegularExpression uuid{QStringLiteral("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")};
+        const auto id=result.value(QStringLiteral("challengeId")).toString();
+        if(uuid.match(id).hasMatch()){
+            m_pushChallengeId=id;
+            m_pushDeadline=QDateTime::currentMSecsSinceEpoch()+65'000;
+            return;
+        }
+    }
+    const auto id=result.value(QStringLiteral("id")).toString();
+    const auto ctx=QNativeInterface::QAndroidApplication::context();
+    const auto value=QJniObject::fromString(id);
+    const bool bound=status==200&&!id.isEmpty()&&QJniObject::callStaticMethod<jboolean>(
+        "com/genyleap/genycaster/GenyPush","bind","(Landroid/content/Context;Ljava/lang/String;)Z",ctx.object(),value.object<jstring>());
+    if(bound){
+        m_pushSubscriptionId=id;
+        m_pushPreferences.insert(QStringLiteral("enabled"),true);
+        m_pushPreferences.insert(QStringLiteral("registered"),true);
+        m_pushPreferences.insert(QStringLiteral("permission"),QStringLiteral("granted"));
+        m_pushPreferences.insert(QStringLiteral("kinds"),m_pushRequestedKinds);
+    }
+    finishNativePush(bound?QString{}:QStringLiteral("registration_failed"));
+#else
+    Q_UNUSED(status);
+    Q_UNUSED(result);
 #endif
 }
 
@@ -1376,6 +1408,9 @@ void OpenProofConnectionsController::clearPushPreferences()
     ++m_pushSerial;
     cancelNetworkReply(m_pushRequest,this);
     m_pushSubscriptionId.clear();
+    m_pushChallengeId.clear();
+    m_pushPendingRegistration.fill('\0');
+    m_pushPendingRegistration.clear();
     m_pushOperation.clear();
     m_pushPreferences.clear();
 #if defined(Q_OS_WASM)

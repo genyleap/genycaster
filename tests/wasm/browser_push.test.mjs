@@ -5,11 +5,11 @@ import {deployment} from '../../ui/wasm/deployment_config.mjs';
 const id='11111111-2222-4333-8444-555555555555';
 function fixture() {
     let local=null,remote=null,sub=null,permission='default',prompts=0,subject='farcaster:42';
-    const calls=[];
+    const calls=[];let listener;const secret='B'.repeat(43);
     const environment={isSecureContext:true,location:{origin:deployment.publicOrigin,href:deployment.publicOrigin+'/genycaster.html'},
         PushManager:function(){},indexedDB:{},atob:globalThis.atob,
         Notification:{get permission(){return permission;},requestPermission(){prompts++;permission='granted';return Promise.resolve(permission);}},
-        navigator:{serviceWorker:{getRegistration:async()=>({active:{},pushManager:{
+        navigator:{serviceWorker:{addEventListener:(name,fn)=>{listener=fn;},getRegistration:async()=>({active:{},pushManager:{
             getSubscription:async()=>sub,
             subscribe:async()=>sub={toJSON:()=>({endpoint:'https://fcm.googleapis.com/fcm/send/test',keys:{p256dh:'test',auth:'test'}}),
                 unsubscribe:async()=>{sub=null;return true;}}
@@ -22,7 +22,15 @@ function fixture() {
         if(path.endsWith('/push/subscriptions')&&options.method==='POST'){
             assert.equal(options.headers['x-genycaster-csrf'],'a'.repeat(43));
             const input=JSON.parse(options.body);assert.equal(input.transport,'webpush');
+            if(!remote){
+                listener({source:{scriptURL:deployment.publicOrigin+'/genycaster-sw.js'},data:{type:'genycaster-push-proof',id,secret}});
+                return Response.json({challengeId:id},{status:202});
+            }
             remote={id,kinds:input.kinds};return Response.json({id});
+        }
+        if(path.endsWith('/push/confirm')){
+            const input=JSON.parse(options.body);assert.equal(input.id,id);assert.equal(input.secret,secret);
+            remote={id,kinds:input.subscription.kinds};return Response.json({id});
         }
         if(path.includes('/push/subscriptions?id=')){remote=null;return Response.json({revoked:true});}
         if(path.includes('/push/target?'))return Response.json({target:{kind:'cast',id:'0x'+'a'.repeat(40)}});

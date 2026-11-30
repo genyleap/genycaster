@@ -47,3 +47,15 @@ test('worker drains bounded batches and prunes without a UI process',async()=>{
     await runNotificationWorker(runtime,{signal:controller.signal,onMetric:m=>{assert.equal(m.processed,16);controller.abort();}});
     assert.equal(prunes,1);assert.equal(leases,19);
 });
+
+test('ingestion preserves all rows across bounded transactional batches',async()=>{
+    const controller=new AbortController(),batches=[];
+    const events=Array.from({length:251},(_,i)=>({eventId:'event:'+i,occurredAt:now-1000}));
+    const store={sourceOwners:async()=>[owner],ingest:async(o,source,cursor,next,rows)=>{
+        assert.equal(cursor,'');batches.push({next,count:rows.length});
+        if(batches.length===3)controller.abort();return true;
+    }};
+    await runNotificationIngestion(store,[{name:'farcaster-indexed-v2',network:'farcaster',issuer:owner.issuer,
+        read:async()=>({events,covered:true})}],{signal:controller.signal,now:()=>now});
+    assert.deepEqual(batches,[{next:'',count:100},{next:'',count:100},{next:String(now),count:51}]);
+});

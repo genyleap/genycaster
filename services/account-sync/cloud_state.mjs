@@ -630,7 +630,7 @@ export function createCloudHandler({store, issuer, fetchImpl=globalThis.fetch,
       'streak','streak/cast','streak/preferences','streak/leaderboard','profile_activity',
       'muted_profiles','sticker_packs','feedback','buzz','buzz/preferences','buzz/inbox','buzz/ack',
       'pro/wallet/challenge','pro/wallet/verify','pro/wallets',
-      'session','session/challenge','session/proof','session/device/challenge','session/device/proof','session/device/revoke','swap/quote','push/subscriptions','push/active','push/config','push/current','push/target'].includes(entity)) {
+      'session','session/challenge','session/proof','session/device/challenge','session/device/proof','session/device/revoke','swap/quote','push/subscriptions','push/active','push/config','push/current','push/target','push/confirm'].includes(entity)) {
       respond(response,404,{error:'not_found'});return true;
     }
     // Internal signed, read-only entitlement check for the separate Media
@@ -806,7 +806,7 @@ export function createCloudHandler({store, issuer, fetchImpl=globalThis.fetch,
     try {
       // A device-scoped cloud cookie is mandatory. The transport is disabled
       // until the deployment supplies both the store and a validated adapter.
-      if(entity==='push/subscriptions' || entity==='push/active' || entity==='push/config' || entity==='push/current' || entity==='push/target') {
+      if(entity==='push/subscriptions' || entity==='push/active' || entity==='push/config' || entity==='push/current' || entity==='push/target' || entity==='push/confirm') {
         if(!owner.cookieAuth || owner.authSource!=='device' || !owner.deviceKey) {
           respond(response,403,{error:'verified_device_required'});return true;
         }
@@ -843,18 +843,39 @@ export function createCloudHandler({store, issuer, fetchImpl=globalThis.fetch,
           try {wakeEnvelope(id);} catch {respond(response,400,{error:'invalid_subscription_id'});return true;}
           respond(response,200,{active:await ledger.active(owner,sessionHash,id)});return true;
         }
-        if(entity==='push/subscriptions' && request.method==='POST') {
+        if((entity==='push/subscriptions'||entity==='push/confirm') && request.method==='POST') {
           if(!String(request.headers['content-type']||'').startsWith('application/json')) {
             respond(response,415,{error:'unsupported_media_type'});return true;
           }
           const raw=await readBody(request,8192);
           let subscription;
-          try {subscription=normalizeSubscription(raw);} catch {respond(response,400,{error:'invalid_subscription'});return true;}
+          try {subscription=normalizeSubscription(entity==='push/confirm'?raw?.subscription:raw);} catch {respond(response,400,{error:'invalid_subscription'});return true;}
           try {
-            const id=await ledger.register(owner,sessionHash,subscription,notificationDelivery.validateEndpoint);
+            const confirming=entity==='push/confirm';
+            if(confirming && (Object.keys(raw).sort().join(',')!=='id,secret,subscription'
+                ||typeof raw.secret!=='string'||!/^[A-Za-z0-9_-]{43}$/.test(raw.secret))) {
+              respond(response,400,{error:'invalid_endpoint_proof'});return true;
+            }
+            if(confirming)try {wakeEnvelope(raw.id);}catch{respond(response,400,{error:'invalid_endpoint_proof'});return true;}
+            const id=await ledger.register(owner,sessionHash,subscription,notificationDelivery.validateEndpoint,
+                confirming?{id:raw.id,secret:raw.secret}:undefined);
             respond(response,200,{id});
           } catch(error) {
-            if(error?.code==='23505') respond(response,409,{error:'subscription_conflict'});
+            if(error?.message==='endpoint_proof_required'&&entity==='push/subscriptions') {
+              try {
+                if(typeof notificationDelivery.sendProof!=='function')throw Error('transport_unavailable');
+                const challenge=await ledger.beginProof(owner,sessionHash,subscription,notificationDelivery.validateEndpoint);
+                const outcome=await notificationDelivery.sendProof(subscription.transport,subscription.endpoint,
+                    wakeEnvelope(challenge.id,'prove:'+challenge.secret));
+                if(outcome!=='delivered')throw Error('transport_unavailable');
+                respond(response,202,{challengeId:challenge.id});
+              }catch(proofError){
+                respond(response,proofError?.message==='endpoint_proof_limit'?429:503,
+                    {error:proofError?.message==='endpoint_proof_limit'?'endpoint_proof_limit':'push_unavailable'});
+              }
+            }else if(error?.message==='invalid_endpoint_proof'||error?.message==='endpoint_proof_required')
+              respond(response,403,{error:'invalid_endpoint_proof'});
+            else if(error?.code==='23505') respond(response,409,{error:'subscription_conflict'});
             else if(error?.message==='transport_unavailable') respond(response,503,{error:'transport_unavailable'});
             else if(error?.message==='invalid_notification_owner') respond(response,401,{error:'authentication_required'});
             else respond(response,503,{error:'push_unavailable'});

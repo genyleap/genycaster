@@ -11,6 +11,7 @@ test('strict event schema and generic notification payload reject credential/URL
     assert.deepEqual(normalizeEvent(event),event);
     assert.throws(()=>normalizeEvent({...event,targetId:'https://outside.invalid'}));
     assert.throws(()=>normalizeEvent({...event,privateKey:'no'}));
+    assert.throws(()=>normalizeEvent({...event,eventId:'prove:'+'A'.repeat(43)}));
     assert.throws(()=>normalizeEvent({...event,occurredAt:Date.now()+600_000}));
     assert.throws(()=>normalizeSubscription({...subscription,issuer:'untrusted'}));
     assert.throws(()=>normalizeSubscription({...subscription,kinds:['reply','reply']}));

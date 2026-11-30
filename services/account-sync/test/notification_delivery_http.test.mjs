@@ -12,11 +12,18 @@ async function exercise(enabled,run) {
         cloudDevicesReady:()=>true,
         getSession:async h=>h===hash?{issuer,subject:'farcaster:42',csrf_token:csrf,auth_source:'device',device_key:'c'.repeat(64)}:null
     };
+    const secret='C'.repeat(43);let challengeIssued=false;
     const delivery={store:{
-        register:async(o,h,v,validate)=>{calls.push(['register',o.subject,h]);assert.equal(validate(v.transport,v.endpoint),true);return id;},
+        register:async(o,h,v,validate,proof)=>{
+            assert.equal(validate(v.transport,v.endpoint),true);
+            if(!proof)throw Error('endpoint_proof_required');
+            if(!challengeIssued||proof.id!==id||proof.secret!==secret)throw Error('invalid_endpoint_proof');
+            challengeIssued=false;calls.push(['register',o.subject,h]);return id;
+        },
+        beginProof:async()=>({id,secret}),
         active:async(o,h,i)=>{calls.push(['active',o.subject,h]);return i===id;},
         revoke:async(o,h,i)=>{calls.push(['revoke',o.subject,h]);return i===id;}
-    },validateEndpoint:(t,e)=>t==='fcm'&&e==='test-opaque'};
+    },validateEndpoint:(t,e)=>t==='fcm'&&e==='test-opaque',sendProof:async(t,e,wake)=>{assert.equal(wake.eventId,'prove:'+secret);challengeIssued=true;return 'delivered';}};
     const server=createAccountApi({catalogUrl:issuer+'/catalog',issuer,store,publicOrigin:origin,
         notificationDelivery:enabled?delivery:null,fetchImpl:async()=>new Response('{}',{status:401})});
     await new Promise(r=>server.listen(0,'127.0.0.1',r));
@@ -41,7 +48,13 @@ test('push HTTP resolves owner only from device cookie, requires CSRF and same o
         assert.equal((await req('push/active?id=https://evil.invalid')).status,400);
         assert.equal((await req('push/events','POST',data)).status,404);
         const registered=await req('push/subscriptions','POST',data);
-        assert.equal(registered.status,200);assert.deepEqual(await registered.json(),{id});
+        assert.equal(registered.status,202);assert.deepEqual(await registered.json(),{challengeId:id});
+        assert.equal((await req('push/confirm','POST',{id,secret:'D'.repeat(43),subscription:data})).status,403);
+        const proof={id,secret:'C'.repeat(43),subscription:data};
+        assert.equal((await req('push/confirm','POST',proof,{'x-genycaster-csrf':'wrong'})).status,401);
+        const confirmed=await req('push/confirm','POST',proof);
+        assert.equal(confirmed.status,200);assert.deepEqual(await confirmed.json(),{id});
+        assert.equal((await req('push/confirm','POST',proof)).status,403);
         assert.deepEqual(await (await req('push/active?id='+id)).json(),{active:true});
         assert.deepEqual(await (await req('push/subscriptions?id='+id,'DELETE')).json(),{revoked:true});
         assert.deepEqual(calls,[['register','farcaster:42',hash],['active','farcaster:42',hash],['revoke','farcaster:42',hash]]);

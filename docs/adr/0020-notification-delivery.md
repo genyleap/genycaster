@@ -1,6 +1,6 @@
 # ADR 0020 — Notification delivery independent of the UI process
 
-**Status:** Accepted implementation direction for [#40](https://github.com/genyleap/genycaster/issues/40). Stage 3 source implementation; not production-qualified.
+**Status:** Accepted implementation direction for [#40](https://github.com/genyleap/genycaster/issues/40). Stage 4 source implementation; not production-qualified.
 
 ## Decision
 
@@ -10,7 +10,7 @@ The account service derives the exact issuer, protocol subject and device sessio
 
 Trusted ingestion uses source-scoped compare-and-swap cursors, canonical event IDs, idempotent inserts and per-subscription category filtering. The delivery ledger uses bounded leases and capped exponential retry. Adapters must implement transport-specific endpoint validation, TLS, request cancellation, expiration handling, and provider response classification. The version-2 wake envelope contains only the opaque subscription UUID and canonical event ID; version 1 remains readable. The authenticated target endpoint resolves the event to an inbox, cast or profile only for the matching live device subscription. No actor, cast text, account identity, signer or arbitrary URL is sent to the lock screen.
 
-Migration 019 remains unapplied to production. No public endpoint can inject a social event. Server adapters exist for FCM HTTP v1, APNs HTTP/2, VAPID Web Push and WNS raw delivery. Accepted GenyBuzz events enter the delivery outbox transactionally. A standalone worker now composes the adapters, leases deliveries and runs scheduled pruning. A bounded ingestion loop reads separately configured Farcaster and HyperSnap indexed notification sources with exact network and issuer binding, canonical event identities and compare-and-swap cursors. This is best-effort polling, not a lossless event stream; five-minute freshness, bounded pages and sequential account batches require throughput and provider-contract qualification before rollout. Conversation events are not yet normalized.
+Migrations 019 and 020 remain unapplied to production. Migration 020 deliberately retires any pre-proof subscriptions; no deployed push subscriptions are expected. A new opt-in is required after migration. No public endpoint can inject a social event. Server adapters exist for FCM HTTP v1, APNs HTTP/2, VAPID Web Push and WNS raw delivery. Accepted GenyBuzz events enter the delivery outbox transactionally. A standalone worker now composes the adapters, leases deliveries and runs scheduled pruning. A bounded ingestion loop reads separately configured Farcaster and HyperSnap indexed notification sources with exact network and issuer binding, canonical event identities and compare-and-swap cursors. This is best-effort polling, not a lossless event stream; five-minute freshness, bounded pages and four-way account concurrency require throughput and provider-contract qualification before rollout. Conversation events are not yet normalized.
 
 ## Configuration and process separation
 
@@ -22,13 +22,13 @@ Android FCM packaging is opt-in through GENYCASTER_ANDROID_FCM_RESOURCES, pointi
 
 | Target | Source implementation | Remaining |
 | --- | --- | --- |
-| Android | Optional native FCM service, permission activity, local subscription gate, token refresh, generic alert and authenticated click routing | Endpoint-possession proof, Android SDK build, signed physical-device qualification |
-| WASM/PWA | Browser permission, subscription/preferences, service worker, local subscription gate, authenticated target resolution and warm/cold activation | Endpoint-possession proof, full WASM build and real browser/device qualification |
+| Android | Optional native FCM service, permission activity, local subscription gate, token refresh, generic alert and authenticated click routing | Endpoint proof is implemented in source; Android SDK build, signed physical-device qualification |
+| WASM/PWA | Browser permission, subscription/preferences, service worker, local subscription gate, authenticated target resolution and warm/cold activation | Endpoint proof is implemented in source; full WASM build and real browser/device qualification |
 | iOS/macOS | APNs sender; process-alive Qt fallback on macOS | Native registration, entitlement/provisioning, permission, cold/warm activation integration |
 | Windows | WNS sender and process-alive Qt tray fallback | Native channel registration, packaging/COM activation and qualification |
 | Linux | Process-alive Qt tray fallback | Independent opt-in session receiver and activation |
 
-Desktop fallback is not remote push and cannot wake a terminated process. Generic lock-screen content is fixed; configurable privacy remains open. Native platform integration, proof of endpoint ownership, provider credentials, operational key rotation, ingestion capacity and live provider contracts remain release blockers.
+Desktop fallback is not remote push and cannot wake a terminated process. Generic lock-screen content is fixed; configurable privacy remains open. Native platform integration, proof of endpoint ownership for Apple/Windows/Linux, provider credentials, operational key rotation, ingestion capacity and live provider contracts remain release blockers.
 
 Native push is subject to OS permissions, force-stop/force-quit, power policies, connectivity, platform services and packaging. Never promise delivery under every termination mode. The release gate requires real signed artifacts, physical-device background/termination and activation tests, denied permission, account switch, logout, revocation, rotation, offline/retry, duplicate and privacy tests, plus measured CPU and battery behavior. Do not add a foreground service solely to simulate push.
 
@@ -43,3 +43,11 @@ Provider contracts: [FCM HTTP v1](https://firebase.google.com/docs/cloud-messagi
 ## Stage 3 verification
 
 Worker/ingestion, WNS adapter and browser subscription/activation fixtures exercise the source implementation without live transport credentials. The lifecycle and authenticated target scenario was exercised using embedded PostgreSQL with the restricted API role. These are development checks, not signed device acceptance. No production migration, deployment or full release CI has been run.
+
+## Stage 4 — Endpoint ownership and native boundaries
+
+The API requires schema 020 and a one-time endpoint possession challenge for new or changed FCM/Web Push destinations. A challenge is bound to the verified device, session, issuer, subject, transport and exact normalized registration request. Its random 256-bit secret is transmitted only via the destination, stored only as a digest in PostgreSQL, and expires after 90 seconds. The API returns only the challenge identifier. Confirmation consumes the proof atomically in the registration transaction; failed or replayed proofs cannot create a subscription. Existing unchanged destinations can update categories without re-proving. Pending challenges are rate-limited by device and endpoint, and pruned. The browser displays a generic verification notice to respect user-visible Web Push; secrets are never placed in system notification text or activation URLs. FCM consumes the challenge in the existing native service without opening Qt. The server rejects enrollment for other transports until their possession protocol and receiver exist.
+
+The client architecture is C++/Qt-first: preferences, account/session validation, authenticated registration and routing stay in Qt/C++. Android Java is restricted to the system lifecycle boundary (FCM callbacks, OS permission, notification display, receipt handoff), so the scene graph need not start for a background message. Avoid importing a second general-purpose application runtime to replace this small bridge. Apple needs native UserNotifications/APNs integration, Windows can use C++/WinRT, and Linux can use Qt Core/DBus without Qt Quick. These are not completed adapters.
+
+Indexed polling now ingests all fetched fresh events in bounded batches of 100 and processes up to four accounts concurrently per source. This removes truncation within the fetched window but does not guarantee lossless delivery beyond the five-page limit; capacity testing is still required. Private conversation notifications require a real authenticated conversation event source and are not synthesized from public cast activity.

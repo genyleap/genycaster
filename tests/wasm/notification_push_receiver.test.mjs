@@ -64,3 +64,20 @@ test('click rechecks subscription and restores only the canonical application',a
     await retired.fire('push',{data:{text:()=>JSON.stringify(wake)}});
     assert.equal(retired.shown.length,0);assert.equal(retired.requests.length,0);
 });
+
+test('verification wakes deliver proof only to same-origin app windows and never to notification data',async()=>{
+    const secret='A'.repeat(43),messages=[];
+    const f=fixture(true,[{url:'https://example.test/genycaster.html',postMessage:m=>messages.push(m)},
+        {url:'https://example.test/elsewhere.html',postMessage:()=>{throw Error('wrong page');}},
+        {url:'https://evil.test/genycaster.html',postMessage:()=>{throw Error('wrong origin');}}]);
+    const proof={...wake,eventId:'prove:'+secret};
+    await f.fire('push',{data:{text:()=>JSON.stringify(proof)}});
+    assert.equal(messages.length,1);
+    assert.equal(messages[0].id,wake.subscriptionId);
+    assert.equal(messages[0].secret,secret);
+    assert.equal(f.requests.length,0);
+    assert.equal(f.shown.length,1);
+    assert.ok(!JSON.stringify(f.shown).includes(secret));
+    await f.fire('notificationclick',{notification:{data:proof,close(){}}});
+    assert.equal(f.opened.length,0);
+});

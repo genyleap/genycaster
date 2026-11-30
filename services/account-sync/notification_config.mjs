@@ -22,11 +22,15 @@ export async function loadNotificationConfiguration(path,accountStore,deployment
             issuer:source.network==='farcaster'?deployment.openProofIssuer:'hypersnap:native-registry',
             origin:source.origin,apiKey:source.apiKey??''});
     });
-    if(new Set(config.enrollment).size!==config.enrollment.length||config.enrollment.some(t=>!runtime.transports.includes(t)))
+    if(new Set(config.enrollment).size!==config.enrollment.length||config.enrollment.some(t=>!['fcm','webpush'].includes(t)||!runtime.transports.includes(t)))
         throw Error('invalid_notification_enrollment');
     const enabled=Object.freeze([...config.enrollment]);
     // Enrollment can remain disabled while testing transport credentials.
     return {runtime,sources,api:Object.freeze({store:runtime.store,
         validateEndpoint:(transport,endpoint)=>enabled.includes(transport)&&runtime.validateEndpoint(transport,endpoint),
+        sendProof:async(transport,endpoint,wake)=>{
+            if(!enabled.includes(transport))return 'terminal';
+            return runtime.senders[transport](endpoint,wake,{signal:AbortSignal.timeout(12000)});
+        },
         transports:enabled,webPushPublicKey:enabled.includes('webpush')?runtime.webPushPublicKey:null})};
 }

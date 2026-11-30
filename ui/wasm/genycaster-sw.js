@@ -175,7 +175,7 @@ async function localPushBinding() {
     });}finally{db.close();}
 }
 async function notificationStillActive(value) {
-    if(!notificationWake(value))return false;
+    if(!notificationWake(value)||value.eventId?.startsWith("prove:"))return false;
     try {
         if((await localPushBinding())?.id!==value.subscriptionId)return false;
         const url=new URL("/api/v1/cloud/push/active",self.location.origin);
@@ -193,6 +193,23 @@ self.addEventListener("push",event=>{
             if(typeof raw!=="string" || raw.length>320)return;
             wake=JSON.parse(raw);
         }catch{return;}
+        if(notificationWake(wake)&&wake.version===2&&wake.eventId.startsWith("prove:")){
+            const secret=wake.eventId.slice(6);
+            if(!/^[A-Za-z0-9_-]{43}$/.test(secret))return;
+            const app=new URL("genycaster.html",self.registration.scope);
+            const windows=await self.clients.matchAll({type:"window",includeUncontrolled:true});
+            for(const client of windows){
+                const url=new URL(client.url);
+                if(url.origin===app.origin&&url.pathname===app.pathname)
+                    client.postMessage({type:"genycaster-push-proof",id:wake.subscriptionId,secret});
+            }
+            // Web Push requires a user-visible notification. Never place
+            // the challenge secret in notification data or activation URLs.
+            await self.registration.showNotification("Genycaster",{
+                body:"Verifying notification setup.",tag:"genycaster-push-verification",renotify:false
+            });
+            return;
+        }
         if(!await notificationStillActive(wake))return;
         await self.registration.showNotification("Genycaster",{
             body:"You have new activity.",tag:"genycaster-inbox",data:wake,renotify:false

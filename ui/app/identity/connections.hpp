@@ -505,6 +505,9 @@ private:
     void pushCloudRequest(const QString& path, const QString& verb, const QJsonObject& body,
                           std::function<void(int,const QJsonObject&)> done);
     void finishNativePush(const QString& error = {});
+    void finishPushRegistration(int status, const QJsonObject& result);
+    QByteArray m_pushPendingRegistration{};
+    QString m_pushChallengeId{};
     QPointer<QNetworkReply> m_pushRequest{};
     QStringList m_pushRequestedKinds{};
     QString m_pushSubscriptionId{};

@@ -15,6 +15,8 @@ import com.google.firebase.FirebaseApp;
 import com.google.firebase.messaging.FirebaseMessaging;
 import org.json.JSONObject;
 import java.util.Map;
+import java.util.LinkedHashMap;
+import android.os.SystemClock;
 
 /** Native, opt-in notification state. No Qt runtime or account credentials. */
 public final class GenyPush {
@@ -23,6 +25,13 @@ public final class GenyPush {
     private static final int ALERT=19040;
     private static int generation=0;
     private static String result="";
+    private static long proofUntil=0;
+    private static final Map<String,String> proofs=new LinkedHashMap<>();
+    public static synchronized String takeProof(String id) {
+        if(SystemClock.elapsedRealtime()>proofUntil){proofs.clear();return "";}
+        String secret=proofs.remove(id);
+        return secret==null?"":secret;
+    }
     private GenyPush() {}
     static SharedPreferences prefs(Context c) {return c.getSharedPreferences(PREFS,Context.MODE_PRIVATE);}
     static boolean uuid(String id){return id!=null&&id.matches("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}");}
@@ -46,11 +55,12 @@ public final class GenyPush {
     public static synchronized boolean bind(Context c,String id) {
         if(!uuid(id)||!permitted(c))return false;
         boolean saved=prefs(c).edit().putString("subscription",id).putBoolean("rotation",false).commit();
+        if(saved){proofUntil=0;proofs.clear();}
         if(saved)try{FirebaseMessaging.getInstance().setAutoInitEnabled(true);}catch(Exception ignored){}
         return saved;
     }
     public static synchronized void clear(Context c) {
-        generation++;result="";
+        generation++;result="";proofUntil=0;proofs.clear();
         prefs(c).edit().clear().commit();
         NotificationManager manager=c.getSystemService(NotificationManager.class);
         if(manager!=null)manager.cancel(ALERT);
@@ -65,7 +75,7 @@ public final class GenyPush {
     }
     public static synchronized boolean acquire(Activity a,boolean requestPermission) {
         if(!available(a))return false;
-        final int current=++generation;result="";
+        final int current=++generation;result="";proofs.clear();proofUntil=0;
         a.runOnUiThread(()->{
             if(requestPermission&&!permitted(a)&&Build.VERSION.SDK_INT>=33) {
                 Intent intent=new Intent(a,GenyPushPermissionActivity.class);
@@ -84,7 +94,7 @@ public final class GenyPush {
                 synchronized(GenyPush.class) {
                     if(current!=generation)return;
                     if(!task.isSuccessful()||task.getResult()==null){result="{\"error\":\"registration_failed\"}";return;}
-                    try{result=new JSONObject().put("endpoint",task.getResult()).put("permission","granted").toString();}
+                    try{proofUntil=SystemClock.elapsedRealtime()+90000;result=new JSONObject().put("endpoint",task.getResult()).put("permission","granted").toString();}
                     catch(Exception e){result="{\"error\":\"registration_failed\"}";}
                 }
             });
@@ -93,6 +103,13 @@ public final class GenyPush {
     public static synchronized String takeToken() {String value=result;result="";return value;}
     static synchronized void receive(Context c,Map<String,String> data) {
         String id=data.get("subscriptionId"),event=data.get("eventId"),version=data.get("version");
+        if("inbox-wake".equals(data.get("kind"))&&"2".equals(version)&&uuid(id)&&event!=null&&event.startsWith("prove:")){
+            if(SystemClock.elapsedRealtime()<=proofUntil&&permitted(c)&&event.substring(6).matches("[A-Za-z0-9_-]{43}")){
+                if(proofs.size()>=8)proofs.remove(proofs.keySet().iterator().next());
+                proofs.put(id,event.substring(6));
+            }
+            return;
+        }
         if(!"inbox-wake".equals(data.get("kind"))||!uuid(id)||!id.equals(binding(c))
             ||!permitted(c)||(!"1".equals(version)&&!("2".equals(version)&&eventId(event))))return;
         channel(c);

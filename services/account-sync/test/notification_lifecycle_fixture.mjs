@@ -19,7 +19,13 @@ export async function exerciseNotificationLifecycle(pool) {
     try {
         await account.enrollCloudDevice(owner,deviceKey);
         await account.createSession({...owner,deviceKey,authSource:'device'},old,csrf());
-        const id=await ledger.register(owner,old,subscription,validate);
+        await assert.rejects(ledger.register(owner,old,subscription,validate),/endpoint_proof_required/);
+        const proof=await ledger.beginProof(owner,old,subscription,validate);
+        await assert.rejects(ledger.beginProof(owner,old,subscription,validate),/endpoint_proof_limit/);
+        await assert.rejects(ledger.register(owner,old,subscription,validate,{...proof,secret:'A'.repeat(43)}),/invalid_endpoint_proof/);
+        await assert.rejects(ledger.register(owner,old,{...subscription,kinds:['reply']},validate,proof),/invalid_endpoint_proof/);
+        const id=await ledger.register(owner,old,subscription,validate,proof);
+        await assert.rejects(ledger.register(owner,old,subscription,validate,proof),/invalid_endpoint_proof/);
         const event={eventId:'reply:1',kind:'reply',occurredAt:Date.now(),targetKind:'cast',targetId:'0x'+'a'.repeat(40)};
         assert.equal(await ledger.register(owner,old,subscription,validate),id);
         assert.equal((await ledger.current(owner,old,'fcm')).id,id);
@@ -50,7 +56,10 @@ export async function exerciseNotificationLifecycle(pool) {
         await pool.query('UPDATE genybuzz_preferences SET enabled=false WHERE issuer=$1 AND subject=$2',[owner.issuer,owner.subject]);
         assert.equal(await ledger.destination(push),null);
         await ledger.settle(push,'terminal');
-        const rotated=await ledger.register(owner,fresh,{...subscription,endpoint:'test-'+token()},validate);
+        const replacement={...subscription,endpoint:'test-'+token()};
+        await assert.rejects(ledger.register(owner,fresh,replacement,validate),/endpoint_proof_required/);
+        const newProof=await ledger.beginProof(owner,fresh,replacement,validate);
+        const rotated=await ledger.register(owner,fresh,replacement,validate,newProof);
         assert.notEqual(rotated,id);assert.equal(await ledger.active(owner,fresh,id),false);
         assert.equal(await ledger.active(owner,fresh,rotated),true);
         await account.revokeCloudDevice(owner,deviceKey);

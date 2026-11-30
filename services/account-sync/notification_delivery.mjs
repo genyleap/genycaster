@@ -18,7 +18,7 @@ export function normalizeSubscription(input) {
 }
 export function normalizeEvent(event,now=Date.now()) {
     if(!exact(event,'eventId,kind,occurredAt,targetId,targetKind') || !kinds.includes(event.kind)
-        || typeof event.eventId!=='string' || !/^[A-Za-z0-9:_-]{1,192}$/.test(event.eventId)
+        || typeof event.eventId!=='string' || event.eventId.startsWith('prove:') || !/^[A-Za-z0-9:_-]{1,192}$/.test(event.eventId)
         || !Number.isSafeInteger(event.occurredAt) || event.occurredAt<0 || event.occurredAt>now+300_000
         || typeof event.targetId!=='string' || !['cast','profile','inbox'].includes(event.targetKind)
         || (event.targetKind==='cast' && !/^0x[0-9a-f]{40}$/.test(event.targetId))
@@ -60,9 +60,43 @@ const binding=r=>JSON.stringify([r.issuer,r.subject,r.id,r.transport]);
 const digest=(transport,endpoint)=>createHash('sha256').update(JSON.stringify([
     transport,transport==='webpush'?JSON.parse(endpoint).endpoint:endpoint])).digest('hex');
 
-export function createDeliveryStore(pool,cipher,{buzzReady=false}={}) {
+const sha=value=>createHash('sha256').update(value).digest('hex');
+const requestDigest=sub=>sha(JSON.stringify([sub.transport,sub.endpoint,sub.kinds]));
+const proofFormat=value=>typeof value==='string'&&/^[A-Za-z0-9_-]{43}$/.test(value);
+
+export function createDeliveryStore(pool,cipher,{buzzReady=false,proofReady=false}={}) {
     return {
-        async register(owner,sessionHash,input,validateEndpoint) {
+        async beginProof(owner,sessionHash,input,validateEndpoint) {
+            const sub=normalizeSubscription(input);
+            if(!proofReady||!validOwner(owner)||!['fcm','webpush'].includes(sub.transport)
+                ||validateEndpoint(sub.transport,sub.endpoint)!==true)
+                throw Error('transport_unavailable');
+            const id=randomUUID(),secret=randomBytes(32).toString('base64url');
+            const endpointDigest=digest(sub.transport,sub.endpoint);
+            const client=await pool.connect();
+            try {
+                await client.query('BEGIN');
+                const params=[sessionHash,owner.issuer,owner.subject];
+                const sql="SELECT device_key FROM account_sessions WHERE token_hash=$1 AND issuer=$2 AND subject=$3 AND expires_at>now() AND auth_source='device' AND device_key IS NOT NULL";
+                const session=await client.query(sql,params);
+                if(session.rowCount!==1)throw Error('invalid_notification_owner');
+                const key=session.rows[0].device_key;
+                const device=await client.query('SELECT public_key FROM cloud_device_credentials WHERE issuer=$1 AND subject=$2 AND public_key=$3 AND revoked_at IS NULL FOR UPDATE',[owner.issuer,owner.subject,key]);
+                if(device.rowCount!==1||(await client.query(sql,params)).rowCount!==1)throw Error('invalid_notification_owner');
+                // Limit challenges per device and per destination; never send a
+                // verification push to an endpoint owned by another session.
+                const conflict=await client.query('SELECT 1 FROM notification_subscriptions WHERE endpoint_digest=$1 AND session_hash<>$2',[endpointDigest,sessionHash]);
+                if(conflict.rowCount)throw Error('endpoint_proof_limit');
+                await client.query("DELETE FROM notification_endpoint_proofs WHERE expires_at<=now() AND (endpoint_digest=$1 OR (issuer=$2 AND subject=$3 AND device_key=$4 AND transport=$5))",
+                    [endpointDigest,owner.issuer,owner.subject,key,sub.transport]);
+                const row=await client.query("INSERT INTO notification_endpoint_proofs(id,issuer,subject,device_key,session_hash,transport,endpoint_digest,request_digest,proof_digest,expires_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,now()+interval '90 seconds') ON CONFLICT DO NOTHING",
+                    [id,owner.issuer,owner.subject,key,sessionHash,sub.transport,endpointDigest,requestDigest(sub),sha(secret)]);
+                if(row.rowCount!==1)throw Error('endpoint_proof_limit');
+                await client.query('COMMIT');
+                return {id,secret};
+            }catch(e){await client.query('ROLLBACK');throw e;}finally{client.release();}
+        },
+        async register(owner,sessionHash,input,validateEndpoint,proof) {
             if(!validOwner(owner)||! /^[0-9a-f]{64}$/.test(sessionHash||''))throw new Error('invalid_notification_owner');
             const sub=normalizeSubscription(input);
             // No URL/token transport is enabled until its adapter supplies a strict validator.
@@ -83,8 +117,21 @@ export function createDeliveryStore(pool,cipher,{buzzReady=false}={}) {
                 if(device.rowCount!==1||(await client.query(sessionSql,params)).rowCount!==1)
                     throw new Error('invalid_notification_owner');
                 const endpointDigest=digest(sub.transport,sub.endpoint);
-                const prior=await client.query('SELECT id,endpoint_digest FROM notification_subscriptions WHERE session_hash=$1 AND transport=$2',
+                const prior=await client.query('SELECT id,endpoint_digest,endpoint_encrypted FROM notification_subscriptions WHERE session_hash=$1 AND transport=$2',
                     [sessionHash,sub.transport]);
+                const previous=prior.rows[0];
+                const same=previous?.endpoint_digest===endpointDigest &&
+                    cipher.decrypt(previous.endpoint_encrypted,binding({...row,id:previous.id}))===sub.endpoint;
+                if(proofReady&&(!same||proof!==undefined)) {
+                    if(!proof||!proofFormat(proof.secret))throw Error('endpoint_proof_required');
+                    wakeEnvelope(proof.id);
+                    const consumed=await client.query(`DELETE FROM notification_endpoint_proofs
+                        WHERE id=$1 AND session_hash=$2 AND issuer=$3 AND subject=$4 AND device_key=$5
+                          AND transport=$6 AND request_digest=$7 AND proof_digest=$8 AND expires_at>now()`,
+                        [proof.id,sessionHash,owner.issuer,owner.subject,session.rows[0].device_key,
+                            sub.transport,requestDigest(sub),sha(proof.secret)]);
+                    if(consumed.rowCount!==1)throw Error('invalid_endpoint_proof');
+                }
                 if(prior.rows[0]?.endpoint_digest===endpointDigest) {
                     const existingId=prior.rows[0].id;
                     await client.query('UPDATE notification_subscriptions SET kinds=$2,endpoint_encrypted=$3 WHERE id=$1',
@@ -167,6 +214,7 @@ export function createDeliveryStore(pool,cipher,{buzzReady=false}={}) {
             }catch(e){await client.query('ROLLBACK');throw e;}finally{client.release();}
         },
         async prune() {
+            if(proofReady)await pool.query("DELETE FROM notification_endpoint_proofs WHERE id IN (SELECT id FROM notification_endpoint_proofs WHERE expires_at<=now() LIMIT 256)");
             await pool.query("DELETE FROM notification_subscriptions WHERE id IN (SELECT n.id FROM notification_subscriptions n JOIN account_sessions s ON s.token_hash=n.session_hash WHERE s.expires_at<=now() LIMIT 256)");
             await pool.query("DELETE FROM notification_events e WHERE (issuer,subject,event_id) IN (SELECT issuer,subject,event_id FROM notification_events WHERE created_at<now()-interval '7 days' LIMIT 256)");
             await pool.query("UPDATE notification_deliveries SET terminal_at=now(),lease_id=NULL,lease_until=NULL WHERE (subscription_id,event_id) IN (SELECT d.subscription_id,d.event_id FROM notification_deliveries d JOIN notification_events e ON e.issuer=d.issuer AND e.subject=d.subject AND e.event_id=d.event_id WHERE d.delivered_at IS NULL AND d.terminal_at IS NULL AND (d.lease_until IS NULL OR d.lease_until<now()) AND (d.attempts>=8 OR e.occurred_at<=now()-interval '5 minutes') LIMIT 256)");

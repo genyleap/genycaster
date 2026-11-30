@@ -30,7 +30,25 @@ export function createPushBindingStore(environment=globalThis) {
 }
 export function createBrowserPushClient({environment=globalThis,fetchImpl=environment.fetch.bind(environment),
     binding=createPushBindingStore(environment)}={}) {
-    let prepared=null,revision=0;
+    let prepared=null,revision=0,waitingForProof=false;
+    const proofs=new Map();
+    environment.navigator?.serviceWorker?.addEventListener?.('message',event=>{
+        const data=event.data;
+        if(!waitingForProof||data?.type!=='genycaster-push-proof'||!uuid(data.id)
+            ||typeof data.secret!=='string'||!/^[A-Za-z0-9_-]{43}$/.test(data.secret)
+            ||!event.source?.scriptURL||event.source.scriptURL.split('?')[0]!==new URL('genycaster-sw.js',environment.location.href).href)return;
+        if(proofs.size>=8)proofs.delete(proofs.keys().next().value);
+        proofs.set(data.id,data.secret);
+    });
+    async function waitForProof(id,op) {
+        const until=Date.now()+65000;
+        while(Date.now()<until){
+            check(op);
+            if(proofs.has(id))return proofs.get(id);
+            await new Promise(resolve=>environment.setTimeout(resolve,250));
+        }
+        throw Error('push_proof_timeout');
+    }
     const supported=()=>environment.isSecureContext===true&&environment.location?.origin===deployment.publicOrigin
         &&typeof environment.Notification?.requestPermission==='function'&&!!environment.navigator?.serviceWorker
         &&!!environment.PushManager&&!!environment.indexedDB;
@@ -88,9 +106,21 @@ export function createBrowserPushClient({environment=globalThis,fetchImpl=enviro
         if(!sub)throw Error('push_subscription_unavailable');
         check(op);
         const json=sub.toJSON(),endpoint=JSON.stringify({endpoint:json.endpoint,keys:json.keys});
-        const result=await request('push/subscriptions',{method:'POST',headers:headers(account.csrf_token),
-            body:JSON.stringify({transport:'webpush',endpoint,kinds})});
-        check(op);
+        const subscription={transport:'webpush',endpoint,kinds};
+        let result;
+        waitingForProof=true;proofs.clear();
+        try{
+            result=await request('push/subscriptions',{method:'POST',headers:headers(account.csrf_token),
+                body:JSON.stringify(subscription)});
+            check(op);
+            if(uuid(result.challengeId)){
+                const secret=await waitForProof(result.challengeId,op);
+                const current=await session(p.network,p.fid);check(op);
+                result=await request('push/confirm',{method:'POST',headers:headers(current.csrf_token),
+                    body:JSON.stringify({id:result.challengeId,secret,subscription})});
+            }
+            check(op);
+        }finally{waitingForProof=false;proofs.clear();}
         if(!uuid(result.id))throw Error('push_service_unavailable');
         await binding.set({id:result.id,subject:account.subject});
         if(op!==revision){
@@ -134,7 +164,7 @@ export function createBrowserPushClient({environment=globalThis,fetchImpl=enviro
         return state({available:true});
     }
     async function clear() {
-        ++revision;prepared=null;
+        ++revision;prepared=null;waitingForProof=false;proofs.clear();
         try{await binding.set(null);}catch{}
         try{
             const reg=await environment.navigator?.serviceWorker?.getRegistration(environment.location.href);

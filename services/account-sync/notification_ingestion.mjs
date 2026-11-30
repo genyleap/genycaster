@@ -99,7 +99,7 @@ export function createIndexedNotificationSource({network,issuer,origin,apiKey=''
             // Never acknowledge an incomplete fresh window as fully reconciled.
             // A saturated source still yields bounded best-effort wakes; next
             // cycle rescans the window, with ledger deduplication.
-            return {events:[...events.values()].sort((a,b)=>b.occurredAt-a.occurredAt).slice(0,100),covered};
+            return {events:[...events.values()].sort((a,b)=>b.occurredAt-a.occurredAt),covered};
         }};
 }
 
@@ -112,19 +112,29 @@ export async function runNotificationIngestion(store,sources,{signal,onMetric=()
             if(signal.aborted)break;
             try {
                 const owners=await store.sourceOwners(source.issuer,source.network,source.name,after.get(source.name)||'',16);
-                for(const owner of owners) {
-                    if(signal.aborted)break;
-                    after.set(source.name,owner.subject);
-                    try {
-                        const result=await source.read(owner,{signal});
-                        // A new subscription cannot replay events predating enrollment.
-                        const events=result.events.filter(e=>e.occurredAt>now()-300000 && e.occurredAt>=Number(owner.first_subscribed_ms));
-                        const next=result.covered?String(now()):owner.cursor;
-                        // The ledger CAS prevents concurrent workers from committing
-                        // stale cursor progress. Uncovered windows are rescanned.
-                        if(next!==''||events.length)await store.ingest(owner,source.name,owner.cursor,next,events);
-                        onMetric({source:source.name,events:events.length,covered:result.covered});
-                    }catch{onMetric({source:source.name,error:'notification_source_read_failed'});}
+                // Bound source concurrency and process all fetched rows, not
+                // only the newest 100. Advance the cursor only on the last
+                // committed batch of a completely covered freshness window.
+                for(let offset=0;offset<owners.length&&!signal.aborted;offset+=4) {
+                    const batch=owners.slice(offset,offset+4);
+                    await Promise.all(batch.map(async owner=>{
+                        try {
+                            const result=await source.read(owner,{signal});
+                            if(signal.aborted)return;
+                            const events=result.events.filter(e=>e.occurredAt>now()-300000 && e.occurredAt>=Number(owner.first_subscribed_ms));
+                            let committed=0,complete=true;
+                            const next=result.covered?String(now()):owner.cursor;
+                            for(let i=0;i<Math.max(1,events.length)&&!signal.aborted;i+=100) {
+                                const rows=events.slice(i,i+100);
+                                const cursor=i+100>=events.length?next:owner.cursor;
+                                if(!rows.length&&cursor==='')break;
+                                if(!await store.ingest(owner,source.name,owner.cursor,cursor,rows)){complete=false;break;}
+                                committed+=rows.length;
+                            }
+                            onMetric({source:source.name,events:committed,covered:result.covered&&complete&&committed===events.length});
+                        }catch{onMetric({source:source.name,error:'notification_source_read_failed'});}
+                    }));
+                    after.set(source.name,batch.at(-1).subject);
                 }
                 if(owners.length<16)after.delete(source.name);
             }catch{onMetric({source:source.name,error:'notification_source_cycle_failed'});}
