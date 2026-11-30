@@ -167,3 +167,21 @@ test("Linux AppImage delta process never enters a WebAssembly build", () => {
     assert.match(implementation, /#if defined\(Q_OS_LINUX\) && !defined\(Q_OS_WASM\)[\s\S]*?auto\* const delta = new QProcess\(this\)/);
     assert.ok(implementation.includes(linuxOnly));
 });
+
+test("Mini App wallet browser process launching is desktop-only", () => {
+    const implementation = source("ui/app/miniapp/host.cpp");
+    const desktopOnly = "#if defined(Q_OS_MACOS) || defined(Q_OS_WIN) || (defined(Q_OS_LINUX) && !defined(Q_OS_ANDROID))";
+    assert.ok(implementation.includes(desktopOnly + "\n#include <QProcess>\n#endif"));
+    const chooser = implementation.slice(
+        implementation.indexOf("void MiniAppHostController::chooseWalletBrowser("),
+        implementation.indexOf("void MiniAppHostController::cancelWalletBrowser("));
+    const desktopBranch = chooser.indexOf(desktopOnly);
+    const desktopEnd = chooser.indexOf("#endif\n#else\n", desktopBranch);
+    assert.ok(desktopBranch >= 0 && desktopEnd > desktopBranch);
+    const calls = [...chooser.matchAll(/QProcess::startDetached/g)];
+    assert.equal(calls.length, 2);
+    assert.ok(calls.every(call => call.index > desktopBranch && call.index < desktopEnd));
+    assert.match(chooser.slice(desktopEnd), /#else\s*\/\/ Mobile platforms[\s\S]*?return;\s*#endif/);
+    assert.match(chooser.slice(0, desktopBranch), /BrowserRole::WalletApproval/);
+    assert.match(chooser.slice(0, desktopBranch), /QDesktopServices::openUrl\(url\)/);
+});

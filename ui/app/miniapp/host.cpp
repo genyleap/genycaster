@@ -13,7 +13,7 @@
 #include <QDir>
 #include <tuple>
 #include <utility>
-#if !defined(Q_OS_WASM)
+#if defined(Q_OS_MACOS) || defined(Q_OS_WIN) || (defined(Q_OS_LINUX) && !defined(Q_OS_ANDROID))
 #include <QProcess>
 #endif
 #include <algorithm>
@@ -335,7 +335,6 @@ void MiniAppHostController::chooseWalletBrowser(const QString& browserId)
 #else
     if (!walletBrowserPickerActive() || !safeWalletSessionUrl(m_walletBrowserSessionUrl))
         return;
-    const auto candidates = installedWalletBrowsers();
     const QUrl url{m_walletBrowserSessionUrl, QUrl::StrictMode};
     bool launched = false;
     QString selectedName{};
@@ -373,6 +372,8 @@ void MiniAppHostController::chooseWalletBrowser(const QString& browserId)
             launched = QDesktopServices::openUrl(url);
         }
     } else {
+#if defined(Q_OS_MACOS) || defined(Q_OS_WIN) || (defined(Q_OS_LINUX) && !defined(Q_OS_ANDROID))
+        const auto candidates = installedWalletBrowsers();
         const auto selected = std::ranges::find_if(candidates, [&browserId](const auto& item) {
             return item.id == browserId;
         });
@@ -384,6 +385,11 @@ void MiniAppHostController::chooseWalletBrowser(const QString& browserId)
 #else
         launched = QProcess::startDetached(selected->executable,
             {url.toString(QUrl::FullyEncoded)});
+#endif
+#else
+        // Mobile platforms expose only the system/native approval surface.
+        // Never launch an arbitrary desktop process or redirect an invalid ID.
+        return;
 #endif
     }
     if (!launched) {
