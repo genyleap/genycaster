@@ -1143,11 +1143,19 @@ foundation::result::Result<AppRequest> AsyncGateway::castByPermalink(
     const auto identifier = "https://warpcast.com/" + authorHint + "/" + prefix;
     auto operation = m_client.getJson(
         "/v2/farcaster/cast", {{"identifier", identifier}, {"type", "url"}},
-        [group, matches, finish, hashFallback](auto body) {
+        [group, authorHint, matches, finish, hashFallback](auto body) {
             if (group->cancelled.load(std::memory_order_acquire)) return;
             if (body) {
-                auto decoded = codec::decodeCast(*body);
-                if (decoded && matches(*decoded)) { finish(std::move(*decoded)); return; }
+                auto decoded = codec::decodeCastPayload(*body);
+                if (decoded && matches(decoded->cast)) {
+                    const auto& name = decoded->author.username;
+                    if (name && name->value.size() == authorHint.size()
+                        && std::equal(name->value.begin(), name->value.end(), authorHint.begin(),
+                            [](unsigned char a, unsigned char b) { return std::tolower(a) == std::tolower(b); })) {
+                        finish(std::move(decoded->cast));
+                        return;
+                    }
+                }
             }
             hashFallback();
         }, request::GetOptions{.timeout = std::chrono::milliseconds{8'000}},

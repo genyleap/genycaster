@@ -526,6 +526,23 @@ private:
             }
             return cast;
         }
+        if (url.find("/v2/farcaster/user/by-username") != std::string::npos)
+            return test::hypersnap::fixtures::userResponse();
+        if (url.find("/v2/farcaster/feed/user/casts") != std::string::npos) {
+            auto body = test::hypersnap::fixtures::rootPostFeedResponse();
+            body.replace(body.find("0xabc123"), std::string_view{"0xabc123"}.size(), hashA.substr(2));
+            return body;
+        }
+        if (url.find("/v2/farcaster/cast?") != std::string::npos) {
+            // The URL endpoint returns an unrelated cast; hash lookup is
+            // unsupported, so the author-scoped fallback must verify the hash.
+            if (url.find("type=url") != std::string::npos) {
+                auto body = test::hypersnap::fixtures::castResponse();
+                body.replace(body.find("0xabc123"), std::string_view{"0xabc123"}.size(), hashB);
+                return body;
+            }
+            return "{}";
+        }
         if (url.find("/v2/farcaster/cast/search") != std::string::npos) {
             // Matches the provider's real {result:{casts,next}} envelope.
             // The search index returns a bare, unprefixed cast hash.
@@ -561,6 +578,38 @@ private:
     bool m_parallelShardsObserved{};
     std::thread m_worker;
 };
+
+void testShortCastPermalinkRecovery()
+{
+    const auto path = std::filesystem::temp_directory_path() /
+        ("genycaster-permalink-contract-" + std::to_string(
+            std::chrono::steady_clock::now().time_since_epoch().count()) + ".sqlite3");
+    auto continuation = storage::continuation::openContinuationStore(path);
+    assert(continuation);
+    RecentAsyncTransport transport{};
+    execution::weighted_thread_pool::WeightedThreadPoolExecutor decode{1, 32, 4U * 1024U * 1024U};
+    execution::serial::SerialExecutor serial{32};
+    provider::hypersnap::async_gateway::AsyncGateway gateway{
+        transport, decode, serial, *continuation, testConfig()};
+    using Result = foundation::result::Result<domain::cast::Cast>;
+    auto promised = std::make_shared<std::promise<Result>>();
+    auto future = promised->get_future();
+    auto request = gateway.castByPermalink("alice", "0xaaaaaaaa",
+        [promised](Result result) { promised->set_value(std::move(result)); });
+    assert(request);
+    assert(future.wait_for(std::chrono::seconds{5}) == std::future_status::ready);
+    auto result = future.get();
+    assert(result && result->id.value == "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
+    assert(result->author.value == 42U);
+    const auto urls = transport.requestedUrls();
+    assert(urls.size() == 4U);
+    assert(urls[0].find("type=url") != std::string::npos);
+    assert(urls[1].find("type=hash") != std::string::npos);
+    assert(urls[2].find("/user/by-username") != std::string::npos);
+    assert(urls[3].find("/feed/user/casts") != std::string::npos);
+    std::error_code ignored{};
+    std::filesystem::remove(path, ignored);
+}
 
 void testDecodeAdmissionFailureCompletesOnce()
 {
@@ -1606,6 +1655,7 @@ int main()
 {
     testCanonicalCodec();
     testRecentNetworkEventDecoding();
+    testShortCastPermalinkRecovery();
     testDecodeAdmissionFailureCompletesOnce();
     testRejectedAsyncDecodeDeliversExactlyOnce();
     testIncompatibleViewerBatchFallsBackWithoutRepeatedProbe();
