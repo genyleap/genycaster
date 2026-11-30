@@ -831,11 +831,10 @@ Item {
     }
 
     readonly property bool isReady: presentationBridge.architectureState.length > 0
-    // A physical handset may report its display in device pixels rather than
-    // logical pixels (high-DPI Android / iOS). Never treat it as a desktop
-    // merely because the reported pixel width crosses a desktop breakpoint.
+    // Handsets retain the touch navigation hierarchy even in landscape.
+    // iPad uses the actual Qt viewport, including split and floating windows.
     readonly property bool phonePlatform: Qt.platform.os === "android"
-                                          || Qt.platform.os === "ios"
+                                          || (Qt.platform.os === "ios" && (typeof nativeIosTablet === "undefined" || !nativeIosTablet))
     readonly property bool largeDesktop: !phonePlatform && width >= Theme.breakpointLargeDesktop
     readonly property bool desktop: !phonePlatform && width >= Theme.breakpointCompactDesktop
     readonly property bool compactDesktop: !phonePlatform && width >= Theme.breakpointNarrow

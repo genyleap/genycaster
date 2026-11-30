@@ -20,16 +20,19 @@ ApplicationWindow {
     width: nativeDesktop
            ? Math.min(1560, Screen.desktopAvailableWidth > 0
                       ? Math.max(360, Screen.desktopAvailableWidth - 48) : 1560)
-           : 430
+           : Qt.platform.os === "ios" ? Screen.width : 430
     height: nativeDesktop
             ? Math.min(940, Screen.desktopAvailableHeight > 0
                        ? Math.max(640, Screen.desktopAvailableHeight - 48) : 940)
-            : 860
+            : Qt.platform.os === "ios" ? Screen.height : 860
     // Only resizable desktop windows have a minimum size. A gesture bar or
     // software keyboard can reduce mobile and browser viewports below 640dp.
     minimumWidth: nativeDesktop ? 360 : 0
     minimumHeight: nativeDesktop ? 640 : 0
-    visible: true
+    // Qt iOS maximized geometry follows the UIKit window and its safe area.
+    // Do not use FullScreen, which hides system chrome, or enforce screen
+    // dimensions on every resize: iPadOS owns multitasking window geometry.
+    visibility: Qt.platform.os === "ios" ? Window.Maximized : Window.AutomaticVisibility
     color: Theme.background
     title: qsTrId("genycaster.app.genycaster")
     font.family: Theme.fontFamily

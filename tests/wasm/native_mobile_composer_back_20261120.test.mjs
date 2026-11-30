@@ -39,7 +39,10 @@ test('Native handset layout stays mobile regardless high-density display width',
   assert.ok(shell.includes('readonly property bool phonePlatform:'));
   assert.ok(shell.includes('readonly property bool mobile: phonePlatform ||'));
   assert.ok(shell.includes('readonly property bool compact: phonePlatform ||'));
-  for (const source of [dialogs,settings,setup]) assert.ok(source.includes('Qt.platform.os === "ios"'));
+  for (const source of [shell,dialogs,settings,setup]) {
+    assert.ok(source.includes('Qt.platform.os === "ios"'));
+    assert.ok(source.includes('!nativeIosTablet'));
+  }
   assert.ok(settings.includes('id: textSelectionDescription'));
   assert.ok(settings.includes('Layout.maximumWidth: Theme.scaleUi(360)'));
   assert.ok(settings.includes('textSelectionDescription.implicitHeight'));
@@ -60,4 +63,21 @@ test('Derived gateway POSTs avoid broken HTTP2 stream and WASM Lottie carries Ti
   const cmake = read('ui/CMakeLists.txt');
   assert.ok(cmake.includes('find_package(Qt6 REQUIRED COMPONENTS QuickTimeline)'));
   assert.ok(cmake.includes('Qt6::qtquicktimelineplugin'));
+});
+
+test('iPad uses viewport breakpoints while iPhone retains handset layout', () => {
+  const shell = read('ui/components/shell/AppShell.qml');
+  const expr = shell.match(/readonly property bool phonePlatform: ([\s\S]*?)\n    readonly property bool largeDesktop:/)[1];
+  const handset = new Function('Qt', 'nativeIosTablet', 'return (' + expr + ')');
+  assert.equal(handset({platform:{os:'ios'}}, false), true);
+  assert.equal(handset({platform:{os:'ios'}}, true), false);
+  assert.equal(handset({platform:{os:'android'}}, false), true);
+  assert.equal(handset({platform:{os:'osx'}}, false), false);
+  const platform = read('ui/app/bootstrap/context.cpp');
+  assert.ok(platform.includes('genycaster_ios_is_tablet()'));
+  assert.ok(read('ui/app/bootstrap/ios_device.m').includes('UIUserInterfaceIdiomPad'));
+  const packaging = read('properties/iOS/Configure.cmake');
+  assert.ok(packaging.includes('<key>UIDeviceFamily</key><array><integer>1</integer><integer>2</integer></array>'));
+  assert.ok(packaging.includes('UISupportedInterfaceOrientations~ipad'));
+  assert.ok(!packaging.includes('UIRequiresFullScreen'));
 });

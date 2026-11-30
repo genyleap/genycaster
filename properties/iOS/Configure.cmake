@@ -23,8 +23,20 @@ file(READ "${_genyInfoTemplate}" _genyInfo)
 if(_genyInfo MATCHES "<key>NSAppTransportSecurity</key>")
     message(FATAL_ERROR "Review existing iOS ATS policy before adding wallet loopback exception")
 endif()
+# Ninja does not process XCODE_ATTRIBUTE_TARGETED_DEVICE_FAMILY. Write the
+# device families into the actual plist, while preserving existing Qt keys.
+set(_genyDeviceMetadata "")
+if(NOT _genyInfo MATCHES "<key>UIDeviceFamily</key>")
+    string(APPEND _genyDeviceMetadata "<key>UIDeviceFamily</key><array><integer>1</integer><integer>2</integer></array>")
+endif()
+if(NOT _genyInfo MATCHES "<key>UISupportedInterfaceOrientations</key>")
+    string(APPEND _genyDeviceMetadata "<key>UISupportedInterfaceOrientations</key><array><string>UIInterfaceOrientationPortrait</string><string>UIInterfaceOrientationLandscapeLeft</string><string>UIInterfaceOrientationLandscapeRight</string></array>")
+endif()
+if(NOT _genyInfo MATCHES "<key>UISupportedInterfaceOrientations~ipad</key>")
+    string(APPEND _genyDeviceMetadata "<key>UISupportedInterfaceOrientations~ipad</key><array><string>UIInterfaceOrientationPortrait</string><string>UIInterfaceOrientationPortraitUpsideDown</string><string>UIInterfaceOrientationLandscapeLeft</string><string>UIInterfaceOrientationLandscapeRight</string></array>")
+endif()
 string(REGEX REPLACE "</dict>[ \t\r\n]*</plist>[ \t\r\n]*$"
-    "<key>NSAppTransportSecurity</key><dict><key>NSExceptionDomains</key><dict><key>127.0.0.1</key><dict><key>NSExceptionAllowsInsecureHTTPLoads</key><true/></dict></dict></dict></dict></plist>"
+    "${_genyDeviceMetadata}<key>NSAppTransportSecurity</key><dict><key>NSExceptionDomains</key><dict><key>127.0.0.1</key><dict><key>NSExceptionAllowsInsecureHTTPLoads</key><true/></dict></dict></dict></dict></plist>"
     _genyWalletInfo "${_genyInfo}")
 if(_genyWalletInfo STREQUAL _genyInfo)
     message(FATAL_ERROR "Could not add scoped wallet ATS exception")

@@ -31,7 +31,7 @@ Item {
     property real mobileHeightRatio: 0.90
     property real popupZ: 1000
     readonly property bool compactPresentation: Qt.platform.os === "android"
-        || Qt.platform.os === "ios"
+        || (Qt.platform.os === "ios" && (typeof nativeIosTablet === "undefined" || !nativeIosTablet))
         || (parent ? parent.width < Theme.breakpointMobile : false)
     readonly property bool opened: (desktopDialog && desktopDialog.opened)
                                   || (mobileDrawer && mobileDrawer.opened)

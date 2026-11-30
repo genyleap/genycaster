@@ -303,7 +303,7 @@ Item {
     // A stored acceptance alone never checks the box in a new ceremony.
     readonly property bool accountAccessAllowed: consentChecked && legalConsentAccepted
     readonly property bool phone: Qt.platform.os === "android"
-                                  || Qt.platform.os === "ios" || width < 680
+                                  || (Qt.platform.os === "ios" && (typeof nativeIosTablet === "undefined" || !nativeIosTablet)) || width < 680
     readonly property int setupGutter: phone ? 24 : Theme.scaleUi(32)
     // Native-app discovery is secondary to Get Started. Stack both actions
     // on compact screens; keep the desktop trailing action pair.

@@ -28,6 +28,10 @@ module;
 
 module genycaster.ui.bootstrap.context;
 
+#if defined(Q_OS_IOS)
+extern "C" bool genycaster_ios_is_tablet(void);
+#endif
+
 namespace genycaster::ui::bootstrap {
 
 bool exposeControllers(
@@ -81,6 +85,12 @@ void exposePlatformFlags(
 {
     QQmlContext* const context = engine.rootContext();
     context->setContextProperty(QStringLiteral("wasmReadOnly"), QVariant{webReadOnly});
+#if defined(Q_OS_IOS)
+    const bool iosTablet = genycaster_ios_is_tablet();
+#else
+    constexpr bool iosTablet = false;
+#endif
+    context->setContextProperty(QStringLiteral("nativeIosTablet"), QVariant{iosTablet});
     context->setContextProperty(
         QStringLiteral("nativeAudioOutputEnabled"), QVariant{nativeAudioAvailable});
 }

@@ -42,7 +42,7 @@ GenyAdaptiveDialog {
                                           ? Overlay.overlay.width
                                           : (root.parent ? root.parent.width : 0)
     readonly property bool mobilePresentation: Qt.platform.os === "android"
-                                              || Qt.platform.os === "ios"
+                                              || (Qt.platform.os === "ios" && (typeof nativeIosTablet === "undefined" || !nativeIosTablet))
                                               || (viewportWidth > 0
                                                   && viewportWidth < Theme.breakpointMobile)
     function scrollToBeginning() {

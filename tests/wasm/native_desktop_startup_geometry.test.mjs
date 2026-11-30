@@ -17,8 +17,8 @@ const nativeDesktopExpr = extract(
 const widthExpr = extract("    width: ", "\n    height: ");
 const heightExpr = extract("    height: ", "\n    //");
 const nativeDesktop = new Function("Qt", "return (" + nativeDesktopExpr + ")");
-const initialWidth = new Function("nativeDesktop", "Screen", "return (" + widthExpr + ")");
-const initialHeight = new Function("nativeDesktop", "Screen", "return (" + heightExpr + ")");
+const initialWidth = new Function("nativeDesktop", "Screen", "Qt", "return (" + widthExpr + ")");
+const initialHeight = new Function("nativeDesktop", "Screen", "Qt", "return (" + heightExpr + ")");
 
 test("native Windows, macOS and Linux launch with desktop layout", () => {
     for (const os of ["windows", "osx", "linux"]) {
@@ -42,12 +42,22 @@ test("window fits the available desktop geometry without changing user resize", 
     assert.doesNotMatch(qml, /onWidthChanged\s*:|onHeightChanged\s*:/);
 });
 
-test("phones and browser keep their previous platform-controlled viewport", () => {
-    for (const os of ["android", "ios", "wasm"]) {
+test("Android and browser keep their previous platform-controlled viewport", () => {
+    for (const os of ["android", "wasm"]) {
         assert.equal(nativeDesktop({ platform: { os } }), false);
-        assert.equal(initialWidth(false, { desktopAvailableWidth: 1920 }), 430);
-        assert.equal(initialHeight(false, { desktopAvailableHeight: 1080 }), 860);
+        assert.equal(initialWidth(false, { desktopAvailableWidth: 1920 }, { platform: { os } }), 430);
+        assert.equal(initialHeight(false, { desktopAvailableHeight: 1080 }, { platform: { os } }), 860);
     }
     assert.match(qml, /minimumWidth: nativeDesktop \? 360 : 0/);
     assert.match(qml, /minimumHeight: nativeDesktop \? 640 : 0/);
+});
+
+test("iOS starts maximized in the native scene rather than a fixed phone rectangle", () => {
+    const Qt = { platform: { os: "ios" } };
+    for (const [width, height] of [[402, 874], [820, 1180], [1180, 820]]) {
+        assert.equal(initialWidth(false, { width }, Qt), width);
+        assert.equal(initialHeight(false, { height }, Qt), height);
+    }
+    assert.match(qml, /visibility: Qt\.platform\.os === "ios" \? Window\.Maximized : Window\.AutomaticVisibility/);
+    assert.doesNotMatch(qml, /onWidthChanged\s*:|onHeightChanged\s*:/);
 });

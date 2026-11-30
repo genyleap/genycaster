@@ -86,6 +86,11 @@ int main(int argc, char** argv)
     if (!context->contextProperty(QStringLiteral("nativeAudioOutputEnabled")).toBool())
         return 13;
 
+    if (!context->contextProperty(QStringLiteral("nativeIosTablet")).isValid()) return 15;
+#if !defined(Q_OS_IOS)
+    if (context->contextProperty(QStringLiteral("nativeIosTablet")).toBool()) return 16;
+#endif
+
     // The engine never owns these C++ controllers.
     if (primary.parent() != nullptr || secondary.parent() != nullptr) return 14;
     return 0;
