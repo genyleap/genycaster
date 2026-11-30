@@ -13,6 +13,7 @@ class IOSLaunchScreenTest(unittest.TestCase):
     def configure(self, metadata):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
+            (root / "properties/iOS/Assets.xcassets").mkdir(parents=True)
             (root / "main.cpp").write_text("int main() { return 0; }\n")
             (root / "Info.plist.in").write_bytes(plistlib.dumps(metadata))
             (root / "CMakeLists.txt").write_text(
