@@ -144,6 +144,21 @@ public:
         m_binding=session::read(QStringLiteral("binding"));
         refreshLocalBadge();
         QTimer::singleShot(0,this,&SessionReceiver::poll);
+#if defined(Q_OS_MACOS)
+        // Install after AppKit/Qt startup. A reopen sent to the shared app
+        // bundle's accessory process must launch the actual GUI instead.
+        QTimer::singleShot(0,this,[this]{
+            installMacReceiverReopen([this]{
+                QTimer::singleShot(0,this,[this]{openApplication();});
+            });
+        });
+#endif
+    }
+    ~SessionReceiver() override
+    {
+#if defined(Q_OS_MACOS)
+        removeMacReceiverReopen();
+#endif
     }
 #if defined(Q_OS_LINUX)
 private slots:
@@ -160,7 +175,7 @@ private slots:
 private:
     void openApplication()
     {
-        if(!sameBinding())return;
+        if(m_stopping||suspended()||!sameBinding())return;
         const auto launcher=m_binding.value(QStringLiteral("launcher")).toString();
         const QFileInfo info(launcher);
         if(!info.isAbsolute()||!info.isExecutable())return;

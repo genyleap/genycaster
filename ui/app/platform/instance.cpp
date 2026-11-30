@@ -13,6 +13,7 @@ module;
 #include <QQuickWindow>
 #include <QStandardPaths>
 #include <QString>
+#include <QThread>
 #include <QUrl>
 #include <functional>
 #include <memory>
@@ -51,7 +52,16 @@ struct DesktopSingleInstance::Impl {
             }
             QLocalSocket socket;
             socket.connectToServer(m_serverName, QIODevice::WriteOnly);
-            if (socket.waitForConnected(700)) {
+            // The primary may hold the lock while initializing its local
+            // server. Retry briefly rather than silently losing the reopen.
+            bool connected=socket.waitForConnected(700);
+            for(int attempt=0;!connected&&attempt<2;++attempt){
+                socket.abort();
+                QThread::msleep(80);
+                socket.connectToServer(m_serverName,QIODevice::WriteOnly);
+                connected=socket.waitForConnected(700);
+            }
+            if (connected) {
                 QJsonObject message{{QStringLiteral("action"), QStringLiteral("activate")}};
                 const QUrl url{requestedUrl, QUrl::StrictMode};
                 if (requestedUrl.size() <= 2048 && url.isValid() &&
@@ -63,9 +73,14 @@ struct DesktopSingleInstance::Impl {
                 bytes.append('\n');
                 socket.write(bytes);
                 socket.flush();
-                socket.waitForBytesWritten(700);
+                if(socket.bytesToWrite()>0&&!socket.waitForBytesWritten(700)){
+                    m_error=QStringLiteral("Unable to send activation to the existing instance");
+                    return Result::Error;
+                }
+                return Result::ActivatedExisting;
             }
-            return Result::ActivatedExisting;
+            m_error=QStringLiteral("The existing instance did not accept activation");
+            return Result::Error;
         }
 
         // Only the lock owner may remove a stale endpoint; never disconnect a

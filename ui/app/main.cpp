@@ -422,6 +422,10 @@ int main(int argc, char* argv[])
     QtWebEngineQuick::initialize();
 #endif
 #if !defined(Q_OS_ANDROID) && !defined(Q_OS_IOS) && !defined(Q_OS_WASM)
+#if defined(Q_OS_MACOS)
+    // The GUI must never inherit the accessory process's QPA override.
+    qunsetenv("QT_MAC_DISABLE_FOREGROUND_APPLICATION_TRANSFORM");
+#endif
     genycaster::ui::diagnostics::GuiEventTraceApplication<
         QApplication, &RenderingController::traceClockMs> application(argc, argv);
 #else
@@ -1824,6 +1828,7 @@ int main(int argc, char* argv[])
             });
     }
     desktopInstance.setWindow(mainWindow);
+    if(desktopBackground)desktopBackground->showMainWindow();
     // A hidden/minimized main window must not keep decoders alive just
     // because an auxiliary native window leaves the application active.
     QObject::connect(mainWindow, &QWindow::visibilityChanged, &mediaPlayback,

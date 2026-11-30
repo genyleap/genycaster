@@ -53,3 +53,34 @@ test('delivery and categories share heading metrics and disabled sources explain
  assert.match(page,/enabled: notificationPrefsContent.editable && sourceConfigured/);
  assert.match(page,/genycaster.settings.push_source_unconfigured/);
 });
+
+
+test('routine focus refresh is throttled and does not lock active settings',()=>{
+ const cpp=read('ui/app/identity/connections.cpp');
+ assert.match(cpp,/now-m_pushLastRefreshAt<300'000/);
+ assert.match(cpp,/action!=QStringLiteral\("refresh"\)\|\|!m_pushPreferences.value\(QStringLiteral\("enabled"\)\).toBool\(\)/);
+ assert.match(cpp,/if\(interactive\)\{m_pushPreferences.insert\(QStringLiteral\("busy"\),true\)/);
+ assert.match(cpp,/m_pushDeferredAction=action/);
+ assert.match(cpp,/m_pushLastRefreshAt=0;\s*m_pushDeferredAction.clear\(\)/);
+});
+test('network choices use the existing presentation-card visual language',()=>{
+ const page=read('ui/components/settings/SettingsPopup.qml').split('id: notificationSettingsPage')[1];
+ assert.match(page,/brands\/farcaster/);
+ assert.match(page,/quilibrium\/hypersnap/);
+ assert.match(page,/sourceChoice.checked \? Theme.primarySurface/);
+ assert.match(page,/sourceChoice.checked \? Theme.elevationControl/);
+ assert.match(page,/Accessible.description: sourceConfigured/);
+ assert.match(page,/retryPushPreferences\(\)/);
+});
+test('desktop GUI startup and accessory reopen restore the main window',()=>{
+ const main=read('ui/app/main.cpp');
+ const desktop=read('ui/app/platform/desktop_background.cpp');
+ const receiver=read('ui/app/platform/push/desktop_session_receiver.cpp');
+ const cocoa=read('ui/app/platform/push/macos_receiver_activation.mm');
+ assert.match(main,/qunsetenv\("QT_MAC_DISABLE_FOREGROUND_APPLICATION_TRANSFORM"\)/);
+ assert.match(main,/desktopInstance.setWindow\(mainWindow\);\s*if\(desktopBackground\)desktopBackground->showMainWindow\(\)/);
+ assert.match(desktop,/QEvent::ApplicationStateChange/);
+ assert.match(receiver,/installMacReceiverReopen/);
+ assert.match(cocoa,/kAEReopenApplication/);
+ assert.match(receiver,/removeMacReceiverReopen/);
+});

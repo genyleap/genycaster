@@ -163,3 +163,23 @@ without revoking the subscription or changing the saved push preference.
 Close-to-background and GUI-only Quit remain distinct. Revision 5 upgrades
 older helpers. Production migration 022 and a qualified independent Farcaster
 indexed source are required before both source choices can be offered.
+
+
+### Stage 13 — Reopen and quiet preference reconciliation
+
+Desktop launch explicitly restores the main window. Existing-instance IPC
+retries a bounded connection and reports failure rather than pretending a
+reopen succeeded. On macOS Qt's application-state event restores a hidden
+GUI; a reopen AppleEvent delivered to the accessory receiver is forwarded
+to the verified local GUI launcher. The helper remains accessory-only and
+does not reopen on ordinary tray focus. Revision 6 retires older helpers.
+
+Routine preference refresh is throttled to five minutes per verified
+account, with explicit retries and session/rotation refreshes exempt.
+An already active subscription remains interactive during the background
+read, and an explicit edit waits for that read to finish. A transient
+refresh error preserves the confirmed delivery state. Source selection uses
+the existing Mini App presentation-card visual language and actual
+configured providers, not placeholder availability. No new server
+configuration, provider or database migration is introduced in this stage.
+Native Cocoa and full GUI runtime verification remain necessary.

@@ -5,6 +5,7 @@
 #include <QApplication>
 #include <QCloseEvent>
 #include <QEvent>
+#include <QApplicationStateChangeEvent>
 #include <QIcon>
 #include <QKeySequence>
 #include <QMenu>
@@ -60,13 +61,7 @@ DesktopBackgroundController::DesktopBackgroundController(QApplication& applicati
         m_shutdownStarted = true;
         m_tray->hide();
     });
-#if defined(Q_OS_MACOS)
-    connect(&application, &QGuiApplication::applicationStateChanged, this,
-            [this](Qt::ApplicationState state) {
-        if (state == Qt::ApplicationActive && m_window && !m_window->isVisible())
-            showMainWindow();
-    });
-#endif
+
 }
 
 DesktopBackgroundController::~DesktopBackgroundController()
@@ -82,8 +77,12 @@ void DesktopBackgroundController::showMainWindow()
     if (!m_window || m_quitting) return;
     m_closeQueued = false;
     if (m_window->visibility() == QWindow::Hidden ||
-        m_window->visibility() == QWindow::Minimized)
-        m_window->setVisibility(m_restoreVisibility);
+        m_window->visibility() == QWindow::Minimized) {
+        const auto restore=m_restoreVisibility;
+        if(restore==QWindow::Maximized)m_window->showMaximized();
+        else if(restore==QWindow::FullScreen)m_window->showFullScreen();
+        else m_window->showNormal();
+    }
     m_window->raise();
     m_window->requestActivate();
 }
@@ -155,6 +154,17 @@ bool DesktopBackgroundController::eventFilter(QObject* watched, QEvent* event)
     if (event->type() == QEvent::LanguageChange && watched == m_menu.get() &&
         m_openAction && m_quitAction)
         retranslate();
+    // Native app reopen can be delivered even when the application is
+    // already active (e.g. Finder/Dock activation with no visible window).
+#if defined(Q_OS_MACOS)
+    if (watched == &m_application && event->type() == QEvent::ApplicationStateChange
+        && static_cast<QApplicationStateChangeEvent*>(event)->applicationState()==Qt::ApplicationActive) {
+        if(m_window&&!m_window->isVisible()&&!m_closeQueued&&!m_quitting)
+            QTimer::singleShot(0,this,[this]{
+                if(m_window&&!m_window->isVisible()&&!m_closeQueued&&!m_quitting)showMainWindow();
+            });
+    }
+#endif
     if (watched == &m_application && event->type() == QEvent::Quit) {
         m_quitting = true;
         // If another window rejects a quit request, do not permanently

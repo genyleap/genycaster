@@ -20,7 +20,7 @@
 #endif
 
 namespace genycaster::push::session {
-inline constexpr int receiverRevision=5;
+inline constexpr int receiverRevision=6;
 inline constexpr auto privateFile = QFileDevice::ReadOwner | QFileDevice::WriteOwner;
 [[nodiscard]] inline bool owned(const QString& path, bool directory)
 {

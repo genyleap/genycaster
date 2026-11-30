@@ -183,6 +183,7 @@ public:
     [[nodiscard]] QString manualLinkedInUrl() const;
     [[nodiscard]] QVariantMap pushPreferences() const;
     Q_INVOKABLE void refreshPushPreferences();
+    Q_INVOKABLE void retryPushPreferences();
     Q_INVOKABLE void setPushEnabled(bool enabled);
     Q_INVOKABLE void setPushKinds(const QStringList& kinds);
     Q_INVOKABLE void setPushSource(const QString& source);
@@ -537,6 +538,10 @@ private:
     quint64 m_pushSerial{};
     QVariantMap m_pushPreferences{};
     qint64 m_pushAutoAttemptAt{};
+    qint64 m_pushLastRefreshAt{};
+    QString m_pushDeferredAction;
+    QStringList m_pushDeferredKinds;
+    void drainPushDeferredAction();
     QTimer m_pushPoll{this};
 #if defined(GENYCASTER_NATIVE_PUSH)
     bool m_pushRotationWake{};

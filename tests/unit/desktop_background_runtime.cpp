@@ -49,6 +49,14 @@ int main(int argc, char** argv)
         window.show();
         genycaster::ui::DesktopBackgroundController controller(app,window);
         assert(!QApplication::quitOnLastWindowClosed());
+        window.hide();
+        controller.showMainWindow();
+        assert(window.isVisible());
+        // A reopen arriving before the deferred close must cancel that close.
+        assert(!window.close());
+        controller.showMainWindow();
+        QCoreApplication::processEvents();
+        assert(window.isVisible());
         const auto base=app.windowIcon();
         assert(genycaster::ui::notificationBadgeIcon(base,0).cacheKey()==base.cacheKey());
         const auto marked=genycaster::ui::notificationBadgeIcon(base,12);
