@@ -108,3 +108,27 @@ test('WNS uses configured Entra tenant, raw receipt and allowlisted channel only
     assert.equal(adapter.validate('https://db5.notify.windows.com/?token=example'),true);
     assert.equal(auth,1);assert.equal(sends,3);
 });
+
+test('FCM activity hints are explicit, enum-only, absent from proof and legacy wakes',async()=>{
+    const pair=generateKeyPairSync('rsa',{modulusLength:2048});
+    const messages=[];
+    const options={projectId:'test-project',clientEmail:'test@test-project.iam.gserviceaccount.com',
+        privateKey:pem(pair.privateKey),packageName:'com.genyleap.genycaster',
+        fetchImpl:async(url,opts)=>{
+            if(url==='https://oauth2.googleapis.com/token')return Response.json({access_token:'test-bearer-token-123456789',expires_in:3600});
+            messages.push(JSON.parse(opts.body).message);return Response.json({});
+        }};
+    const event=wakeEnvelope(wake.subscriptionId,'social:fixture');
+    const enabled=createFcmAdapter({...options,activityCategories:true});
+    const disabled=createFcmAdapter(options);
+    for(const [adapter,payload] of [[enabled,{...event,category:'reply',actor:'secret',text:'secret'}],
+        [enabled,{...event,category:'arbitrary private text'}],
+        [disabled,{...event,category:'reply'}],
+        [enabled,{...wake,category:'reply'}],
+        [enabled,{...wakeEnvelope(wake.subscriptionId,'prove:'+'A'.repeat(43)),category:'reply'}]])
+        assert.equal(await adapter.send(token,payload),'delivered');
+    assert.deepEqual(messages[0].data,{...event,version:'2',category:'reply'});
+    assert.ok(messages.every(m=>!m.notification&&!m.data.actor&&!m.data.text));
+    assert.ok(messages.slice(1).every(m=>!Object.hasOwn(m.data,'category')));
+    assert.throws(()=>createFcmAdapter({...options,activityCategories:'true'}));
+});

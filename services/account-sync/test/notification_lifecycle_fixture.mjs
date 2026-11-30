@@ -37,7 +37,7 @@ export async function exerciseNotificationLifecycle(pool) {
         await account.createSession({...owner,deviceKey,authSource:'device'},fresh,csrf());
         assert.equal(await ledger.active(owner,old,id),false);
         assert.equal(await ledger.active(owner,fresh,id),true);
-        assert.deepEqual(await ledger.destination(first),{transport:'fcm',endpoint:subscription.endpoint});
+        assert.deepEqual(await ledger.destination(first),{transport:'fcm',endpoint:subscription.endpoint,category:'reply'});
         await ledger.settle(first,'delivered');
         await assert.rejects(ledger.register(owner,old,subscription,validate),/invalid_notification_owner/);
         await ledger.ingest(owner,'source','1','2',[{...event,eventId:'reply:2'}]);

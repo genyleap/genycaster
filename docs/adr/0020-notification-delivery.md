@@ -234,3 +234,18 @@ presentation; no artificial numeric unread value is inferred from a wake.
 The content remains generic and the authenticated target resolution and
 subscription gate are unchanged. Native Android presentation qualification
 is still required after resource changes.
+
+### Android grouped activity pilot
+
+Android v2 receipts now support bounded separate notifications (eight active
+children) with distinct PendingIntent identities, an inbox summary and
+account-scoped cancellation. A legacy v1 wake remains generic. The summary
+uses the authoritative foreground badge observation, not the number of
+received wakes. The optional FCM adapter setting activityCategories (default
+false) permits only a trusted event-kind enum on v2 activity receipts, never
+proofs, actor names, account identity, content, URLs or credentials. The
+public lock-screen version remains generic. Other transports are unchanged.
+The pilot may enable this operator setting; a per-user content-preview
+preference and private authenticated/encrypted rich content are not yet
+implemented. Native Android grouped display, cancellation and activation
+need device qualification.

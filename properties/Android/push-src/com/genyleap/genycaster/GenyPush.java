@@ -17,11 +17,15 @@ import com.google.firebase.FirebaseApp;
 import com.google.firebase.messaging.FirebaseMessaging;
 import org.json.JSONObject;
 import java.util.Map;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
 
 /** Android API adapter only. Message policy and transient enrollment state live in C++. */
 public final class GenyPush {
     private static final String PREFS="genycaster_push_v1", CHANNEL="genycaster_activity";
-    private static final int ALERT=19040;
+    private static final int ALERT=19040, MAX_ALERTS=8;
+    private static final String GROUP="genycaster_activity_group", EVENT_TAG="genycaster_event:";
     private static final boolean nativeReady=loadNative();
     private GenyPush() {}
     private static boolean loadNative() {
@@ -70,8 +74,10 @@ public final class GenyPush {
         if(rotation<0)return false;
         SharedPreferences p=prefs(c);
         SharedPreferences.Editor edit=p.edit().putString("subscription",id).putLong("bound_version",rotation).remove("rotation");
-        if(!id.equals(binding(c)))edit.remove("last_event").remove("activation_id").remove("activation_event");
+        boolean changed=!id.equals(binding(c));
+        if(changed)edit.remove("last_event").remove("activation_id").remove("activation_event");
         boolean saved=edit.commit();
+        if(saved&&changed)cancelAlerts(c.getSystemService(NotificationManager.class));
         nativeCancel();
         if(saved)try{FirebaseMessaging.getInstance().setAutoInitEnabled(true);}catch(Exception ignored){}
         return saved;
@@ -81,7 +87,7 @@ public final class GenyPush {
         cancelAcquisition();
         prefs(c).edit().clear().commit();
         NotificationManager manager=c.getSystemService(NotificationManager.class);
-        if(manager!=null)manager.cancel(ALERT);
+        cancelAlerts(manager);
         try{FirebaseMessaging.getInstance().setAutoInitEnabled(false);
             if(retiringToken==null||retiringToken.isComplete())retiringToken=FirebaseMessaging.getInstance().deleteToken();}catch(Exception ignored){}
     }
@@ -91,7 +97,7 @@ public final class GenyPush {
         NotificationManager manager=c.getSystemService(NotificationManager.class);
         if(manager==null)return;
         count=Math.max(0,Math.min(100,count));
-        if(count==0){manager.cancel(ALERT);return;}
+        if(count==0){cancelAlerts(manager);return;}
         for(StatusBarNotification active:manager.getActiveNotifications()){
             if(active.getId()!=ALERT||active.getTag()!=null)continue;
             Notification previous=active.getNotification();
@@ -156,6 +162,55 @@ public final class GenyPush {
     }
     public static synchronized String takeToken(){return nativeReady?nativeTakeToken():"";}
     public static synchronized String takeProof(String id){return nativeReady?nativeTakeProof(id):"";}
+    // The Android manager owns delivered items. Tags identify only validated
+    // opaque events, never user content or a caller-provided URL.
+    private static boolean eventAlert(StatusBarNotification item) {
+        return item.getId()==ALERT&&item.getTag()!=null&&item.getTag().startsWith(EVENT_TAG);
+    }
+    private static List<StatusBarNotification> eventAlerts(NotificationManager manager) {
+        List<StatusBarNotification> items=new ArrayList<>();
+        for(StatusBarNotification item:manager.getActiveNotifications())
+            if(eventAlert(item))items.add(item);
+        items.sort(Comparator.comparingLong(StatusBarNotification::getPostTime));
+        return items;
+    }
+    private static void cancelAlerts(NotificationManager manager) {
+        if(manager==null)return;
+        for(StatusBarNotification item:eventAlerts(manager))manager.cancel(item.getTag(),ALERT);
+        manager.cancel(ALERT);
+    }
+    private static PendingIntent openIntent(Context c,String id,String event) {
+        Intent intent=new Intent(c,GenyPushOpenActivity.class);
+        intent.putExtra("subscriptionId",id);
+        if(event!=null&&!event.isEmpty()){
+            // PendingIntent equality ignores extras; distinct actions prevent
+            // a later alert from replacing another alert's activation receipt.
+            intent.setAction("com.genyleap.genycaster.PUSH_EVENT."+id+"."+event);
+            intent.putExtra("eventId",event);
+        }else intent.setAction("com.genyleap.genycaster.PUSH_INBOX."+id);
+        return PendingIntent.getActivity(c,ALERT,intent,
+            PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
+    }
+    private static Notification.Builder alertBuilder(Context c) {
+        return new Notification.Builder(c,CHANNEL)
+            .setSmallIcon(R.drawable.geny_push_status)
+            .setCategory(Notification.CATEGORY_SOCIAL)
+            .setVisibility(Notification.VISIBILITY_PRIVATE)
+            .setAutoCancel(true);
+    }
+    private static int activityTitle(String category) {
+        if(category==null)return R.string.geny_push_title;
+        switch(category) {
+            case "reply":return R.string.geny_push_reply;
+            case "mention":return R.string.geny_push_mention;
+            case "reaction":return R.string.geny_push_reaction;
+            case "recast":return R.string.geny_push_recast;
+            case "follow":return R.string.geny_push_follow;
+            case "quote":return R.string.geny_push_quote;
+            case "buzz":return R.string.geny_push_buzz;
+            default:return R.string.geny_push_title;
+        }
+    }
     static synchronized void receive(Context c,Map<String,String> data) {
         if(!nativeReady)return;
         String id=data.get("subscriptionId"),event=data.get("eventId");
@@ -163,24 +218,41 @@ public final class GenyPush {
             prefs(c).getString("last_event",""),permitted(c));
         if(disposition==1)wakeQt(0);
         if(disposition!=2)return;
+        NotificationManager manager=c.getSystemService(NotificationManager.class);
+        if(manager==null)return;
         channel(c);
-        Intent intent=new Intent(c,GenyPushOpenActivity.class);
-        intent.putExtra("subscriptionId",id);
-        if(event!=null)intent.putExtra("eventId",event);
-        PendingIntent open=PendingIntent.getActivity(c,ALERT,intent,
-            PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
-        Notification.Builder notification=Build.VERSION.SDK_INT>=26
-            ?new Notification.Builder(c,CHANNEL):new Notification.Builder(c);
-        notification.setSmallIcon(R.drawable.geny_push_status)
+        Notification publicAlert=alertBuilder(c)
+            .setContentTitle(c.getString(R.string.geny_push_title))
+            .setContentText(c.getString(R.string.geny_push_activity)).build();
+        if(event==null||event.isEmpty()){
+            // Version 1 has no event identity; retain the generic inbox wake.
+            manager.notify(ALERT,alertBuilder(c)
+                .setContentTitle(c.getString(R.string.geny_push_title))
+                .setContentText(c.getString(R.string.geny_push_activity))
+                .setPublicVersion(publicAlert).setContentIntent(openIntent(c,id,null)).build());
+            return;
+        }
+        String tag=EVENT_TAG+event;
+        List<StatusBarNotification> active=eventAlerts(manager);
+        for(StatusBarNotification item:active)if(tag.equals(item.getTag()))return;
+        // Bound the OS queue even when the app is never opened.
+        for(int i=0;i<=active.size()-MAX_ALERTS;i++)manager.cancel(active.get(i).getTag(),ALERT);
+        Notification child=alertBuilder(c)
+            .setContentTitle(c.getString(activityTitle(data.get("category"))))
+            .setContentText(c.getString(R.string.geny_push_activity))
+            .setPublicVersion(publicAlert).setContentIntent(openIntent(c,id,event))
+            .setGroup(GROUP).setGroupAlertBehavior(Notification.GROUP_ALERT_CHILDREN)
+            .setOnlyAlertOnce(true).build();
+        Notification summary=alertBuilder(c)
             .setContentTitle(c.getString(R.string.geny_push_title))
             .setContentText(c.getString(R.string.geny_push_activity))
-            .setCategory(Notification.CATEGORY_SOCIAL)
-            .setVisibility(Notification.VISIBILITY_PRIVATE).setAutoCancel(true).setContentIntent(open);
-        NotificationManager manager=c.getSystemService(NotificationManager.class);
-        if(manager!=null){
-            manager.notify(ALERT,notification.build());
-            if(event!=null&&!event.isEmpty())prefs(c).edit().putString("last_event",event).commit();
-        }
+            .setPublicVersion(publicAlert).setContentIntent(openIntent(c,id,null))
+            .setGroup(GROUP).setGroupSummary(true)
+            .setGroupAlertBehavior(Notification.GROUP_ALERT_CHILDREN)
+            .setOnlyAlertOnce(true).build();
+        manager.notify(ALERT,summary);
+        manager.notify(tag,ALERT,child);
+        prefs(c).edit().putString("last_event",event).commit();
     }
     static synchronized boolean rememberActivation(Context c,String id,String event) {
         if(!nativeReady||!nativeActivationAllowed(id,event,binding(c)))return false;

@@ -73,7 +73,7 @@ test('PostgreSQL: authenticated registration, cursor CAS, dedupe, lease, expiry 
         const [l1,l2]=await Promise.all([store.lease(),store.lease()]);
         const lease=l1||l2;assert.ok(lease);assert.ok(!l1||!l2);
         assert.equal(lease.subscription_id,a);
-        assert.deepEqual(await store.destination(lease),{transport:'fcm',endpoint:subscription.endpoint});
+        assert.deepEqual(await store.destination(lease),{transport:'fcm',endpoint:subscription.endpoint,category:'reply'});
         await store.settle(lease,'retry');assert.equal(await store.lease(),null);
         await pool.query("UPDATE notification_deliveries SET next_attempt_at=now() WHERE subscription_id=$1",[a]);
         const retry=await store.lease();assert.equal(retry.attempts,2);
@@ -94,4 +94,13 @@ test('PostgreSQL: authenticated registration, cursor CAS, dedupe, lease, expiry 
         await pool.query('DELETE FROM cloud_device_credentials WHERE public_key=$1 OR public_key=$2',[key,key2]);
         await pool.end();
     }
+});
+
+test('dispatcher supplies only the trusted FCM category, not actor or text',async()=>{
+    const lease={subscription_id:id,event_id:'social:fixture',attempts:1};
+    const store={lease:async()=>lease,destination:async()=>({transport:'fcm',endpoint:'secret',category:'reply',actor:'private',text:'private'}),
+        settle:async(l,outcome)=>assert.equal(outcome,'delivered')};
+    assert.equal(await dispatchOne(store,{fcm:async(token,payload)=>{
+        assert.deepEqual(payload,{...wakeEnvelope(id,lease.event_id),category:'reply'});return 'delivered';
+    }}),true);
 });

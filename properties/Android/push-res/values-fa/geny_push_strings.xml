@@ -2,4 +2,11 @@
     <string name="geny_push_channel">فعالیت</string>
     <string name="geny_push_title">فعالیت جدید</string>
     <string name="geny_push_activity">برای مشاهدهٔ اعلان‌های جدید، جنی‌کستر را باز کنید.</string>
+    <string name="geny_push_reply">پاسخ جدید</string>
+    <string name="geny_push_mention">اشارهٔ جدید</string>
+    <string name="geny_push_reaction">واکنش جدید</string>
+    <string name="geny_push_recast">بازنشر جدید</string>
+    <string name="geny_push_follow">دنبال‌کنندهٔ جدید</string>
+    <string name="geny_push_quote">نقل‌قول جدید</string>
+    <string name="geny_push_buzz">جنی‌باز جدید</string>
 </resources>

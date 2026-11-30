@@ -89,7 +89,8 @@ class FirebaseConfigurationTest(unittest.TestCase):
         for locale in ("values", "values-fa"):
             values = {p.attrib["name"]: p.text for p in ET.parse(
                 root / "push-res" / locale / "geny_push_strings.xml").getroot()}
-            self.assertEqual(set(values), {"geny_push_channel", "geny_push_title", "geny_push_activity"})
+            self.assertEqual(set(values), {"geny_push_channel", "geny_push_title", "geny_push_activity",
+                *("geny_push_" + kind for kind in ("reply", "mention", "reaction", "recast", "follow", "quote", "buzz"))})
             self.assertNotEqual(values["geny_push_title"].lower(), "genycaster")
             self.assertTrue(all("%" not in value for value in values.values()))
         java = (root / "push-src/com/genyleap/genycaster/GenyPush.java").read_text()
@@ -97,5 +98,20 @@ class FirebaseConfigurationTest(unittest.TestCase):
         self.assertIn("setContentTitle(c.getString(R.string.geny_push_title))", java)
         self.assertIn("setCategory(Notification.CATEGORY_SOCIAL)", java)
         self.assertIn("setVisibility(Notification.VISIBILITY_PRIVATE)", java)
-        self.assertIn("setContentIntent(open)", java)
+        self.assertIn("setContentIntent(openIntent(c,id,event))", java)
         self.assertNotIn('setContentTitle("Genycaster")', java)
+
+
+    def test_android_group_has_distinct_receipts_and_bounded_queue(self):
+        root = Path(__file__).resolve().parents[1] / "properties/Android"
+        java = (root / "push-src/com/genyleap/genycaster/GenyPush.java").read_text()
+        self.assertIn('MAX_ALERTS=8', java)
+        self.assertIn('intent.setAction("com.genyleap.genycaster.PUSH_EVENT."+id+"."+event)', java)
+        self.assertIn('setContentIntent(openIntent(c,id,null))', java)
+        self.assertIn('setGroupSummary(true)', java)
+        self.assertIn('manager.notify(tag,ALERT,child)', java)
+        self.assertIn('if(count==0){cancelAlerts(manager);return;}', java)
+        self.assertIn('if(saved&&changed)cancelAlerts', java)
+        self.assertIn('if(disposition!=2)return;', java)
+        self.assertIn('setPublicVersion(publicAlert)', java)
+        self.assertNotIn('setNumber(active.size()', java)

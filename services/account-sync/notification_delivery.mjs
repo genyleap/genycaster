@@ -331,7 +331,7 @@ export function createDeliveryStore(pool,cipher,{buzzReady=false,proofReady=fals
                 if(consent.rowCount!==1)return null;
             }
             return {transport:row.transport,endpoint:cipher.decrypt(row.endpoint_encrypted,binding(row)),
-                ...(row.transport==='linux-session'?{category:row.category}:{})};
+                ...(['linux-session','fcm'].includes(row.transport)?{category:row.category}:{})};
         },
         async settle(lease,outcome) {
             if(!['delivered','retry','expired','terminal'].includes(outcome))throw new Error('invalid_delivery_outcome');
@@ -352,7 +352,11 @@ export async function dispatchOne(store,adapters) {
         const send=destination&&Object.hasOwn(adapters,destination.transport)?adapters[destination.transport]:null;
         if(!destination)outcome='terminal';
         else if(typeof send==='function') {
-            const result=await send(destination.endpoint,wakeEnvelope(lease.subscription_id,lease.event_id),{signal:AbortSignal.timeout(20_000)});
+            const wake=wakeEnvelope(lease.subscription_id,lease.event_id);
+            // Only the FCM adapter may opt into an allowlisted activity hint.
+            if(destination.transport==='fcm'&&wake.version===2&&kinds.includes(destination.category))
+                wake.category=destination.category;
+            const result=await send(destination.endpoint,wake,{signal:AbortSignal.timeout(20_000)});
             if(['delivered','retry','expired','terminal'].includes(result))outcome=result;
         }
     }catch{}

@@ -2,7 +2,7 @@
 import {createPrivateKey,sign,ECDH,createECDH} from 'node:crypto';
 import {connect} from 'node:http2';
 import {generateRequestDetails} from 'web-push';
-import {wakeEnvelope} from './notification_delivery.mjs';
+import {wakeEnvelope,kinds} from './notification_delivery.mjs';
 
 const b64=v=>Buffer.from(JSON.stringify(v)).toString('base64url');
 function jwt(header,body,key,algorithm,options={}) {
@@ -22,8 +22,8 @@ async function json(response) {
         return JSON.parse(Buffer.concat(chunks).toString('utf8'));
     }catch{return {};}finally{reader.releaseLock();}
 }
-export function createFcmAdapter({projectId,clientEmail,privateKey,packageName,fetchImpl=fetch,now=Date.now}) {
-    if(!/^[a-z][a-z0-9-]{4,62}$/.test(projectId||'')||
+export function createFcmAdapter({projectId,clientEmail,privateKey,packageName,activityCategories=false,fetchImpl=fetch,now=Date.now}) {
+    if(typeof activityCategories!=='boolean'||!/^[a-z][a-z0-9-]{4,62}$/.test(projectId||'')||
         !/^[A-Za-z0-9._+-]+@[A-Za-z0-9.-]+\.gserviceaccount\.com$/.test(clientEmail||'')||
         !/^[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)+$/.test(packageName||''))throw Error('invalid_fcm_configuration');
     const key=createPrivateKey(privateKey);
@@ -46,6 +46,8 @@ export function createFcmAdapter({projectId,clientEmail,privateKey,packageName,f
     return {validate:tokenOk,async send(token,wake,{signal}={}){
         if(!tokenOk(token))return 'terminal';
         const hint=wakeEnvelope(wake.subscriptionId,wake.eventId),limit=deadline(signal),bearer=await access(limit);
+        if(activityCategories&&hint.version===2&&!hint.eventId.startsWith('prove:')&&kinds.includes(wake.category))
+            hint.category=wake.category;
         // Data-only: native receiver must check local account binding before showing.
         const r=await fetchImpl('https://fcm.googleapis.com/v1/projects/'+projectId+'/messages:send',{
             method:'POST',redirect:'error',signal:limit,headers:{authorization:'Bearer '+bearer,'content-type':'application/json'},
