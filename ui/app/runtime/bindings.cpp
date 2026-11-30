@@ -5549,16 +5549,17 @@ void connectRuntime(
         });
     auto permalinkRequest = std::make_shared<std::optional<application::read::async_gateway::Request>>();
     QObject::connect(&bridge, &PresentationBridge::castPermalinkRequested, &bridge,
-        [&bridge, runtime, permalinkRequest](const QString& url, const QString& prefix, qulonglong generation) {
+        [&bridge, runtime, permalinkRequest](const QString& authorHint, const QString& prefix, qulonglong generation) {
             if (*permalinkRequest) (*permalinkRequest)->cancel();
             permalinkRequest->reset();
-            auto* gateway = runtime->farcasterReadGateway.get();
+            auto* gateway = bridge.nativeCustodyAccount() ? runtime->asyncGateway.get()
+                : runtime->farcasterReadGateway.get();
             if (!gateway) gateway = runtime->asyncGateway.get();
             if (!gateway) { bridge.completeCastPermalink(generation, prefix, {}); return; }
-            auto request = gateway->castByPermalink(url.toStdString(),
+            auto request = gateway->castByPermalink(authorHint.toStdString(), prefix.toStdString(),
                 [guard = QPointer<PresentationBridge>(&bridge), prefix, generation](auto result) {
                     if (!guard) return;
-                    const auto hash = result && result->author.value < (1ULL << 32) ? QString::fromStdString(result->id.value) : QString{};
+                    const auto hash = result && result->author.value != 0 ? QString::fromStdString(result->id.value) : QString{};
                     QMetaObject::invokeMethod(guard.data(), [guard, generation, prefix, hash] {
                         if (guard) guard->completeCastPermalink(generation, prefix, hash);
                     }, Qt::QueuedConnection);

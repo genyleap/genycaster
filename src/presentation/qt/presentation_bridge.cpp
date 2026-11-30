@@ -71,6 +71,16 @@ EM_JS(void, closeGenycasterSetupApproval, (), {
 import farcaster.application.configuration;
 
 namespace {
+// A web client is not an identity authority. Recognize complete hexadecimal
+// path/query tokens, never a substring of a host, arbitrary text or a wallet
+// transaction hash (32 bytes).
+[[nodiscard]] QString castHashPrefix(const QString& candidate)
+{
+    static const QRegularExpression pattern{QStringLiteral("\\A0x[0-9a-f]{8,40}\\z"),
+        QRegularExpression::CaseInsensitiveOption};
+    return pattern.match(candidate).hasMatch() ? candidate.toLower() : QString{};
+}
+
 bool validRecoveryWordCount(const QString& phrase, const bool allowTwelve)
 {
     int count{0};
@@ -1716,15 +1726,25 @@ void PresentationBridge::openSearchQuery(const QString& query)
         openChannel(canonical);
         return;
     }
-    if (canonical.startsWith(QStringLiteral("cast:"), Qt::CaseInsensitive)) {
-        openCast(canonical.sliced(5).trimmed());
-        return;
-    }
-    if (canonical.startsWith(QStringLiteral("0x"), Qt::CaseInsensitive) && canonical.size() >= 18) {
-        openCast(canonical);
+    const bool explicitCast = canonical.startsWith(QStringLiteral("cast:"), Qt::CaseInsensitive);
+    if (explicitCast) canonical = canonical.sliced(5).trimmed();
+    const auto hash = explicitCast && canonical.size() == 40 && !canonical.startsWith(QStringLiteral("0x"), Qt::CaseInsensitive)
+        ? castHashPrefix(QStringLiteral("0x") + canonical) : castHashPrefix(canonical);
+    if (!hash.isEmpty()) {
+        canonical = hash;
+        if (canonical.size() == 42) openCast(canonical);
+        else {
+            beginIntent(tr("Resolving cast link…"));
+            emit castPermalinkRequested({}, canonical, m_permalinkGeneration);
+        }
         return;
     }
 
+    if (explicitCast || canonical.startsWith(QStringLiteral("0x"), Qt::CaseInsensitive)) {
+        m_errorText = tr("This cast identifier is not valid.");
+        emit stateChanged();
+        return;
+    }
     openProfileUsername(canonical);
 }
 
@@ -1759,7 +1779,7 @@ void PresentationBridge::requestSearchSuggestions(const QString& query)
 {
     QString canonical = query.trimmed();
     if (canonical.startsWith(QStringLiteral("cast:"), Qt::CaseInsensitive) ||
-        (canonical.startsWith(QStringLiteral("0x"), Qt::CaseInsensitive) && canonical.size() >= 18)) {
+        !castHashPrefix(canonical).isEmpty()) {
         clearSearchSuggestions();
         return;
     }
@@ -3310,7 +3330,8 @@ bool PresentationBridge::openSharedLink(const QString& input)
 {
     const QUrl url{input.trimmed(), QUrl::StrictMode};
     if (!url.isValid() || !url.userInfo().isEmpty() || url.hasFragment()) return false;
-    // Require the active deployment origin, not a similar-looking hostname.
+    // Profile-only numeric links require the active deployment origin. Cast
+    // recognition below is independent of the sharing origin.
     const QUrl base{publicShareBaseUrl(), QUrl::StrictMode};
     const QString rootPath = base.path();
     const QString canonicalPath = rootPath.isEmpty() ? QStringLiteral("/") : rootPath;
@@ -3323,20 +3344,13 @@ bool PresentationBridge::openSharedLink(const QString& input)
         && url.port(443) == base.port(443)
         && (basePathMatches || url.path() == htmlPath)) {
         const QUrlQuery query{url};
-        if (query.hasQueryItem(QStringLiteral("cast"))) {
-            const QString hash = shareHash(query.queryItemValue(QStringLiteral("cast")));
-            if (hash.isEmpty()) return false;
-            openCast(hash);
-            return true;
-        }
-        if (query.hasQueryItem(QStringLiteral("profile"))) {
+        if (query.hasQueryItem(QStringLiteral("profile")) && !query.hasQueryItem(QStringLiteral("cast"))) {
             bool ok = false;
             const qulonglong fid = query.queryItemValue(QStringLiteral("profile")).toULongLong(&ok);
             if (!ok || fid == 0) return false;
             openProfileFid(fid);
             return true;
         }
-        return false;
     }
     if (url.scheme() == QStringLiteral("farcaster")) {
         // QUrl can canonicalize a numeric URI authority as an IPv4 address.
@@ -3359,43 +3373,70 @@ bool PresentationBridge::openSharedLink(const QString& input)
         return true;
     }
     const auto host = url.host();
-    const bool farcasterWeb = host == QStringLiteral("farcaster.xyz")
-        || host == QStringLiteral("www.farcaster.xyz")
-        || host == QStringLiteral("warpcast.com")
-        || host == QStringLiteral("www.warpcast.com");
-    if (url.scheme() == QStringLiteral("https") && url.port(443) == 443 && farcasterWeb) {
+    const bool webLink = !host.isEmpty()
+        && (url.scheme() == QStringLiteral("https") || url.scheme() == QStringLiteral("http"));
+    const bool quorumLink = url.scheme() == QStringLiteral("quorummobile")
+        && host == QStringLiteral("feed");
+    if (webLink || quorumLink) {
         const QStringList parts = url.path().split(QLatin1Char('/'), Qt::SkipEmptyParts);
-        if (parts.size() == 1 && !shareUsername(parts.first()).isEmpty()) {
+        QString prefix;
+        QString authorHint;
+        bool ambiguous = false;
+        const auto acceptCandidate = [&](const QString& candidate) {
+            const auto hash = castHashPrefix(candidate);
+            if (hash.isEmpty()) return;
+            if (!prefix.isEmpty() && prefix != hash) ambiguous = true;
+            else prefix = hash;
+        };
+        if (webLink && !parts.isEmpty()) {
+            // Only a complete path segment is eligible. Never search inside
+            // an unrelated word or a longer hash.
+            for (const auto& part : parts) acceptCandidate(part);
+            if (parts.size() >= 2 && castHashPrefix(parts.last()) == prefix
+                && !prefix.isEmpty()) {
+                const auto previous = parts[parts.size() - 2];
+                const auto lower = previous.toLower();
+                if (lower != QStringLiteral("cast") && lower != QStringLiteral("casts")
+                    && lower != QStringLiteral("post") && lower != QStringLiteral("posts")
+                    && lower != QStringLiteral("conversations") && lower != QStringLiteral("conversation")
+                    && lower != QStringLiteral("thread") && lower != QStringLiteral("threads")
+                    && castHashPrefix(previous).isEmpty()) {
+                    authorHint = shareUsername(previous);
+                }
+            }
+        }
+        const QUrlQuery query{url};
+        for (const auto& item : query.queryItems()) {
+            if (item.first.compare(QStringLiteral("cast"), Qt::CaseInsensitive) == 0
+                || item.first.compare(QStringLiteral("castHash"), Qt::CaseInsensitive) == 0
+                || item.first.compare(QStringLiteral("castHashPrefix"), Qt::CaseInsensitive) == 0
+                || item.first.compare(QStringLiteral("hash"), Qt::CaseInsensitive) == 0) {
+                acceptCandidate(item.second);
+            }
+        }
+        if (ambiguous) return false;
+        if (!prefix.isEmpty()) {
+            if (prefix.size() == 42) {
+                openCast(prefix);
+                return true;
+            }
+            beginIntent(tr("Resolving cast link…"));
+            // Supply only the protocol identifier and optional author hint,
+            // never the pasted web origin or arbitrary URL to the reader.
+            emit castPermalinkRequested(authorHint, prefix, m_permalinkGeneration);
+            return true;
+        }
+        // A bare username path has no protocol identifier. Retain the
+        // legacy profile-only behavior without using it to classify casts.
+        if (webLink && url.scheme() == QStringLiteral("https") && url.port(443) == 443
+            && parts.size() == 1 && !shareUsername(parts.first()).isEmpty()
+            && !query.hasQueryItem(QStringLiteral("cast"))
+            && !parts.first().startsWith(QStringLiteral("0x"), Qt::CaseInsensitive)
+            && (host == QStringLiteral("farcaster.xyz") || host == QStringLiteral("www.farcaster.xyz")
+                || host == QStringLiteral("warpcast.com") || host == QStringLiteral("www.warpcast.com"))) {
             openProfileUsername(parts.first());
             return true;
         }
-        if (parts.size() == 3 && parts[0] == QStringLiteral("~")
-            && parts[1] == QStringLiteral("conversations")) {
-            const auto hash = shareHash(parts.last());
-            if (hash.isEmpty()) return false;
-            openCast(hash);
-            return true;
-        }
-        if (parts.size() == 2 && !shareUsername(parts.first()).isEmpty()) {
-            const QString hash = shareHash(parts.last());
-            if (!hash.isEmpty()) {
-                openCast(hash);
-                return true;
-            }
-            static const QRegularExpression shortHash{QStringLiteral("^0x[0-9a-fA-F]{8,39}$")};
-            if (!shortHash.match(parts.last()).hasMatch()) return false;
-            beginIntent(tr("Resolving cast link…"));
-            const auto permalink = QStringLiteral("https://warpcast.com/") + parts.first()
-                + QLatin1Char('/') + parts.last().toLower();
-            emit castPermalinkRequested(permalink, parts.last().toLower(), m_permalinkGeneration);
-            return true;
-        }
-    }
-    if (url.scheme() == QStringLiteral("quorummobile") && host == QStringLiteral("feed")) {
-        const auto hash = shareHash(QUrlQuery{url}.queryItemValue(QStringLiteral("castHashPrefix")));
-        if (hash.isEmpty()) return false;
-        openCast(hash);
-        return true;
     }
     return false;
 }

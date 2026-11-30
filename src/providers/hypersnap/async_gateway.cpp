@@ -1021,13 +1021,27 @@ foundation::result::Result<AppRequest> AsyncGateway::cast(
 }
 
 foundation::result::Result<AppRequest> AsyncGateway::castByPermalink(
-    std::string url, application::read::async_gateway::CastCompletion completion)
+    std::string authorHint, std::string prefix, application::read::async_gateway::CastCompletion completion)
 {
-    if (url.empty() || !completion)
-        return std::unexpected(makeError(ErrorCode::InvalidArgument, "Permalink and completion are required."));
+    const auto hex = [](const unsigned char ch) {
+        return (ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f');
+    };
+    const auto usernameChar = [](const unsigned char ch) {
+        return (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z')
+            || (ch >= '0' && ch <= '9') || ch == '.' || ch == '_' || ch == '-';
+    };
+    if (prefix.size() < 10 || prefix.size() > 42 || !prefix.starts_with("0x")
+        || !std::ranges::all_of(prefix.substr(2), hex) || !completion
+        || authorHint.size() > 64 || !std::ranges::all_of(authorHint, usernameChar))
+        return std::unexpected(makeError(ErrorCode::InvalidArgument, "Valid cast prefix and completion are required."));
     auto group = std::make_shared<Group>();
+    // This is a compatibility serialization for the indexed v2 API, not a
+    // client-domain allowlist. Never forward an untrusted pasted URL.
+    // Without an author hint, ask the index whether it supports prefix lookup.
+    const bool hasAuthor = !authorHint.empty();
+    const auto identifier = hasAuthor ? "https://warpcast.com/" + authorHint + "/" + prefix : prefix;
     auto operation = m_client.getJson(
-        "/v2/farcaster/cast", {{"identifier", std::move(url)}, {"type", "url"}},
+        "/v2/farcaster/cast", {{"identifier", identifier}, {"type", hasAuthor ? "url" : "hash"}},
         [group, completion = std::move(completion)](foundation::result::Result<std::string> body) mutable {
             if (group->cancelled.load(std::memory_order_acquire)) return;
             if (!body) completion(std::unexpected(std::move(body.error())));

@@ -110,3 +110,17 @@ test('app attribution requires node-returned provenance', () => {
   assert.match(feed, /"sourceClient"/);
   assert.match(read('ui/components/feed/CastItem.qml'), /objectName: "castSourceClientBadge"/);
 });
+
+test('incoming cast classification is domain-independent and never forwards a pasted origin', () => {
+  const bridge = read('src/presentation/qt/presentation_bridge.cpp');
+  const parser = bridge.split('bool PresentationBridge::openSharedLink(')[1]
+      .split('void PresentationBridge::completeCastPermalink(')[0];
+  const candidate = parser.split('const bool webLink')[1].split('// A bare username path')[0];
+  assert.doesNotMatch(candidate, /farcaster\.xyz|warpcast\.com/);
+  assert.match(candidate, /castHashPrefix\(candidate\)/);
+  assert.match(candidate, /castPermalinkRequested\(authorHint, prefix/);
+  assert.match(candidate, /if \(ambiguous\) return false/);
+  assert.match(bridge, /canonical\.startsWith\(prefix, Qt::CaseInsensitive\)/);
+  const adapter = read('src/providers/hypersnap/async_gateway.cpp');
+  assert.match(adapter, /AsyncGateway::castByPermalink\([\s\S]*?std::string authorHint, std::string prefix/);
+});

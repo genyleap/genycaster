@@ -703,7 +703,7 @@ signals:
     void mentionSuggestionsChanged();
     void mentionSuggestionsRequested(QString query, qulonglong generation, bool nativeAccount);
     void mentionSuggestionsCancelled();
-    void castPermalinkRequested(QString url, QString prefix, qulonglong generation);
+    void castPermalinkRequested(QString authorHint, QString prefix, qulonglong generation);
     void notificationsRequested(QString continuation, bool allowRecoveryProbe);
     void notificationBadgeRequested(bool allowRecoveryProbe);
     void notificationSeenAtChanged(qulonglong accountFid, qlonglong observedAtMs);

@@ -74,8 +74,10 @@ public:
         application::read::async_gateway::CastCompletion completion,
         application::read::model::ReadOptions options = {}) override;
 
+    /** @brief Resolves a cast hash prefix via the configured index, using an optional author hint. */
     [[nodiscard]] foundation::result::Result<application::read::async_gateway::Request>
-    castByPermalink(std::string url, application::read::async_gateway::CastCompletion completion);
+    castByPermalink(std::string authorHint, std::string prefix,
+                    application::read::async_gateway::CastCompletion completion);
 
     [[nodiscard]] foundation::result::Result<application::read::async_gateway::Request>
     feed(

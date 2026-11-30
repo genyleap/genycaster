@@ -1119,25 +1119,52 @@ void testPortableCastProfileLinksWithoutLocalModeration()
     assert(!bridge.openSharedLink(QStringLiteral("https://social.example.test/?profile=0")));
     assert(!bridge.openSharedLink(QStringLiteral("farcaster://77/not-a-hash")));
 
-    QString resolvedUrl;
+    QString resolvedAuthor;
     QString resolvedPrefix;
     qulonglong generation = 0;
     QObject::connect(&bridge, &PresentationBridge::castPermalinkRequested, &bridge,
-        [&](const QString& url, const QString& prefix, qulonglong serial) {
-            resolvedUrl = url; resolvedPrefix = prefix; generation = serial;
+        [&](const QString& author, const QString& prefix, qulonglong serial) {
+            resolvedAuthor = author; resolvedPrefix = prefix; generation = serial;
         });
-    assert(bridge.openSharedLink(QStringLiteral("https://farcaster.xyz/compez.eth/0x7dcdae93")));
-    assert(resolvedUrl == QStringLiteral("https://warpcast.com/compez.eth/0x7dcdae93"));
-    assert(resolvedPrefix == QStringLiteral("0x7dcdae93"));
+    for (const auto& domain : {QStringLiteral("farcaster.xyz"), QStringLiteral("new-client.test"),
+                               QStringLiteral("farcaster.xyz.attacker.test"), QStringLiteral("social.example.test")}) {
+        assert(bridge.openSharedLink(QStringLiteral("https://") + domain
+                                     + QStringLiteral("/compez.eth/0x7dcdae93")));
+        assert(resolvedAuthor == QStringLiteral("compez.eth"));
+        assert(resolvedPrefix == QStringLiteral("0x7dcdae93"));
+    }
     const QString resolvedHash = resolvedPrefix + QString(32, QChar{'a'});
     bridge.completeCastPermalink(generation, resolvedPrefix, resolvedHash);
     assert(receivedCast == resolvedHash);
     assert(bridge.openSharedLink(QStringLiteral("https://warpcast.com/alice/") + castHash));
     assert(receivedCast == castHash);
     assert(bridge.openSharedLink(bridge.quorumCastUri(castHash)));
-    assert(!bridge.openSharedLink(QStringLiteral("https://farcaster.xyz.attacker.test/alice/0x7dcdae93")));
+    assert(bridge.openSharedLink(QStringLiteral("https://unlisted.test/cast/0x7DCDAE93")));
+    assert(resolvedAuthor.isEmpty() && resolvedPrefix == QStringLiteral("0x7dcdae93"));
+    const auto staleGeneration = generation;
+    assert(bridge.openSharedLink(QStringLiteral("https://another.test/?castHashPrefix=0xabcdef12")));
+    assert(resolvedAuthor.isEmpty() && resolvedPrefix == QStringLiteral("0xabcdef12"));
+    bridge.completeCastPermalink(staleGeneration, QStringLiteral("0x7dcdae93"), resolvedHash);
+    assert(receivedCast == castHash);
+    bridge.completeCastPermalink(generation, resolvedPrefix, resolvedHash);
+    assert(receivedCast == castHash);
+    assert(bridge.openSharedLink(QStringLiteral("https://custom.test/casts/") + castHash));
+    assert(bridge.openSharedLink(QStringLiteral("https://custom.test/?cast=") + castHash));
+    assert(bridge.openSharedLink(QStringLiteral("quorummobile://feed?castHashPrefix=0x7dcdae93")));
+    assert(resolvedPrefix == QStringLiteral("0x7dcdae93"));
+    bridge.openSearchQuery(QStringLiteral("0x7dcdae93"));
+    assert(resolvedPrefix == QStringLiteral("0x7dcdae93"));
+    assert(!bridge.openSharedLink(QStringLiteral("https://ordinary.test/alice")));
+    assert(!bridge.openSharedLink(QStringLiteral("https://ordinary.test/0x1234")));
+    assert(!bridge.openSharedLink(QStringLiteral("https://ordinary.test/x0x7dcdae93")));
+    assert(!bridge.openSharedLink(QStringLiteral("https://ordinary.test/0x7dcdae93.html")));
+    assert(!bridge.openSharedLink(QStringLiteral("https://ordinary.test/0x") + QString(64, QChar{'a'})));
+    assert(!bridge.openSharedLink(QStringLiteral("https://ordinary.test/0x7dcdae93?hash=0xabcdef12")));
+    assert(!bridge.openSharedLink(QStringLiteral("https://user@ordinary.test/0x7dcdae93")));
+    assert(!bridge.openSharedLink(QStringLiteral("file:///tmp/0x7dcdae93")));
+    assert(!bridge.openSharedLink(QStringLiteral("https://farcaster.xyz.attacker.test/alice")));
 
-    // A migration changes the share and incoming link authority immediately.
+    // A migration changes share generation and profile authority, not cast recognition.
     settings.setValue(QStringLiteral("sharing/publicBaseUrl"),
                       QStringLiteral("https://caster.future.test/app"));
     assert(bridge.publicShareBaseUrl() == QStringLiteral("https://caster.future.test/app/"));
@@ -1147,7 +1174,7 @@ void testPortableCastProfileLinksWithoutLocalModeration()
            == QStringLiteral("https://caster.future.test/app/?profile=77"));
     assert(bridge.openSharedLink(migratedCastUrl));
     assert(receivedCast == castHash);
-    assert(!bridge.openSharedLink(castUrl));
+    assert(bridge.openSharedLink(castUrl));
     assert(!bridge.openSharedLink(QStringLiteral("https://caster.future.test.attacker.test/app/?profile=77")));
     assert(!bridge.openSharedLink(QStringLiteral("https://caster.future.test/other/?profile=77")));
     assert(!bridge.openSharedLink(QStringLiteral("https://caster.future.test/app/?profile=0")));
@@ -1162,7 +1189,7 @@ void testPortableCastProfileLinksWithoutLocalModeration()
         settings.setValue(QStringLiteral("sharing/publicBaseUrl"), unsafeBase);
         assert(bridge.publicShareBaseUrl().isEmpty());
         assert(bridge.castShareUrl(castHash).isEmpty());
-        assert(!bridge.openSharedLink(migratedCastUrl));
+        assert(bridge.openSharedLink(migratedCastUrl));
     }
     settings.setValue(QStringLiteral("sharing/publicBaseUrl"),
                       QStringLiteral("https://caster.future.test/app"));
