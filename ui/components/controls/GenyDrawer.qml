@@ -108,15 +108,16 @@ Drawer {
         active: control.position > 0
         opacity: control.position
         addScrim: control.dimBackground || control.blurSourceItem !== null
-        blockInput: true
+        // Native interactive drawers already grab modal input and apply
+        // closePolicy. An additional full-window MouseArea can steal touch
+        // sequences from Qt's drag/outside-press recognizer.
+        blockInput: !control.interactive
         onBackgroundTapped: {
             if ((control.closePolicy & Popup.CloseOnPressOutside) !== 0) control.close()
         }
 
-        // DrawerBackdrop already owns one outside-press/tap recognizer and
-        // deduplicates events. Do not layer another full-screen MouseArea
-        // over it: native pointer grabs can then swallow the popup's close
-        // button or keep the modal overlay intercepting the desktop.
+        // Noninteractive full-screen forms retain the backdrop fallback;
+        // interactive drawers have a single native gesture owner.
     }
 
     Overlay.modeless: DrawerBackdrop {

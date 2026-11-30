@@ -47,7 +47,7 @@ test('profile editor owns vertical touch scrolling instead of drawer drag gestur
   const end=profile.indexOf('id: profileLinksDrawer',start);
   const editor=profile.slice(start,end);
   assert.match(editor,/bottomSheet: mobilePresentation/);
-  assert.match(editor,/interactive: false/);
+  assert.match(editor,/interactive: !fullScreen/);
   assert.match(editor,/id: profileEditorScroll/);
   assert.match(editor,/interactive: true/);
   assert.match(editor,/flickableDirection: Flickable\.VerticalFlick/);

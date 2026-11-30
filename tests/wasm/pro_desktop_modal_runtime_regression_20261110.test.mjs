@@ -26,12 +26,12 @@ test('Pro side drawer must retain explicit Escape, outside and cancel paths with
   assert.match(base, /Overlay\.modal:\s*DrawerBackdrop\s*\{/);
   const overlay = base.split('Overlay.modal: DrawerBackdrop {')[1].split('Overlay.modeless:')[0];
   assert.doesNotMatch(overlay, /MouseArea\s*\{/);
-  assert.match(overlay, /onBackgroundTapped:\s*control\.close\(\)/);
+  assert.match(overlay, /onBackgroundTapped:\s*\{\s*if \(\(control\.closePolicy & Popup\.CloseOnPressOutside\) !== 0\) control\.close\(\)/);
   assert.match(backdrop, /outsideDismissConsumed/);
   assert.match(backdrop, /function requestOutsideDismiss\(\)/);
   assert.match(pro, /objectName:\s*"genyProCancelCheckout"/);
   assert.match(pro, /onClicked:\s*root\.cancelPayment\(\)/);
-  assert.match(pro, /interactive:\s*false/);
+  assert.match(pro, /interactive:\s*!fullScreen/);
   assert.match(pro, /edge:\s*root\.compact\s*\?\s*Qt\.BottomEdge\s*:\s*Qt\.RightEdge/);
   assert.match(pro, /height:\s*parent\s*\?\s*\(root\.compact && !root\.fullScreen/);
   assert.match(pro, /: parent\.height\) : 640/);

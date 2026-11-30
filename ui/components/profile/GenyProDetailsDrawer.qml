@@ -286,11 +286,9 @@ GenyDrawer {
     fullScreen: root.compact && root.manualExpanded && root.checkoutActive
     showHandle: root.compact && !root.fullScreen
     dimBackground: true
-    // A full-height payment form scrolls within its own Flickable. Disable
-    // Qt Drawer edge-gesture grabs so native desktop clicks (especially the
-    // Close/Cancel buttons) cannot be consumed by the drag recognizer.
-    // The visible mobile handle and backdrop retain dismissal paths.
-    interactive: false
+    // Only the full-screen payment form reserves gestures for text editing.
+    // Short sheets and desktop drawers retain Qt's native dismissal.
+    interactive: !fullScreen
     // Billing always opens from the physical right on desktop, regardless
     // of interface language. Other GenyDrawer instances keep their policy.
     edge: root.compact ? Qt.BottomEdge : Qt.RightEdge

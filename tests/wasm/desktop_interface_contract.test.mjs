@@ -55,7 +55,7 @@ test('desktop store uses borderless app rows and compact Open buttons', () => {
 test('desktop outside click closes drawers without changing mobile input handling', () => {
     const drawer = read('ui/components/controls/GenyDrawer.qml');
     const backdrop = read('ui/components/visual/DrawerBackdrop.qml');
-    assert.match(drawer, /onBackgroundTapped: control\.close\(\)/);
+    assert.match(drawer, /onBackgroundTapped:\s*\{\s*if \(\(control\.closePolicy & Popup\.CloseOnPressOutside\) !== 0\) control\.close\(\)/);
     assert.match(drawer, /Overlay\.modal: DrawerBackdrop \{/);
     const modal = drawer.split('Overlay.modal: DrawerBackdrop {')[1].split('Overlay.modeless:')[0];
     assert.doesNotMatch(modal, /MouseArea\s*\{/);
@@ -65,7 +65,7 @@ test('desktop outside click closes drawers without changing mobile input handlin
     const settings = read('ui/components/settings/SettingsPopup.qml');
     assert.match(settings, /viewportWidth: Overlay\.overlay/);
     assert.match(settings, /viewportWidth < Theme\.breakpointMobile/);
-    assert.match(drawer, /blockInput: true/);
+    assert.match(drawer, /blockInput: !control.interactive/);
 });
 
 test('profile lifecycle and cast identity avoid undefined access and layout feedback', () => {

@@ -3652,7 +3652,7 @@ Item {
         bottomSheet: mobilePresentation
         fullScreen: mobilePresentation
         dimBackground: true
-        interactive: false
+        interactive: !fullScreen
         showHandle: false
         contentPadding: Theme.space4
         width: parent ? (mobilePresentation ? parent.width
@@ -3750,7 +3750,7 @@ Item {
         bottomSheet: mobilePresentation
         dimBackground: true
         showHandle: mobilePresentation
-        interactive: false
+        interactive: true
         contentPadding: mobilePresentation ? Theme.space4 : Theme.space5
         width: parent ? (mobilePresentation ? parent.width
                         : Math.min(500, Math.max(0, parent.width - Theme.space4 * 2))) : 500
@@ -3845,9 +3845,9 @@ Item {
         width: parent ? (mobilePresentation ? parent.width : Math.min(480, parent.width)) : 480
         height: parent ? parent.height : 750
         showHandle: false
-        // Forms own touch-scrolling; the explicit Cancel/Close control owns
-        // dismissal. No misleading draggable handle or clipped top stage.
-        interactive: false
+        // Full-screen mobile forms retain independent text selection and scrolling;
+        // desktop side drawers retain native outside and drag dismissal.
+        interactive: !fullScreen
         contentPadding: Theme.space3
         onOpened: {
             openProofConnections.checkCloudService()
@@ -4399,7 +4399,7 @@ Item {
         bottomSheet: mobilePresentation
         fullScreen: mobilePresentation
         dimBackground: true
-        interactive: false
+        interactive: !fullScreen
         showHandle: false
         width: parent ? (mobilePresentation ? parent.width : Math.min(430,parent.width)) : 430
         // Fill the viewport while the keyboard resizes it. The note editor

@@ -240,8 +240,8 @@ test('desktop Connections and shared Settings drawer dismiss by backdrop and Esc
   const settings = read('../../ui/components/settings/SettingsPopup.qml');
   assert.match(base, /closePolicy: Popup.CloseOnEscape \| Popup.CloseOnPressOutside/);
   assert.match(base, /sequence: "Escape"/);
-  assert.match(base, /enabled: control.visible && !control.bottomSheet/);
-  assert.match(base, /onBackgroundTapped: control.close\(\)/);
+  assert.match(base, /enabled: control.opened && \(!control.bottomSheet \|\| control.activeFocus\)/);
+  assert.match(base, /onBackgroundTapped:\s*\{\s*if \(\(control\.closePolicy & Popup\.CloseOnPressOutside\) !== 0\) control\.close\(\)/);
   const modal = base.split('Overlay.modal: DrawerBackdrop {')[1].split('Overlay.modeless:')[0];
   assert.doesNotMatch(modal, /MouseArea\s*\{/);
   const backdrop = read('../../ui/components/visual/DrawerBackdrop.qml');

@@ -35,7 +35,9 @@ GenyDrawer {
                                         || parent.width < Theme.breakpointMobile
     bottomSheet: phoneLayout
     dimBackground: true
-    interactive: false
+    // Keep Qt Drawer in charge of touch drags and outside dismissal.
+    // The Flickable owns scrolling while it can consume the gesture.
+    interactive: true
     showHandle: phoneLayout
     width: parent ? (phoneLayout ? parent.width
                    : Math.min(464, Math.max(340, parent.width * 0.43))) : 380

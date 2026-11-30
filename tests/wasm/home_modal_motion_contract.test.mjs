@@ -13,7 +13,7 @@ test('all drawer families close on outside press without dragging their scrollin
     const account=qml('AppShell');
     assert.match(base,/closePolicy: Popup\.CloseOnEscape \| Popup\.CloseOnPressOutside/);
     assert.match(base,/Overlay\.modal: DrawerBackdrop \{/);
-    assert.match(base,/onBackgroundTapped: control\.close\(\)/);
+    assert.match(base,/onBackgroundTapped:\s*\{\s*if \(\(control\.closePolicy & Popup\.CloseOnPressOutside\) !== 0\) control\.close\(\)/);
     assert.match(backdrop,/onPressed: mouse => \{[\s\S]*?root\.requestOutsideDismiss\(\)/);
     assert.match(search,/closePolicy: Popup\.CloseOnEscape \| Popup\.CloseOnPressOutside/);
     assert.match(search,/onBackgroundTapped: root\.close\(\)/);
@@ -43,10 +43,10 @@ test('drawers animate from owning edge with reduced-motion safe transitions',()=
         assert.match(part,/enter: Transition \{/);
         assert.match(part,/exit: Transition \{/);
         assert.match(part,/property: "position"/);
-        assert.match(part,/duration: (?:control\.sheetMotionDuration|Theme\.motionStandard)/);
+        assert.match(part,/duration: (?:control\.sheetMotionDuration|(?:Theme\.reduceMotion \? 0 : )?Theme\.motionStandard)/);
         assert.doesNotMatch(part,/property: "(?:x|y)"/);
     }
-    assert.match(base,/sheetMotionDuration: Theme\.reduceMotion \? 0 : 275/);
+    assert.match(base,/sheetMotionDuration: Theme\.reduceMotion \? 0 : Theme\.motionStandard \* 1\.8/);
     assert.match(search,/opacity: root\.position/);
 });
 

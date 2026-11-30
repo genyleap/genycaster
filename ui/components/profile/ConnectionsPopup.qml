@@ -47,7 +47,7 @@ GenyDrawer {
     bottomSheet: mobilePresentation
     fullScreen: mobilePresentation
     dimBackground: true
-    interactive: false
+    interactive: !fullScreen
     closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
     showHandle: false
     contentPadding: Theme.space4

@@ -9,7 +9,7 @@ test('profile edit/status sheets fill mobile viewport and retain independently s
  const edit=qml.slice(qml.indexOf('id: profileExtrasEditor'),qml.indexOf('id: profileStatusEditor'));
  const status=qml.slice(qml.indexOf('id: profileStatusEditor'),qml.indexOf('id: profileLinksDrawer'));
  for(const section of [edit,status]){
-   assert.match(section,/interactive: false/);
+   assert.match(section,/interactive: !fullScreen/);
    assert.match(section,/fullScreen: mobilePresentation/);
    assert.match(section,/height: parent \? parent\.height/);
    assert.match(section,/showHandle: false/);
@@ -33,7 +33,7 @@ test('noninteractive bottom sheets can swipe-dismiss by grabber alone, preservin
 
 test('profile filter uses shared center sheet header and keeps the controls anchored',()=>{
  const qml=source('ContentFilterSheet');
- assert.match(qml,/topPadding: phoneLayout \? Theme\.space4 : contentPadding/);
+ assert.match(qml,/topPadding: contentPadding \+ sheetTopInset/);
  assert.match(qml,/ModalHeader \{\s*Layout\.fillWidth: true\s*title: root\.heading/);
  assert.match(qml,/sheetPresentation: root\.phoneLayout/);
  assert.match(qml,/onCloseRequested: root\.close\(\)/);

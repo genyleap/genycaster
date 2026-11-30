@@ -36,7 +36,7 @@ test('Pro drawer never presents payment before FID-scoped entitlement is verifie
   assert.match(drawer, /height: parent \? \(root\.compact && !root\.fullScreen/);
   assert.match(drawer, /: parent\.height\) : 640/);
   assert.match(drawer, /edge: root.compact \? Qt.BottomEdge : Qt.RightEdge/);
-  assert.match(drawer, /interactive: false/);
+  assert.match(drawer, /interactive: !fullScreen/);
   assert.match(drawer, /onClicked: root.cancelPayment\(\)/);
   assert.match(drawer, /onClosed:[\s\S]*?Qt.callLater\(\(\) => proCheckout.cancel\(\)\)/);
   const opened = drawer.slice(drawer.indexOf('onOpened: {'), drawer.indexOf('onClosed: {'));
