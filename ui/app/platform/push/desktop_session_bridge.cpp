@@ -150,6 +150,12 @@ void DesktopSessionBridge::cancelAcquisition()
     pendingCapability.fill(QChar{});pendingCapability.clear();
     tokenResult.fill(QChar{});tokenResult.clear();
 }
+void DesktopSessionBridge::setLanguage(const QString& language)
+{
+    const QJsonObject value{{QStringLiteral("language"),language}};
+    if(session::read(QStringLiteral("locale"))!=value)
+        static_cast<void>(session::write(QStringLiteral("locale"),value));
+}
 bool DesktopSessionBridge::previewEnabled()
 {
     const auto p=session::read(QStringLiteral("preview"));

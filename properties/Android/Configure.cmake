@@ -52,9 +52,11 @@ foreach(_pushClass GenyPush GenyPushService GenyPushPermissionActivity GenyPushO
     file(REMOVE "${_genycasterAndroidPackage}/src/com/genyleap/genycaster/${_pushClass}.java")
 endforeach()
 file(REMOVE "${_genycasterAndroidPackage}/res/values/geny_firebase_config.xml"
-    "${_genycasterAndroidPackage}/res/values/geny_push_strings.xml"
-    "${_genycasterAndroidPackage}/res/values-fa/geny_push_strings.xml"
     "${_genycasterAndroidPackage}/res/drawable/geny_push_status.xml")
+file(GLOB _genyPreviousPushStrings "${_genycasterAndroidPackage}/res/values*/geny_push_strings.xml")
+if(NOT _genyFirebaseResources AND _genyPreviousPushStrings)
+    file(REMOVE ${_genyPreviousPushStrings})
+endif()
 if(_genyFirebaseResources)
     if(NOT EXISTS "${_genyFirebaseResources}")
         message(FATAL_ERROR "Firebase client resource file missing")
@@ -73,6 +75,17 @@ if(_genyFirebaseResources)
     file(GLOB_RECURSE _genyPushSources CONFIGURE_DEPENDS
         "${CMAKE_SOURCE_DIR}/properties/Android/push-src/*" "${CMAKE_SOURCE_DIR}/properties/Android/push-res/*")
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${_genyPushSources})
+    # Independent native service needs Android resources even before Qt starts.
+    # Generate every locale directly from the reviewed Qt ID catalogs.
+    set(_genyNotificationGenerator "${CMAKE_SOURCE_DIR}/ci/generate_notification_catalog.py")
+    file(GLOB _genyNotificationCatalogs CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/ui/i18n/qml_*.ts")
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+        "${_genyNotificationGenerator}" ${_genyNotificationCatalogs})
+    execute_process(COMMAND "${Python3_EXECUTABLE}" "${_genyNotificationGenerator}"
+        --catalogs "${CMAKE_SOURCE_DIR}/ui/i18n"
+        --android "${_genycasterAndroidPackage}/res"
+        COMMAND_ERROR_IS_FATAL ANY)
+
     if(NOT _genyFirebaseConfig)
         set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_genyFirebaseResources}")
     endif()

@@ -55,3 +55,18 @@ independent concern and must not become implicit localization behavior.
   with source provenance and staleness semantics.
 - Windows/Linux/macOS/mobile all use the same localization contract; platform
   acceptance is evidence, not architecture.
+
+
+## Background notification localization
+
+Independent receivers cannot assume that Qt/QML is running. Their localized
+copy is projected from the reviewed UI TS catalogs by
+ci/generate_notification_catalog.py: generated Android XML resources, an
+embedded desktop companion JSON resource, and an embedded classic service
+worker catalog. No translated platform source files are checked in.
+Missing or unfinished notification translations fail generation. The main
+application publishes only the selected language tag on startup and locale
+changes; each receiver resolves the system choice at display time and falls
+back to the English catalog for unsupported languages. Device language
+preferences are independent of account bindings and survive sign-out.
+User-generated actor names and cast text are not translated.

@@ -3102,7 +3102,7 @@ GenyDrawer {
                 padding: 10
                 color: Theme.inkMuted
                 text: presentationBridge.mentionSearchBusy || mentionDebounce.running
-                    ? qsTr("Searching…") : qsTr("No matching accounts")
+                    ? qsTrId("genycaster.composer.mention_searching") : qsTrId("genycaster.composer.mention_no_matches")
                 font.pixelSize: Theme.typeCaptionSize
             }
             Repeater {

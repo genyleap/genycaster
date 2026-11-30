@@ -4,6 +4,42 @@ namespace {
 
 void registerTranslationSourceMetadata()
 {
+    //% "Only private, generic alerts are available on this device."
+    (void)qtTrId("genycaster.settings.push_preview_unavailable");
+    //% "Show names and activity text on this device. System settings determine what is visible on the lock screen."
+    (void)qtTrId("genycaster.settings.push_preview_hint");
+    //% "Notification previews"
+    (void)qtTrId("genycaster.settings.push_preview");
+    //% "Privacy"
+    (void)qtTrId("genycaster.settings.push_privacy");
+    //% "Searching…"
+    (void)qtTrId("genycaster.composer.mention_searching");
+    //% "No matching accounts"
+    (void)qtTrId("genycaster.composer.mention_no_matches");
+    //% "Activity"
+    (void)qtTrId("genycaster.notifications.system_channel");
+    //% "New activity"
+    (void)qtTrId("genycaster.notifications.system_title");
+    //% "Open Genycaster to see what’s new."
+    (void)qtTrId("genycaster.notifications.system_activity");
+    //% "New reply"
+    (void)qtTrId("genycaster.notifications.system_reply");
+    //% "New mention"
+    (void)qtTrId("genycaster.notifications.system_mention");
+    //% "New reaction"
+    (void)qtTrId("genycaster.notifications.system_reaction");
+    //% "New recast"
+    (void)qtTrId("genycaster.notifications.system_recast");
+    //% "New follower"
+    (void)qtTrId("genycaster.notifications.system_follow");
+    //% "New quote"
+    (void)qtTrId("genycaster.notifications.system_quote");
+    //% "New GenyBuzz"
+    (void)qtTrId("genycaster.notifications.system_buzz");
+    //% "Verifying notification setup."
+    (void)qtTrId("genycaster.notifications.system_verification");
+    //% "Genycaster — %1 unread notifications"
+    (void)qtTrId("genycaster.notifications.system_unread");
     //% "GenyBuzz is temporarily unavailable. Try again later."
     (void)qtTrId("genycaster.buzz.service_unavailable");
     //% "Verify wallet"

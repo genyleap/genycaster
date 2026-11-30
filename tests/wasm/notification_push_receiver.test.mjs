@@ -1,21 +1,25 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {readFileSync} from 'node:fs';
 import vm from 'node:vm';
-const code=readFileSync(new URL('../../ui/wasm/genycaster-sw.js',import.meta.url),'utf8');
+import {execFileSync} from 'node:child_process';
+import {fileURLToPath} from 'node:url';
+const root=fileURLToPath(new URL('../../',import.meta.url));
+const code=execFileSync('python3',['-c',
+    'from pathlib import Path; from ci.generate_notification_catalog import load_catalogs,render_worker; print(render_worker(Path("ui/wasm/genycaster-sw.js").read_text(),load_catalogs(Path("ui/i18n"))))'],
+    {cwd:root,encoding:'utf8'});
 const wake={version:2,eventId:'social:test',kind:'inbox-wake',subscriptionId:'11111111-2222-4333-8444-555555555555'};
-function fixture(active=true,windows=[],localId=wake.subscriptionId,mode="",capability="") {
+function fixture(active=true,windows=[],localId=wake.subscriptionId,mode="",capability="",language="en",systemLanguage="en-US") {
     const handlers={},shown=[],requests=[],opened=[];
     const indexedDB={open(){
         const request={};
         queueMicrotask(()=>{
             request.result={close(){},transaction(){
-                const tx={objectStore:()=>({get:()=>({result:localId?{id:localId,previewCapability:capability}:null})})};
+                const tx={objectStore:()=>({get:key=>({result:key==="language"?language:localId?{id:localId,previewCapability:capability}:null})})};
                 queueMicrotask(()=>tx.oncomplete());return tx;
             }};request.onsuccess();
         });return request;
     }};
-    const self={indexedDB,location:{href:'https://example.test/genycaster-sw.js'+mode,origin:'https://example.test'},
+    const self={indexedDB,navigator:{language:systemLanguage},location:{href:'https://example.test/genycaster-sw.js'+mode,origin:'https://example.test'},
         addEventListener:(name,fn)=>handlers[name]=fn,
         registration:{scope:'https://example.test/',showNotification:async(...args)=>shown.push(args)},
         clients:{matchAll:async()=>windows,openWindow:async url=>opened.push(url)}};
@@ -35,8 +39,8 @@ test('push only displays a generic wake after an uncached same-origin authorizat
     const f=fixture();
     await f.fire('push',{data:{text:()=>JSON.stringify(wake)}});
     assert.equal(f.shown.length,1);
-    assert.equal(f.shown[0][0],'Genycaster');
-    assert.equal(f.shown[0][1].body,'You have new activity.');
+    assert.equal(f.shown[0][0],'New activity');
+    assert.equal(f.shown[0][1].body,'Open Genycaster to see what’s new.');
     assert.equal(f.requests[0].url,'https://example.test/api/v1/cloud/push/active?id='+wake.subscriptionId);
     assert.equal(f.requests[0].options.cache,'no-store');
     assert.equal(f.requests[0].options.redirect,'error');
@@ -103,4 +107,17 @@ test('opted-in preview uses only scoped uncached HTTPS capability; notification 
     assert.deepEqual(JSON.parse(req.options.body),{subscriptionId:wake.subscriptionId,eventId:wake.eventId});
     assert.ok(!JSON.stringify(f.shown[0][1].data).includes('Alice'));
     assert.ok(!JSON.stringify(f.shown).includes(capability));
+});
+
+test('cold worker follows the application locale, then system locale, with English fallback',async()=>{
+    for(const [tag,system,title] of [['fa','en-US','فعالیت جدید'],['ja','en-US','新しいアクティビティ'],
+        ['system','de-DE','Neue Aktivität'],['xx','fa-IR','New activity']]){
+        const f=fixture(true,[],wake.subscriptionId,'','',tag,system);
+        await f.fire('push',{data:{text:()=>JSON.stringify(wake)}});
+        assert.equal(f.shown[0][0],title);
+    }
+    const detailed=fixture(true,[],wake.subscriptionId,'','A'.repeat(43),'es');
+    await detailed.fire('push',{data:{text:()=>JSON.stringify(wake)}});
+    assert.equal(detailed.shown[0][0],'Nueva respuesta');
+    assert.equal(detailed.shown[0][1].body,'Alice — Private activity');
 });

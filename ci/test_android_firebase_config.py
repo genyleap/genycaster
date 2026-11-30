@@ -86,20 +86,35 @@ class FirebaseConfigurationTest(unittest.TestCase):
             [p.attrib[ns + "pathData"] for p in launcher.iter("path")])
         self.assertTrue(all(p.attrib[ns + "fillColor"] == "#FFFFFFFF"
                             for p in status.iter("path")))
-        for locale in ("values", "values-fa"):
-            values = {p.attrib["name"]: p.text for p in ET.parse(
-                root / "push-res" / locale / "geny_push_strings.xml").getroot()}
-            self.assertEqual(set(values), {"geny_push_channel", "geny_push_title", "geny_push_activity",
-                *("geny_push_" + kind for kind in ("reply", "mention", "reaction", "recast", "follow", "quote", "buzz"))})
-            self.assertNotEqual(values["geny_push_title"].lower(), "genycaster")
-            self.assertTrue(all("%" not in value for value in values.values()))
+        from ci.generate_notification_catalog import android_resources, load_catalogs, IDS
+        from tempfile import TemporaryDirectory
+        catalogs = load_catalogs(root.parents[1] / "ui/i18n")
+        with TemporaryDirectory() as temporary:
+            destination = Path(temporary)
+            android_resources(catalogs, destination)
+            self.assertEqual(len(list(destination.glob("values*/geny_push_strings.xml"))), len(catalogs))
+            for language, messages in catalogs.items():
+                folder = "values" if language == "en" else "values-" + language
+                values = {p.attrib["name"]: p.text for p in ET.parse(
+                    destination / folder / "geny_push_strings.xml").getroot()}
+                self.assertEqual(set(values), {"geny_push_" + key for key in IDS})
+                self.assertEqual(values["geny_push_title"], messages["title"])
+                self.assertNotEqual(values["geny_push_title"].lower(), "genycaster")
+        self.assertFalse(list((root / "push-res").glob("values*/geny_push_strings.xml")))
         java = (root / "push-src/com/genyleap/genycaster/GenyPush.java").read_text()
         self.assertIn("setSmallIcon(R.drawable.geny_push_status)", java)
-        self.assertIn("setContentTitle(c.getString(R.string.geny_push_title))", java)
+        self.assertIn("setContentTitle(translated(c,R.string.geny_push_title))", java)
         self.assertIn("setCategory(Notification.CATEGORY_SOCIAL)", java)
         self.assertIn("setVisibility(Notification.VISIBILITY_PRIVATE)", java)
         self.assertIn("setContentIntent(openIntent(c,id,event))", java)
         self.assertNotIn('setContentTitle("Genycaster")', java)
+        self.assertIn('config.setLocale(locale)', java)
+        self.assertIn('Resources.getSystem().getConfiguration().getLocales()', java)
+        self.assertIn('languagePrefs(c)', java)
+        self.assertIn('generate_notification_catalog.py', (root / "Configure.cmake").read_text())
+        main = (root.parents[1] / "ui/app/main.cpp").read_text()
+        self.assertIn('localizationController.languageTag()', main)
+        self.assertIn('AndroidPushBridge::setLanguage(tag)', main)
 
 
     def test_android_group_has_distinct_receipts_and_bounded_queue(self):

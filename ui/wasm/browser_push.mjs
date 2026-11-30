@@ -17,16 +17,17 @@ export function createPushBindingStore(environment=globalThis) {
             request.onblocked=()=>reject(Error('push_storage_unavailable'));
         });
     }
-    async function access(mode,value) {
+    async function access(mode,value,key="active") {
         const db=await open();
         try{return await new Promise((resolve,reject)=>{
             const tx=db.transaction('binding',mode),store=tx.objectStore('binding');
-            const request=mode==='readonly'?store.get('active'):value?store.put(value,'active'):store.delete('active');
+            const request=mode==='readonly'?store.get(key):value?store.put(value,key):store.delete(key);
             tx.oncomplete=()=>resolve(request.result);tx.onerror=()=>reject(Error('push_storage_unavailable'));
             tx.onabort=()=>reject(Error('push_storage_unavailable'));
         });}finally{db.close();}
     }
-    return {get:()=>access('readonly'),set:value=>access('readwrite',value)};
+    return {get:()=>access('readonly'),set:value=>access('readwrite',value),
+        setLanguage:tag=>access('readwrite',tag,'language')};
 }
 export function createBrowserPushClient({environment=globalThis,fetchImpl=environment.fetch.bind(environment),
     binding=createPushBindingStore(environment)}={}) {
@@ -245,5 +246,9 @@ export function createBrowserPushClient({environment=globalThis,fetchImpl=enviro
             check(op);return targetOk(result.target)?result.target:null;
         }catch{return null;}
     }
-    return {refresh,enable,preferences,setSource,setPreview,disable,clear,resolveActivation,supported};
+    async function setLanguage(tag) {
+        if(typeof tag==='string'&&/^(system|[a-z]{2,3})$/.test(tag))
+            await binding.setLanguage?.(tag);
+    }
+    return {refresh,enable,preferences,setSource,setPreview,disable,clear,resolveActivation,supported,setLanguage};
 }

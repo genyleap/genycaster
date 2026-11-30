@@ -24,6 +24,7 @@
 #endif
 #include <QFileSystemWatcher>
 #include <QDateTime>
+#include <QLocale>
 #include <QTextStream>
 #include <QSslSocket>
 #include <QLockFile>
@@ -46,6 +47,21 @@ constexpr auto service="org.freedesktop.Notifications";
 constexpr auto objectPath="/org/freedesktop/Notifications";
 constexpr auto interfaceName="org.freedesktop.Notifications";
 #endif
+
+// This public catalog contains no credentials or account data. Read the
+// selected language on demand so a running headless receiver follows changes.
+[[nodiscard]] QString notificationText(const QString& key)
+{
+    static const auto catalogs=[] {
+        QFile file(QStringLiteral(":/notify/notification_catalog.json"));
+        return file.open(QIODevice::ReadOnly)&&file.size()<=65536
+            ?QJsonDocument::fromJson(file.readAll()).object():QJsonObject{};
+    }();
+    auto tag=session::read(QStringLiteral("locale")).value(QStringLiteral("language")).toString(QStringLiteral("en"));
+    if(tag==QStringLiteral("system"))tag=QLocale::system().name().section(QLatin1Char('_'),0,0);
+    const auto values=catalogs.value(tag).toObject();
+    return values.value(key).toString(catalogs.value(QStringLiteral("en")).toObject().value(key).toString());
+}
 
 // Explicit operator diagnostics: never read a binding, create a subscription,
 // use the network, or write an activation receipt. A successful local display
@@ -113,10 +129,10 @@ public:
         m_trayBaseIcon=QIcon(QStringLiteral(":/notify/genycaster.png"));
         if(m_trayBaseIcon.isNull())m_trayBaseIcon=QApplication::style()->standardIcon(QStyle::SP_MessageBoxInformation);
         m_tray.setIcon(m_trayBaseIcon);
-        auto* open=m_menu.addAction(tr("Open Genycaster"));
-        connect(open,&QAction::triggered,this,[this]{openApplication();});
-        auto* quit=m_menu.addAction(tr("Quit Genycaster"));
-        connect(quit,&QAction::triggered,this,[this]{
+        m_openAction=m_menu.addAction(notificationText(QStringLiteral("open")));
+        connect(m_openAction,&QAction::triggered,this,[this]{openApplication();});
+        m_quitAction=m_menu.addAction(notificationText(QStringLiteral("quit")));
+        connect(m_quitAction,&QAction::triggered,this,[this]{
             const auto presence=mainPresence();
             const auto id=m_binding.value(QStringLiteral("id"));
             if(!sameBinding()||!session::write(QStringLiteral("suspended"),
@@ -241,7 +257,7 @@ private:
         if(m_badgeCount==count)return;
         m_badgeCount=count;
         m_tray.setIcon(genycaster::ui::notificationBadgeIcon(m_trayBaseIcon,m_badgeCount));
-        m_tray.setToolTip(m_badgeCount?tr("Genycaster — %1 unread notifications").arg(m_badgeCount):QStringLiteral("Genycaster"));
+        refreshTrayText();
 #endif
     }
     void receiveBadge(QJsonObject badge)
@@ -262,6 +278,14 @@ private:
            !proofSecret(state.value(QStringLiteral("nonce")).toString().toStdString()))return {};
         return state;
     }
+#if !defined(Q_OS_LINUX)
+    void refreshTrayText()
+    {
+        m_openAction->setText(notificationText(QStringLiteral("open")));
+        m_quitAction->setText(notificationText(QStringLiteral("quit")));
+        m_tray.setToolTip(m_badgeCount?notificationText(QStringLiteral("unread")).arg(m_badgeCount):QStringLiteral("Genycaster"));
+    }
+#endif
     void refreshLocalBadge()
     {
         applyBadge(session::read(QStringLiteral("badge")));
@@ -269,14 +293,7 @@ private:
     }
     [[nodiscard]] QString activityMessage(const QString& category) const
     {
-        if(category==QStringLiteral("reply"))return tr("Someone replied to your cast.");
-        if(category==QStringLiteral("mention"))return tr("Someone mentioned you in a cast.");
-        if(category==QStringLiteral("reaction"))return tr("Someone reacted to your cast.");
-        if(category==QStringLiteral("recast"))return tr("Someone recast your cast.");
-        if(category==QStringLiteral("follow"))return tr("You have a new follower.");
-        if(category==QStringLiteral("quote"))return tr("Someone quoted your cast.");
-        if(category==QStringLiteral("buzz"))return tr("You received a GenyBuzz.");
-        return tr("You have new activity.");
+        return notificationText(category.isEmpty()?QStringLiteral("title"):category);
     }
     void checkBinding()
     {
@@ -291,6 +308,9 @@ private:
                 m_notifications.asyncCall(QStringLiteral("CloseNotification"),m_notification);
                 m_notification=0;m_previewShown={};m_avatarFile.reset();
             }
+#endif
+#if !defined(Q_OS_LINUX)
+            refreshTrayText();
 #endif
             refreshLocalBadge();
         }
@@ -357,24 +377,26 @@ private:
             const QJsonObject receipt{{QStringLiteral("subscriptionId"),id},{QStringLiteral("eventId"),event}};
             const QJsonObject ack{{QStringLiteral("eventId"),event},{QStringLiteral("leaseId"),lease}};
             if(session::read(QStringLiteral("last-event"))==receipt){m_ack=ack;schedule(true);return;}
-            QString message=activityMessage({});
+            QString title=notificationText(QStringLiteral("title"));
+            QString message=notificationText(QStringLiteral("activity"));
             QJsonObject avatar;
             if(!preview.isEmpty()&&preview==session::read(QStringLiteral("preview"))){
                 const auto detail=result.value(QStringLiteral("preview")).toObject();
                 avatar=detail.value(QStringLiteral("avatar")).toObject();
-                message=activityMessage(detail.value(QStringLiteral("category")).toString());
+                const auto localized=activityMessage(detail.value(QStringLiteral("category")).toString());
+                if(!localized.isEmpty())title=localized;
                 const auto actor=detail.value(QStringLiteral("actor")).toString();
                 const auto text=detail.value(QStringLiteral("text")).toString();
                 if(actor.size()<=160&&text.size()<=480){
-                    if(!actor.isEmpty())message+=QStringLiteral("\n")+actor;
-                    if(!text.isEmpty())message+=QStringLiteral("\n")+text;
+                    if(!actor.isEmpty()||!text.isEmpty())
+                        message=actor.isEmpty()?text:text.isEmpty()?actor:actor+QStringLiteral("\n")+text;
                 }
             }
             const bool current=preview==session::read(QStringLiteral("preview"));
-            show(receipt,ack,current?message:activityMessage({}),current?preview:QJsonObject{},current?avatar:QJsonObject{});
+            show(receipt,ack,current?title:notificationText(QStringLiteral("title")),current?message:notificationText(QStringLiteral("activity")),current?preview:QJsonObject{},current?avatar:QJsonObject{});
         });
     }
-    void show(const QJsonObject& receipt,const QJsonObject& ack,const QString& message,const QJsonObject& preview,const QJsonObject& avatar)
+    void show(const QJsonObject& receipt,const QJsonObject& ack,const QString& title,const QString& message,const QJsonObject& preview,const QJsonObject& avatar)
     {
         if(!sameBinding()){stop();return;}
         const auto mime=avatar.value(QStringLiteral("mime")).toString();
@@ -388,7 +410,7 @@ private:
         // An invalid proxy is not a permanent rejection; asyncCall reports errors.
 
 #if defined(Q_OS_LINUX)
-        const QStringList actions{QStringLiteral("default"),tr("Open Genycaster")};
+        const QStringList actions{QStringLiteral("default"),notificationText(QStringLiteral("open"))};
         QVariantMap hints{{QStringLiteral("desktop-entry"),QStringLiteral("genycaster")}};
         std::shared_ptr<QTemporaryFile> avatarFile;
         if(!bytes.isEmpty()){
@@ -405,7 +427,7 @@ private:
         }
         auto* watcher=new QDBusPendingCallWatcher(m_notifications.asyncCall(
             QStringLiteral("Notify"),QStringLiteral("Genycaster"),m_notification,
-            QStringLiteral("genycaster"),QStringLiteral("Genycaster"),message.toHtmlEscaped(),
+            QStringLiteral("genycaster"),title,message.toHtmlEscaped(),
             actions,hints,static_cast<int>(-1)),this);
         connect(watcher,&QDBusPendingCallWatcher::finished,this,[this,watcher,receipt,ack,preview,avatarFile]{
             const QDBusPendingReply<uint> response=*watcher;
@@ -439,8 +461,8 @@ private:
             }
         }
         m_receipt=receipt;
-        if(icon.isNull())m_tray.showMessage(QStringLiteral("Genycaster"),message,QSystemTrayIcon::NoIcon,5000);
-        else m_tray.showMessage(QStringLiteral("Genycaster"),message,icon,5000);
+        if(icon.isNull())m_tray.showMessage(title,message,QSystemTrayIcon::NoIcon,5000);
+        else m_tray.showMessage(title,message,icon,5000);
         if(session::write(QStringLiteral("last-event"),receipt))m_ack=ack;
         schedule(true);
 #endif
@@ -453,6 +475,8 @@ private:
     std::shared_ptr<QTemporaryFile> m_avatarFile;
 #else
     QMenu m_menu;
+    QAction* m_openAction{};
+    QAction* m_quitAction{};
     QSystemTrayIcon m_tray;
     QIcon m_trayBaseIcon;
 

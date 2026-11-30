@@ -1,6 +1,62 @@
 <?xml version='1.0' encoding='utf-8'?>
 <TS version="2.1" language="es_ES" sourcelanguage="en_US">
     <context>
+        <message id="genycaster.composer.mention_searching">
+            <source>Searching…</source>
+            <translation>Buscando…</translation>
+        </message>
+        <message id="genycaster.composer.mention_no_matches">
+            <source>No matching accounts</source>
+            <translation>No hay cuentas coincidentes</translation>
+        </message>
+        <message id="genycaster.notifications.system_channel">
+            <source>Activity</source>
+            <translation>Actividad</translation>
+        </message>
+        <message id="genycaster.notifications.system_title">
+            <source>New activity</source>
+            <translation>Nueva actividad</translation>
+        </message>
+        <message id="genycaster.notifications.system_activity">
+            <source>Open Genycaster to see what’s new.</source>
+            <translation>Abre Genycaster para ver las novedades.</translation>
+        </message>
+        <message id="genycaster.notifications.system_reply">
+            <source>New reply</source>
+            <translation>Nueva respuesta</translation>
+        </message>
+        <message id="genycaster.notifications.system_mention">
+            <source>New mention</source>
+            <translation>Nueva mención</translation>
+        </message>
+        <message id="genycaster.notifications.system_reaction">
+            <source>New reaction</source>
+            <translation>Nueva reacción</translation>
+        </message>
+        <message id="genycaster.notifications.system_recast">
+            <source>New recast</source>
+            <translation>Nueva republicación</translation>
+        </message>
+        <message id="genycaster.notifications.system_follow">
+            <source>New follower</source>
+            <translation>Nuevo seguidor</translation>
+        </message>
+        <message id="genycaster.notifications.system_quote">
+            <source>New quote</source>
+            <translation>Nueva cita</translation>
+        </message>
+        <message id="genycaster.notifications.system_buzz">
+            <source>New GenyBuzz</source>
+            <translation>Nuevo GenyBuzz</translation>
+        </message>
+        <message id="genycaster.notifications.system_verification">
+            <source>Verifying notification setup.</source>
+            <translation>Verificando la configuración de notificaciones.</translation>
+        </message>
+        <message id="genycaster.notifications.system_unread">
+            <source>Genycaster — %1 unread notifications</source>
+            <translation>Genycaster — %1 notificaciones sin leer</translation>
+        </message>
         <message id="genycaster.settings.push_privacy">
             <source>Privacy</source>
             <translation>Privacidad</translation>

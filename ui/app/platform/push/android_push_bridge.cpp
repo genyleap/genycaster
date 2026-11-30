@@ -101,6 +101,12 @@ void AndroidPushBridge::cancelAcquisition()
 {
     QJniObject::callStaticMethod<void>(java,"cancelAcquisition","()V");
 }
+void AndroidPushBridge::setLanguage(const QString& language)
+{
+    const auto ctx=context(),tag=QJniObject::fromString(language);
+    if(ctx.isValid())QJniObject::callStaticMethod<void>(java,"setLanguage",
+        "(Landroid/content/Context;Ljava/lang/String;)V",ctx.object(),tag.object<jstring>());
+}
 void AndroidPushBridge::setUnreadCount(int count)
 {
     const auto ctx=context();

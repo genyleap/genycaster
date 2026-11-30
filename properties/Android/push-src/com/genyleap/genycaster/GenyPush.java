@@ -10,6 +10,9 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
+import android.content.res.Configuration;
+import android.content.res.Resources;
+import java.util.Locale;
 import android.os.Build;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
@@ -68,11 +71,37 @@ public final class GenyPush {
         return manager!=null&&manager.areNotificationsEnabled()
             &&(Build.VERSION.SDK_INT<33||c.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)==PackageManager.PERMISSION_GRANTED);
     }
+    // Locale is a public device preference, independent of subscription
+    // credentials. Sign-out must not reset the chosen application language.
+    private static SharedPreferences languagePrefs(Context c) {
+        return c.getSharedPreferences("genycaster_ui_locale",Context.MODE_PRIVATE);
+    }
+    private static Context localized(Context c) {
+        String language=languagePrefs(c).getString("language","en");
+        Locale locale="system".equals(language)
+            ?Resources.getSystem().getConfiguration().getLocales().get(0)
+            :Locale.forLanguageTag(language);
+        Configuration config=new Configuration(c.getResources().getConfiguration());
+        config.setLocale(locale);
+        return c.createConfigurationContext(config);
+    }
+    public static synchronized void setLanguage(Context c,String language) {
+        if(language==null||!language.matches("system|[a-z]{2,3}"))return;
+        SharedPreferences preferences=languagePrefs(c);
+        if(!language.equals(preferences.getString("language","en")))
+            if(!preferences.edit().putString("language",language).commit())return;
+        // A channel's stable ID preserves the user's sound and importance
+        // settings; Android permits updating its localized display name.
+        channel(c);
+    }
+    private static String translated(Context c,int resource) {
+        return localized(c).getString(resource);
+    }
     private static void channel(Context c) {
         if(Build.VERSION.SDK_INT>=26) {
             NotificationManager manager=c.getSystemService(NotificationManager.class);
             if(manager!=null)manager.createNotificationChannel(new NotificationChannel(
-                CHANNEL,c.getString(R.string.geny_push_channel),NotificationManager.IMPORTANCE_DEFAULT));
+                CHANNEL,translated(c,R.string.geny_push_channel),NotificationManager.IMPORTANCE_DEFAULT));
         }
     }
     public static synchronized String binding(Context c){return nativeReady?prefs(c).getString("subscription",""):"";}
@@ -290,13 +319,13 @@ public final class GenyPush {
         if(manager==null)return;
         channel(c);
         Notification publicAlert=alertBuilder(c)
-            .setContentTitle(c.getString(R.string.geny_push_title))
-            .setContentText(c.getString(R.string.geny_push_activity)).build();
+            .setContentTitle(translated(c,R.string.geny_push_title))
+            .setContentText(translated(c,R.string.geny_push_activity)).build();
         if(event==null||event.isEmpty()){
             // Version 1 has no event identity; retain the generic inbox wake.
             manager.notify(ALERT,alertBuilder(c)
-                .setContentTitle(c.getString(R.string.geny_push_title))
-                .setContentText(c.getString(R.string.geny_push_activity))
+                .setContentTitle(translated(c,R.string.geny_push_title))
+                .setContentText(translated(c,R.string.geny_push_activity))
                 .setPublicVersion(publicAlert).setContentIntent(openIntent(c,id,null)).build());
             return;
         }
@@ -306,7 +335,7 @@ public final class GenyPush {
         // Bound the OS queue even when the app is never opened.
         for(int i=0;i<=active.size()-MAX_ALERTS;i++)manager.cancel(active.get(i).getTag(),ALERT);
         Notification.Builder child=alertBuilder(c)
-            .setContentTitle(c.getString(activityTitle(details==null?null:details.optString("category"))))
+            .setContentTitle(translated(c,activityTitle(details==null?null:details.optString("category"))))
             .setContentText(previewBody(c,details))
             .setStyle(new Notification.BigTextStyle().bigText(previewBody(c,details)))
             .setPublicVersion(publicAlert).setContentIntent(openIntent(c,id,event))
@@ -315,8 +344,8 @@ public final class GenyPush {
         Bitmap avatar=previewAvatar(details);
         if(avatar!=null)child.setLargeIcon(avatar);
         Notification summary=alertBuilder(c)
-            .setContentTitle(c.getString(R.string.geny_push_title))
-            .setContentText(c.getString(R.string.geny_push_activity))
+            .setContentTitle(translated(c,R.string.geny_push_title))
+            .setContentText(translated(c,R.string.geny_push_activity))
             .setPublicVersion(publicAlert).setContentIntent(openIntent(c,id,null))
             .setGroup(GROUP).setGroupSummary(true)
             .setGroupAlertBehavior(Notification.GROUP_ALERT_CHILDREN)
@@ -343,10 +372,10 @@ public final class GenyPush {
         }catch(Exception e){return null;}
     }
     private static String previewBody(Context c,JSONObject details) {
-        if(details==null)return c.getString(R.string.geny_push_activity);
+        if(details==null)return translated(c,R.string.geny_push_activity);
         String actor=details.optString("actor",""),text=details.optString("text","");
-        if(actor.length()>160||text.length()>480)return c.getString(R.string.geny_push_activity);
-        if(actor.isEmpty())return text.isEmpty()?c.getString(R.string.geny_push_activity):text;
+        if(actor.length()>160||text.length()>480)return translated(c,R.string.geny_push_activity);
+        if(actor.isEmpty())return text.isEmpty()?translated(c,R.string.geny_push_activity):text;
         return text.isEmpty()?actor:actor+" — "+text;
     }
     static synchronized boolean rememberActivation(Context c,String id,String event) {

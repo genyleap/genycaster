@@ -1,6 +1,62 @@
 <?xml version='1.0' encoding='utf-8'?>
 <TS version="2.1" language="zh_CN" sourcelanguage="en_US">
     <context>
+        <message id="genycaster.composer.mention_searching">
+            <source>Searching…</source>
+            <translation>搜索中…</translation>
+        </message>
+        <message id="genycaster.composer.mention_no_matches">
+            <source>No matching accounts</source>
+            <translation>没有匹配的账号</translation>
+        </message>
+        <message id="genycaster.notifications.system_channel">
+            <source>Activity</source>
+            <translation>动态</translation>
+        </message>
+        <message id="genycaster.notifications.system_title">
+            <source>New activity</source>
+            <translation>新动态</translation>
+        </message>
+        <message id="genycaster.notifications.system_activity">
+            <source>Open Genycaster to see what’s new.</source>
+            <translation>打开 Genycaster 查看最新动态。</translation>
+        </message>
+        <message id="genycaster.notifications.system_reply">
+            <source>New reply</source>
+            <translation>新回复</translation>
+        </message>
+        <message id="genycaster.notifications.system_mention">
+            <source>New mention</source>
+            <translation>新提及</translation>
+        </message>
+        <message id="genycaster.notifications.system_reaction">
+            <source>New reaction</source>
+            <translation>新互动</translation>
+        </message>
+        <message id="genycaster.notifications.system_recast">
+            <source>New recast</source>
+            <translation>新转发</translation>
+        </message>
+        <message id="genycaster.notifications.system_follow">
+            <source>New follower</source>
+            <translation>新关注者</translation>
+        </message>
+        <message id="genycaster.notifications.system_quote">
+            <source>New quote</source>
+            <translation>新引用</translation>
+        </message>
+        <message id="genycaster.notifications.system_buzz">
+            <source>New GenyBuzz</source>
+            <translation>新 GenyBuzz</translation>
+        </message>
+        <message id="genycaster.notifications.system_verification">
+            <source>Verifying notification setup.</source>
+            <translation>正在验证通知设置。</translation>
+        </message>
+        <message id="genycaster.notifications.system_unread">
+            <source>Genycaster — %1 unread notifications</source>
+            <translation>Genycaster — %1 条未读通知</translation>
+        </message>
         <message id="genycaster.settings.push_privacy">
             <source>Privacy</source>
             <translation>隐私</translation>

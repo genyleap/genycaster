@@ -202,7 +202,6 @@ genycaster.setup.workspace_label
 genycaster.setup.world_conversations
 genycaster.shell.publishing
 genycaster.shell.replying
-genycaster.stats.all
 genycaster.stats.cast_engagement
 genycaster.stats.last_90_days
 genycaster.stats.radar_explainer
@@ -256,10 +255,7 @@ genycaster.setup.registration_start
 genycaster.setup.registration_storage_note
 genycaster.setup.wallet_verified
 # Native editor ownership and unified setup supersede these labels; retain for cached clients.
-genycaster.editor.cut
-genycaster.editor.redo
 genycaster.editor.system_edit_hint
-genycaster.editor.undo
 genycaster.setup.continue_sponsored
 genycaster.setup.keep_recovery_words
 
@@ -272,3 +268,4 @@ genycaster.nodes.directory_info
 genycaster.nodes.directory_unverified
 genycaster.nodes.health_title
 genycaster.nodes.raw_small
+genycaster.notifications.desktop_disable

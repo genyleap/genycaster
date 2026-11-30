@@ -275,3 +275,13 @@ Background numeric unread counts are not inferred from the number of wakes.
 Actual native packaging, cold-start delivery, and OS presentation remain
 release gates; source implementation and fixture tests are not device
 qualification.
+
+
+### Background language parity
+
+Android notification strings, desktop helper presentation and Web Push
+titles and descriptions now share the Qt translation source catalogs (ADR
+0013). The generated resources cover all shipped languages. The chosen UI
+language, not an unrelated regional format setting, controls the receiver.
+The default is English and explicit System mode follows the system locale.
+This is a packaging and presentation change, not a new push authorization.

@@ -6,6 +6,7 @@ from __future__ import annotations
 import re
 import sys
 import xml.etree.ElementTree as ET
+from generate_notification_catalog import IDS as NOTIFICATION_IDS
 from pathlib import Path
 
 ID_PATTERN = re.compile(r"(?:qsTrId|qtTrId)\(\s*\"([^\"]+)\"")
@@ -230,6 +231,9 @@ def main() -> int:
                         referenced_ids.add("genycaster.profile.option." + key)
             else:
                 errors.append("ProfileSurface: canonical category/role list not found")
+
+    # The independent receivers consume these IDs via the generated catalog.
+    referenced_ids.update(NOTIFICATION_IDS.values())
 
     locale_paths = sorted((root / "ui" / "i18n").glob("qml_*.ts"))
     catalogs = {path.stem.removeprefix("qml_"): read_ts(path) for path in locale_paths}

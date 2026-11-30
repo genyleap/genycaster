@@ -1,6 +1,62 @@
 <?xml version='1.0' encoding='utf-8'?>
 <TS version="2.1" language="fa_IR" sourcelanguage="en_US">
     <context>
+        <message id="genycaster.composer.mention_searching">
+            <source>Searching…</source>
+            <translation>در حال جست‌وجو…</translation>
+        </message>
+        <message id="genycaster.composer.mention_no_matches">
+            <source>No matching accounts</source>
+            <translation>هیچ حساب منطبقی یافت نشد</translation>
+        </message>
+        <message id="genycaster.notifications.system_channel">
+            <source>Activity</source>
+            <translation>فعالیت</translation>
+        </message>
+        <message id="genycaster.notifications.system_title">
+            <source>New activity</source>
+            <translation>فعالیت جدید</translation>
+        </message>
+        <message id="genycaster.notifications.system_activity">
+            <source>Open Genycaster to see what’s new.</source>
+            <translation>برای مشاهدهٔ اعلان‌های جدید، جنی‌کستر را باز کنید.</translation>
+        </message>
+        <message id="genycaster.notifications.system_reply">
+            <source>New reply</source>
+            <translation>پاسخ جدید</translation>
+        </message>
+        <message id="genycaster.notifications.system_mention">
+            <source>New mention</source>
+            <translation>اشارهٔ جدید</translation>
+        </message>
+        <message id="genycaster.notifications.system_reaction">
+            <source>New reaction</source>
+            <translation>واکنش جدید</translation>
+        </message>
+        <message id="genycaster.notifications.system_recast">
+            <source>New recast</source>
+            <translation>بازنشر جدید</translation>
+        </message>
+        <message id="genycaster.notifications.system_follow">
+            <source>New follower</source>
+            <translation>دنبال‌کنندهٔ جدید</translation>
+        </message>
+        <message id="genycaster.notifications.system_quote">
+            <source>New quote</source>
+            <translation>نقل‌قول جدید</translation>
+        </message>
+        <message id="genycaster.notifications.system_buzz">
+            <source>New GenyBuzz</source>
+            <translation>جنی‌باز جدید</translation>
+        </message>
+        <message id="genycaster.notifications.system_verification">
+            <source>Verifying notification setup.</source>
+            <translation>در حال تأیید تنظیمات اعلان‌ها.</translation>
+        </message>
+        <message id="genycaster.notifications.system_unread">
+            <source>Genycaster — %1 unread notifications</source>
+            <translation>جنی‌کستر — %1 اعلان خوانده‌نشده</translation>
+        </message>
         <message id="genycaster.settings.push_privacy">
             <source>Privacy</source>
             <translation>حریم خصوصی</translation>

@@ -24,6 +24,7 @@ public:
     static void cancelAcquisition();
     static void clear();
     static void setUnreadCount(int count);
+    static void setLanguage(const QString& language);
     [[nodiscard]] static bool previewEnabled();
     [[nodiscard]] static bool setPreview(const QString& id, const QString& capability, const QString& origin);
 private:

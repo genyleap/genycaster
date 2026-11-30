@@ -121,6 +121,7 @@
         if(event.source?.scriptURL && new URL(event.source.scriptURL).origin===window.location.origin && event.data?.type==='genycaster-notification-activation'&&validPushWake(event.data.wake))
             pushActivation=event.data.wake;
     });
+    let pushLocaleWrite=Promise.resolve();
     window.__genycasterPush=Object.freeze({
         supported:()=>window.isSecureContext===true&&!!window.PushManager&&!!window.navigator?.serviceWorker&&!!window.Notification&&!!window.indexedDB,
         start(action,network,fid,kinds) {
@@ -149,6 +150,10 @@
             return true;
         },
         take(){const result=pushResult;pushResult=null;return result||'';},
+        // Separate device preference: no login or push enrollment required.
+        setLanguage(tag) {
+            pushLocaleWrite=pushLocaleWrite.catch(()=>{}).then(()=>pushReady()).then(c=>c.setLanguage(tag)).catch(()=>{});
+        },
         hasActivation:()=>pushActivation!==null,
         clear:clearPushOwner
     });

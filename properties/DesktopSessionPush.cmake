@@ -6,6 +6,18 @@ target_link_libraries(genycaster_notify PRIVATE Qt6::Core Qt6::Network)
 set_target_properties(genycaster_notify PROPERTIES OUTPUT_NAME GenycasterNotify
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/../bin"
     AUTOMOC ON AUTORCC OFF AUTOUIC OFF CXX_SCAN_FOR_MODULES OFF)
+# Build the headless receiver's catalog from the same TS sources as Qt UI.
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
+set(_notificationGenerator "${CMAKE_CURRENT_LIST_DIR}/../ci/generate_notification_catalog.py")
+file(GLOB _notificationCatalogs CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/ui/i18n/qml_*.ts")
+set(_notificationJson "${CMAKE_CURRENT_BINARY_DIR}/notification_catalog.json")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+    "${_notificationGenerator}" ${_notificationCatalogs})
+execute_process(COMMAND "${Python3_EXECUTABLE}" "${_notificationGenerator}"
+    --catalogs "${CMAKE_SOURCE_DIR}/ui/i18n" --json "${_notificationJson}"
+    COMMAND_ERROR_IS_FATAL ANY)
+qt_add_resources(genycaster_notify "notification_catalog" PREFIX "/notify"
+    BASE "${CMAKE_CURRENT_BINARY_DIR}" FILES "${_notificationJson}")
 farcaster_enable_warnings(genycaster_notify)
 add_dependencies(genycaster genycaster_notify)
 target_sources(genycaster PRIVATE "${CMAKE_SOURCE_DIR}/ui/app/platform/push/desktop_session_bridge.cpp")

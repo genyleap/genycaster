@@ -1,6 +1,9 @@
 /* Public application assets only. Never cache user API responses or credentials. */
 "use strict";
 const CACHE="genycaster-static-v17";
+// The packager fills this slot from the reviewed Qt translation catalogs.
+// Never make a network request for localization during a push callback.
+const NOTIFICATION_CATALOG=/* notification-catalog:begin */null/* notification-catalog:end */;
 // Safari needs Web Push but must never route WASM startup through a fetch handler.
 const PUSH_ONLY=new URL(self.location.href).searchParams.get("mode")==="push";
 const WASM_HASH=/^genycaster\.[0-9a-f]{20}\.wasm$/;
@@ -161,7 +164,7 @@ function notificationWake(value) {
 }
 // Local opt-in is a separate gate from the live server session. Both
 // must agree, including when every application window is closed.
-async function localPushBinding() {
+async function localPushBinding(key="active") {
     if(!self.indexedDB)return null;
     const db=await new Promise((resolve,reject)=>{
         const request=self.indexedDB.open("genycaster-push-v1",1);
@@ -171,11 +174,19 @@ async function localPushBinding() {
         request.onblocked=()=>reject(Error("push_storage_unavailable"));
     });
     try{return await new Promise((resolve,reject)=>{
-        const tx=db.transaction("binding","readonly"),request=tx.objectStore("binding").get("active");
+        const tx=db.transaction("binding","readonly"),request=tx.objectStore("binding").get(key);
         tx.oncomplete=()=>resolve(request.result||null);
         tx.onerror=()=>reject(Error("push_storage_unavailable"));
         tx.onabort=()=>reject(Error("push_storage_unavailable"));
     });}finally{db.close();}
+}
+async function notificationLanguage() {
+    let tag="en";
+    try{
+        const saved=await localPushBinding("language");
+        if(typeof saved==="string")tag=saved==="system"?(self.navigator?.language||"en").split("-")[0].toLowerCase():saved;
+    }catch{}
+    return NOTIFICATION_CATALOG?.[tag]||NOTIFICATION_CATALOG?.en||null;
 }
 async function notificationStillActive(value) {
     if(!notificationWake(value)||value.eventId?.startsWith("prove:"))return false;
@@ -188,7 +199,7 @@ async function notificationStillActive(value) {
         return response.ok && (await response.json()).active===true;
     }catch{return false;}
 }
-async function privateNotificationPreview(wake) {
+async function privateNotificationPreview(wake,strings) {
     if(wake.version!==2)return null;
     try{
         const before=await localPushBinding();
@@ -202,16 +213,14 @@ async function privateNotificationPreview(wake) {
         const raw=await response.text();if(raw.length>40960)return null;
         const value=JSON.parse(raw),after=await localPushBinding();
         if(after?.id!==before.id||after?.subject!==before.subject||after?.previewCapability!==before.previewCapability)return null;
-        const titles={reply:"New reply",mention:"New mention",reaction:"New reaction",recast:"New recast",
-            follow:"New follower",quote:"New quote",buzz:"New GenyBuzz"};
-        if(!Object.hasOwn(titles,value?.category))return null;
+        if(!["reply","mention","reaction","recast","follow","quote","buzz"].includes(value?.category))return null;
         const actor=typeof value.actor==="string"&&value.actor.length<=160?value.actor:"",
             text=typeof value.text==="string"&&value.text.length<=480?value.text:"";
         const avatar=value.avatar;
         const icon=avatar&&["image/png","image/jpeg"].includes(avatar.mime)&&typeof avatar.data==="string"&&
             avatar.data.length<=32768&&/^[A-Za-z0-9+/]+={0,2}$/.test(avatar.data)
             ?"data:"+avatar.mime+";base64,"+avatar.data:null;
-        return {title:titles[value.category],body:[actor,text].filter(Boolean).join(" — ")||"You have new activity.",icon,
+        return {title:strings[value.category],body:[actor,text].filter(Boolean).join(" — ")||strings.activity,icon,
             capability:before.previewCapability};
     }catch{return null;}
 }
@@ -223,6 +232,8 @@ self.addEventListener("push",event=>{
             if(typeof raw!=="string" || raw.length>320)return;
             wake=JSON.parse(raw);
         }catch{return;}
+        const strings=await notificationLanguage();
+        if(!strings)return; // Unpackaged source is not a release worker.
         if(notificationWake(wake)&&wake.version===2&&wake.eventId.startsWith("prove:")){
             const secret=wake.eventId.slice(6);
             if(!/^[A-Za-z0-9_-]{43}$/.test(secret))return;
@@ -236,12 +247,12 @@ self.addEventListener("push",event=>{
             // Web Push requires a user-visible notification. Never place
             // the challenge secret in notification data or activation URLs.
             await self.registration.showNotification("Genycaster",{
-                body:"Verifying notification setup.",tag:"genycaster-push-verification",renotify:false
+                body:strings.verification,tag:"genycaster-push-verification",renotify:false
             });
             return;
         }
         if(!await notificationStillActive(wake))return;
-        let preview=await privateNotificationPreview(wake);
+        let preview=await privateNotificationPreview(wake,strings);
         if(preview){
             try{if((await localPushBinding())?.previewCapability!==preview.capability)preview=null;}
             catch{preview=null;}
@@ -256,8 +267,8 @@ self.addEventListener("push",event=>{
             try{if((await localPushBinding())?.previewCapability!==preview.capability)preview=null;}
             catch{preview=null;}
         }
-        await self.registration.showNotification(preview?.title||"Genycaster",{
-            body:preview?.body||"You have new activity.",...(preview?.icon?{icon:preview.icon}:{}),tag,data:wake,renotify:false
+        await self.registration.showNotification(preview?.title||strings.title,{
+            body:preview?.body||strings.activity,...(preview?.icon?{icon:preview.icon}:{}),tag,data:wake,renotify:false
         });
         if(preview){
             try{

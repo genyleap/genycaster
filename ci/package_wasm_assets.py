@@ -13,6 +13,7 @@ import re
 from pathlib import Path
 import shutil
 from release_notes import load_release
+from generate_notification_catalog import load_catalogs, render_worker, write_if_changed
 
 parser = argparse.ArgumentParser()
 parser.add_argument("--dir", required=True, type=Path)
@@ -60,6 +61,15 @@ if args.source:
         dest.parent.mkdir(parents=True, exist_ok=True)
         if not dest.exists() or dest.read_bytes()!=origin.read_bytes():
             shutil.copy2(origin,dest)
+# Embed the same Qt catalog subset directly in the classic service worker.
+# Repacking a previously generated worker is deterministic and updates
+# translations even on a static-only deployment.
+worker=directory/"genycaster-sw.js"
+if worker.is_file():
+    code=worker.read_text(encoding="utf-8")
+    if "/* notification-catalog:begin */" in code:
+        catalog_dir=Path(__file__).resolve().parents[1]/"ui/i18n"
+        write_if_changed(worker,render_worker(code,load_catalogs(catalog_dir)))
 wasm = directory / "genycaster.wasm"
 if not wasm.is_file():
     parser.error("genycaster.wasm is missing")
