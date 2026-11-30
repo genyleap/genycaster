@@ -34,3 +34,13 @@ test('settings use neutral grouped rows and server-backed source choices',()=>{
  assert.match(page,/setPushSource\(modelData.key\)/);
  assert.match(page,/prefs.sources/);
 });
+
+
+test('notification settings fill available width and reflow without duplicate controls',()=>{
+ const page=read('ui/components/settings/SettingsPopup.qml').split('id: notificationSettingsPage')[1];
+ assert.doesNotMatch(page,/Math.min\(parent.width, Theme.scaleUi\(760\)\)/);
+ assert.match(page,/id: notificationPrefsContent[\s\S]*?width: parent.width/);
+ assert.match(page,/id: notificationSettingsGrid[\s\S]*?columns: !root.mobilePresentation[\s\S]*?\? 2 : 1/);
+ assert.match(page,/uniformCellWidths: columns === 2/);
+ assert.equal((page.match(/objectName: "settingsPushToggle"/g)||[]).length,1);
+});
