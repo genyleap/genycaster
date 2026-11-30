@@ -77,6 +77,9 @@ An optional complete OPENSSL_ROOT_DIR override remains supported; incomplete
 legacy paths fall back to the private cache. A link probe rejects a wrong target
 archive. Boost headers are discovered or fetched automatically; host binaries
 are never linked. macOS OpenSSL is not a valid iOS substitute.
+The iOS client uses the existing Qt Network transport for Hypersnap and other
+providers, just as Android does. The standalone desktop libcurl adapter is
+not built for iOS; no libcurl installation is required.
 
 ```sh
 cmake --preset macos-arm64

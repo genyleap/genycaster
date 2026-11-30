@@ -1,6 +1,6 @@
 # The contract suite currently exercises the libcurl transport adapter.
-# Android intentionally uses Qt Network and does not build transport_curl.
-# Do not create a dangling link target in Android test configurations.
+# Android, iOS and WASM use Qt Network and do not build transport_curl.
+# Do not create a dangling link target in these test configurations.
 if(NOT TARGET farcaster::transport_curl)
     message(STATUS
         "Skipping Hypersnap curl contract tests: farcaster::transport_curl is unavailable")
