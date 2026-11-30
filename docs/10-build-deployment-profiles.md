@@ -80,6 +80,11 @@ are never linked. macOS OpenSSL is not a valid iOS substitute.
 The iOS client uses the existing Qt Network transport for Hypersnap and other
 providers, just as Android does. The standalone desktop libcurl adapter is
 not built for iOS; no libcurl installation is required.
+For Qt Multimedia builds with the FFmpeg plugin, the executable links the Qt SDK's
+five FFmpeg XCFrameworks using Qt's own CMake helper. With Ninja, an explicit
+post-link step embeds only the iOS device or simulator slice selected by the
+XCFramework manifest. No host FFmpeg installation is used. Device distribution
+still requires signing the embedded frameworks and the application bundle.
 
 ```sh
 cmake --preset macos-arm64

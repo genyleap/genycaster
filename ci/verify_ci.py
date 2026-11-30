@@ -404,6 +404,12 @@ def main() -> None:
     assert "SDKROOT=" in ios_platform and "-isysroot" in ios_platform
     assert "add_library(OpenSSL::Crypto STATIC IMPORTED GLOBAL)" in ios_platform
     assert "genycaster_ios_setup_boost_headers()" in root_cmake
+    ios_package = Path("properties/iOS/Configure.cmake").read_text(encoding="utf-8")
+    assert 'include("${CMAKE_CURRENT_LIST_DIR}/FFmpeg.cmake")' in ios_package
+    ios_ffmpeg = Path("properties/iOS/FFmpeg.cmake").read_text(encoding="utf-8")
+    assert "qt6_add_ios_ffmpeg_libraries(genycaster)" in ios_ffmpeg
+    assert "XCODE_EMBED_FRAMEWORKS" in ios_ffmpeg
+    assert "POST_BUILD" in ios_ffmpeg and "TARGET_BUNDLE_DIR:genycaster" in ios_ffmpeg
     transport_cmake = Path("src/transport/CMakeLists.txt").read_text(encoding="utf-8")
     assert "if(FARCASTER_ENABLE_HYPERSNAP_PROVIDER AND NOT EMSCRIPTEN AND NOT ANDROID AND NOT IOS)" in transport_cmake
     assert "add_subdirectory(qt_network)" in transport_cmake
