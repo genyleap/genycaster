@@ -117,8 +117,6 @@ test("popup-host QML bindings stay null-safe during native scene destruction", (
     assert.match(shell, /accountScroll \? accountScroll\.availableWidth : 0/);
     assert.match(shell, /nativeRecoveryScroll \? nativeRecoveryScroll\.availableWidth : 0/);
     assert.match(composer, /topicFilterNeedle: topicSearch/);
-    assert.match(composer, /\(channelPicker && channelPicker\.visible\) \|\| \(topicPicker && topicPicker\.visible\)/);
-    assert.doesNotMatch(composer, /channelPicker\.visible \|\| topicPicker\.visible/);
     assert.doesNotMatch(composer, /topicSearch\.text\.trim\(\)/);
     assert.match(video, /\(qualityPopup && qualityPopup\.opened\)/);
     assert.match(video, /x: Math\.max\(0, \(parent \? parent\.width : 0\) - width - Theme\.space4\)/);
@@ -130,4 +128,14 @@ test("popup-host QML bindings stay null-safe during native scene destruction", (
     assert.match(stats, /width: periodMenu \? periodMenu\.width/);
     assert.match(edit, /if \(editorMenu\) \{ editorMenu\.browserSuspended = true; editorMenu\.cancelPaste\(\)/);
     assert.doesNotMatch(edit, /selectionBar\.close\(\)/);
+});
+
+test("composer picker visibility tolerates destroyed popup objects", () => {
+    const composer = read("ui/components/composer/ComposerDrawer.qml");
+    const expression = composer.match(/readonly property bool mobileSelectorOpen: ([\s\S]*?)\n    \/\//)[1];
+    const visible = new Function("root", "channelPicker", "topicPicker", "return (" + expression + ")");
+    assert.equal(!!visible({compact:true}, null, null), false);
+    assert.equal(!!visible({compact:true}, null, {visible:true}), true);
+    assert.equal(!!visible({compact:true}, {visible:true}, null), true);
+    assert.equal(!!visible({compact:false}, {visible:true}, {visible:true}), false);
 });
