@@ -209,13 +209,28 @@ GenyDrawer {
         && (Qt.inputMethod.visible
             || (root.expandedViewportHeight > 0 && root.parent !== null
                 && root.parent.height < root.expandedViewportHeight - 125))
-    // Popups own no SafeArea; read the host Item/Window as in Settings.
+    // Compact sheets use the overlay coordinate system, not the already
+    // inset ApplicationWindow contentItem. Consume each safe inset once.
     readonly property real bottomSafeInset: root.compact && root.parent
         ? Math.max(root.parent.SafeArea.margins.bottom,
                    root.parent.Window.window
-                       ? root.parent.Window.window.SafeArea.margins.bottom : 0,
-                   root.parent.Window.contentItem
-                       ? root.parent.Window.contentItem.SafeArea.margins.bottom : 0) : 0
+                       ? root.parent.Window.window.SafeArea.margins.bottom : 0) : 0
+    readonly property real topSafeInset: root.compact && root.parent
+        ? Math.max(root.parent.SafeArea.margins.top,
+                   root.parent.Window.window
+                       ? root.parent.Window.window.SafeArea.margins.top : 0) : 0
+    // iOS can report a docked keyboard without resizing the overlay.
+    // Consume only actual intersection, not the keyboard's raw height.
+    readonly property real keyboardBottomInset: {
+        if (!root.compact || Qt.platform.os !== "ios" || !Qt.inputMethod.visible
+                || !root.parent) return 0
+        const rect = Qt.inputMethod.keyboardRectangle
+        const top = root.parent.mapFromItem(null, rect.x, rect.y)
+        const bottom = root.parent.mapFromItem(null, rect.x + rect.width, rect.y + rect.height)
+        if (rect.height <= 0 || bottom.y < root.parent.height - 1
+                || top.x > 1 || bottom.x < root.parent.width - 1) return 0
+        return Math.max(0, Math.min(root.parent.height, root.parent.height - top.y))
+    }
     property bool restoredDraft: false
     property string insertKind: ""
     property int insertBlockIndex: -1
@@ -306,6 +321,13 @@ GenyDrawer {
     focus: true
     dimBackground: true
     contentPadding: 0
+    // Qt Drawer anchors against the overlay and maps parent coordinates.
+    // An inset host can move the footer below the visible window.
+    parent: (root.compact || Qt.platform.os === "ios") && root.Overlay.overlay
+            ? root.Overlay.overlay : root.hostItem
+    topPadding: root.compact ? root.topSafeInset : sheetTopInset
+    bottomPadding: root.compact ? Math.max(root.bottomSafeInset, root.keyboardBottomInset)
+                   : (parent ? parent.SafeArea.margins.bottom : 0)
     // A full-page mobile editor belongs to the app canvas; elevated card
     // colors belong to floating controls, not to the entire writing surface.
     background: PopupSurface {
@@ -321,7 +343,8 @@ GenyDrawer {
                     : Math.min(720, Math.max(0, parent.width - Theme.space4 * 2))) : 720
     x: parent ? (root.compact ? 0 : Math.max(0, (parent.width - width) / 2)) : 0
     // Keep both ends inside the Qt viewport, including short desktop windows.
-    // On mobile Qt already subtracts the on-screen keyboard from this height.
+    // Match the coordinate system used by Drawer positioning. iOS keyboard
+    // overlap is handled by padding, not by moving the bottom edge.
     height: parent ? (root.compact ? parent.height
                       : Math.max(0, Math.min(parent.height - Theme.space4 * 2,
                           replyMode ? Math.min(parent.height * 0.68, 560)
@@ -2574,6 +2597,7 @@ GenyDrawer {
                 ActionButton {
                     quiet: true
                     iconGlyph: Theme.iconPlus
+                    iconOnly: root.width < Theme.scaleUi(350)
                     text: qsTrId("genycaster.composer.add_cast")
                     enabled: threadTailModel.count + 1 < root.maximumThreadCasts
                     onClicked: root.addThreadCast()
@@ -2803,8 +2827,7 @@ GenyDrawer {
             // Keep buttons clear of system gesture areas and keyboard accessories.
             // The parent Qt viewport has already shrunk above the keyboard;
             // never subtract keyboard height twice.
-            Layout.bottomMargin: root.keyboardVisible ? Theme.space2
-                                 : Math.max(Theme.space3, root.bottomSafeInset)
+            Layout.bottomMargin: root.keyboardVisible ? Theme.space2 : Theme.space3
             Layout.topMargin: Theme.space2
 
             Rectangle {
@@ -2904,6 +2927,7 @@ GenyDrawer {
                 Item { Layout.fillWidth: true }
                 ActionButton {
                     objectName: "composerClearContentMobile"
+                    iconOnly: root.width < Theme.scaleUi(440)
                     compact: true
                     quiet: true
                     iconGlyph: Theme.iconTrash
