@@ -107,6 +107,14 @@ void AndroidPushBridge::setUnreadCount(int count)
     if(ctx.isValid())QJniObject::callStaticMethod<void>(java,"setUnreadCount",
         "(Landroid/content/Context;I)V",ctx.object(),jint(count));
 }
+bool AndroidPushBridge::previewEnabled() { return contextBool("previewEnabled"); }
+bool AndroidPushBridge::setPreview(const QString& id,const QString& capability,const QString& origin)
+{
+    const auto ctx=context(),i=QJniObject::fromString(id),c=QJniObject::fromString(capability),o=QJniObject::fromString(origin);
+    return ctx.isValid()&&QJniObject::callStaticMethod<jboolean>(java,"setPreview",
+        "(Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Z",
+        ctx.object(),i.object<jstring>(),c.object<jstring>(),o.object<jstring>());
+}
 void AndroidPushBridge::clear()
 {
     const auto ctx=context();

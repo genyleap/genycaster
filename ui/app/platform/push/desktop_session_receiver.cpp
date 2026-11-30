@@ -9,6 +9,7 @@
 #include <QDBusInterface>
 #include <QDBusPendingCallWatcher>
 #include <QDBusPendingReply>
+#include <QTemporaryFile>
 #else
 #include <QApplication>
 #include <QSystemTrayIcon>
@@ -16,6 +17,9 @@
 #include <QStyle>
 #include <QMenu>
 #include <QAction>
+#include <QImageReader>
+#include <QBuffer>
+#include <QPixmap>
 #include "../notification_badge_icon.hpp"
 #endif
 #include <QFileSystemWatcher>
@@ -33,6 +37,7 @@
 #include <QRandomGenerator>
 #include <QTimer>
 #include <algorithm>
+#include <memory>
 
 namespace genycaster::push {
 namespace {
@@ -211,6 +216,7 @@ private:
 #if defined(Q_OS_LINUX)
         if(m_notification)m_notifications.asyncCall(QStringLiteral("CloseNotification"),m_notification);
         m_notification=0;
+        m_avatarFile.reset();m_previewShown={};
 #else
         m_tray.hide();
 #endif
@@ -279,7 +285,15 @@ private:
             // Retire this process on account/endpoint change. The app starts
             // another receiver after obtaining the lock, or on next refresh.
             stop();
-        }else refreshLocalBadge();
+        }else{
+#if defined(Q_OS_LINUX)
+            if(m_notification&&m_previewShown!=session::read(QStringLiteral("preview"))&&!m_previewShown.isEmpty()){
+                m_notifications.asyncCall(QStringLiteral("CloseNotification"),m_notification);
+                m_notification=0;m_previewShown={};m_avatarFile.reset();
+            }
+#endif
+            refreshLocalBadge();
+        }
     }
     void schedule(bool fast=false)
     {
@@ -307,21 +321,25 @@ private:
         request.setHeader(QNetworkRequest::ContentTypeHeader,QStringLiteral("application/json"));
         request.setRawHeader("Authorization","GenycasterSession "+m_binding.value(QStringLiteral("capability")).toString().toLatin1());
         request.setRawHeader("Accept","application/json");
-        const QJsonObject body=m_ack.isEmpty()?QJsonObject{}:QJsonObject{{QStringLiteral("ack"),m_ack}};
+        QJsonObject body=m_ack.isEmpty()?QJsonObject{}:QJsonObject{{QStringLiteral("ack"),m_ack}};
+        const auto preview=session::read(QStringLiteral("preview"));
+        const auto capability=preview.value(QStringLiteral("capability")).toString();
+        if(preview.value(QStringLiteral("id"))==m_binding.value(QStringLiteral("id"))&&proofSecret(capability.toStdString()))
+            body.insert(QStringLiteral("previewCapability"),capability);
         auto* reply=m_network.post(request,QJsonDocument(body).toJson(QJsonDocument::Compact));
         m_reply=reply;
-        reply->setReadBufferSize(8193);
+        reply->setReadBufferSize(40961);
         connect(reply,&QNetworkReply::readyRead,this,[reply]{
-            if(reply->bytesAvailable()>8192)reply->abort();
+            if(reply->bytesAvailable()>40960)reply->abort();
         });
-        connect(reply,&QNetworkReply::finished,this,[this,reply]{
+        connect(reply,&QNetworkReply::finished,this,[this,reply,preview]{
             m_reply=nullptr;
             const auto status=reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-            const auto bytes=reply->isReadable()?reply->read(8193):QByteArray{};
+            const auto bytes=reply->isReadable()?reply->read(40961):QByteArray{};
             reply->deleteLater();
             if(m_stopping)return;
             if(!sameBinding()||suspended()||status==401){stop();return;}
-            if(status!=200||bytes.size()>8192){m_failures=std::min(2,m_failures+1);schedule();return;}
+            if(status!=200||bytes.size()>40960){m_failures=std::min(2,m_failures+1);schedule();return;}
             const auto result=QJsonDocument::fromJson(bytes).object();
             const auto binding=m_binding.value(QStringLiteral("id")).toString();
             if(result.value(QStringLiteral("subscriptionId")).toString()!=binding){m_failures=std::min(2,m_failures+1);schedule();return;}
@@ -339,27 +357,67 @@ private:
             const QJsonObject receipt{{QStringLiteral("subscriptionId"),id},{QStringLiteral("eventId"),event}};
             const QJsonObject ack{{QStringLiteral("eventId"),event},{QStringLiteral("leaseId"),lease}};
             if(session::read(QStringLiteral("last-event"))==receipt){m_ack=ack;schedule(true);return;}
-            show(receipt,ack,activityMessage(result.value(QStringLiteral("category")).toString()));
+            QString message=activityMessage({});
+            QJsonObject avatar;
+            if(!preview.isEmpty()&&preview==session::read(QStringLiteral("preview"))){
+                const auto detail=result.value(QStringLiteral("preview")).toObject();
+                avatar=detail.value(QStringLiteral("avatar")).toObject();
+                message=activityMessage(detail.value(QStringLiteral("category")).toString());
+                const auto actor=detail.value(QStringLiteral("actor")).toString();
+                const auto text=detail.value(QStringLiteral("text")).toString();
+                if(actor.size()<=160&&text.size()<=480){
+                    if(!actor.isEmpty())message+=QStringLiteral("\n")+actor;
+                    if(!text.isEmpty())message+=QStringLiteral("\n")+text;
+                }
+            }
+            const bool current=preview==session::read(QStringLiteral("preview"));
+            show(receipt,ack,current?message:activityMessage({}),current?preview:QJsonObject{},current?avatar:QJsonObject{});
         });
     }
-    void show(const QJsonObject& receipt,const QJsonObject& ack,const QString& message)
+    void show(const QJsonObject& receipt,const QJsonObject& ack,const QString& message,const QJsonObject& preview,const QJsonObject& avatar)
     {
         if(!sameBinding()){stop();return;}
+        const auto mime=avatar.value(QStringLiteral("mime")).toString();
+        const auto encoded=avatar.value(QStringLiteral("data")).toString().toLatin1();
+        QByteArray bytes;
+        if(!preview.isEmpty()&&encoded.size()<=32768&&
+            (mime==QStringLiteral("image/png")||mime==QStringLiteral("image/jpeg")))
+            bytes=QByteArray::fromBase64(encoded,QByteArray::AbortOnBase64DecodingErrors);
+        if(bytes.size()>24576)bytes.clear();
         // The notification daemon can be started after the session agent.
         // An invalid proxy is not a permanent rejection; asyncCall reports errors.
 
 #if defined(Q_OS_LINUX)
         const QStringList actions{QStringLiteral("default"),tr("Open Genycaster")};
-        const QVariantMap hints{{QStringLiteral("desktop-entry"),QStringLiteral("genycaster")}};
+        QVariantMap hints{{QStringLiteral("desktop-entry"),QStringLiteral("genycaster")}};
+        std::shared_ptr<QTemporaryFile> avatarFile;
+        if(!bytes.isEmpty()){
+            const auto extension=mime==QStringLiteral("image/png")?QStringLiteral(".png"):QStringLiteral(".jpg");
+            const auto path=session::path(QStringLiteral("preview-avatar-XXXXXX")+extension);
+            if(!path.isEmpty()){
+                avatarFile=std::make_shared<QTemporaryFile>(path);
+                if(avatarFile->open()&&avatarFile->setPermissions(session::privateFile)&&
+                    avatarFile->write(bytes)==bytes.size()&&avatarFile->flush()&&session::owned(avatarFile->fileName(),false)){
+                    avatarFile->close();
+                    hints.insert(QStringLiteral("image-path"),avatarFile->fileName());
+                }else avatarFile.reset();
+            }
+        }
         auto* watcher=new QDBusPendingCallWatcher(m_notifications.asyncCall(
             QStringLiteral("Notify"),QStringLiteral("Genycaster"),m_notification,
-            QStringLiteral("genycaster"),QStringLiteral("Genycaster"),message,
+            QStringLiteral("genycaster"),QStringLiteral("Genycaster"),message.toHtmlEscaped(),
             actions,hints,static_cast<int>(-1)),this);
-        connect(watcher,&QDBusPendingCallWatcher::finished,this,[this,watcher,receipt,ack]{
+        connect(watcher,&QDBusPendingCallWatcher::finished,this,[this,watcher,receipt,ack,preview,avatarFile]{
             const QDBusPendingReply<uint> response=*watcher;
             watcher->deleteLater();
             if(response.isError()||response.value()==0){m_failures=std::min(2,m_failures+1);schedule();return;}
             m_notification=response.value();
+            m_previewShown=preview;
+            m_avatarFile=avatarFile;
+            if(!preview.isEmpty()&&preview!=session::read(QStringLiteral("preview"))){
+                m_notifications.asyncCall(QStringLiteral("CloseNotification"),m_notification);
+                m_notification=0;m_previewShown={};m_avatarFile.reset();
+            }
             if(!sameBinding()){stop();return;}
             m_receipt=receipt;
             // Acknowledge only after the desktop service accepts the alert.
@@ -370,9 +428,19 @@ private:
 #else
         // The Qt tray API does not report OS acceptance or user visibility.
         // Settle only as a best-effort local presentation attempt.
+        QIcon icon;
+        if(!bytes.isEmpty()){
+            QBuffer buffer(&bytes);buffer.open(QIODevice::ReadOnly);
+            QImageReader reader(&buffer,mime==QStringLiteral("image/png")?QByteArray("png"):QByteArray("jpeg"));
+            const auto size=reader.size();
+            if(size.isValid()&&size.width()<=256&&size.height()<=256){
+                const auto image=reader.read();
+                if(!image.isNull())icon=QIcon(QPixmap::fromImage(image));
+            }
+        }
         m_receipt=receipt;
-        m_tray.showMessage(QStringLiteral("Genycaster"),message,
-            QSystemTrayIcon::NoIcon,5000);
+        if(icon.isNull())m_tray.showMessage(QStringLiteral("Genycaster"),message,QSystemTrayIcon::NoIcon,5000);
+        else m_tray.showMessage(QStringLiteral("Genycaster"),message,icon,5000);
         if(session::write(QStringLiteral("last-event"),receipt))m_ack=ack;
         schedule(true);
 #endif
@@ -381,6 +449,8 @@ private:
     QDBusConnection m_bus;
     QDBusInterface m_notifications;
     uint m_notification{};
+    QJsonObject m_previewShown;
+    std::shared_ptr<QTemporaryFile> m_avatarFile;
 #else
     QMenu m_menu;
     QSystemTrayIcon m_tray;

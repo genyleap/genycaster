@@ -1,6 +1,22 @@
 <?xml version='1.0' encoding='utf-8'?>
 <TS version="2.1" language="fr_FR" sourcelanguage="en_US">
     <context>
+        <message id="genycaster.settings.push_privacy">
+            <source>Privacy</source>
+            <translation>Confidentialité</translation>
+        </message>
+        <message id="genycaster.settings.push_preview">
+            <source>Notification previews</source>
+            <translation>Aperçus des notifications</translation>
+        </message>
+        <message id="genycaster.settings.push_preview_hint">
+            <source>Show names and activity text on this device. System settings determine what is visible on the lock screen.</source>
+            <translation>Afficher les noms et le texte des activités sur cet appareil. Les réglages système déterminent ce qui apparaît sur l’écran verrouillé.</translation>
+        </message>
+        <message id="genycaster.settings.push_preview_unavailable">
+            <source>Only private, generic alerts are available on this device.</source>
+            <translation>Seules les alertes génériques privées sont disponibles sur cet appareil.</translation>
+        </message>
         <message id="genycaster.settings.push_example_quote">
             <source>Someone quoted your cast</source>
             <translation>Quelqu’un a cité votre cast</translation>

@@ -70,7 +70,7 @@ export function createBrowserPushClient({environment=globalThis,fetchImpl=enviro
     const check=op=>{if(op!==revision)throw Error('push_account_changed');};
     const headers=csrf=>({'content-type':'application/json','x-genycaster-csrf':csrf});
     const state=(values={})=>({supported:supported(),available:false,enabled:false,registered:false,
-        permission:environment.Notification?.permission||'unsupported',kinds:[...allKinds],sources:[],source:'all',...values});
+        permission:environment.Notification?.permission||'unsupported',kinds:[...allKinds],sources:[],source:'all',previewSupported:false,previewEnabled:false,...values});
     async function refresh(network,fid) {
         const op=++revision;prepared=null;
         if(!supported())return state();
@@ -86,8 +86,10 @@ export function createBrowserPushClient({environment=globalThis,fetchImpl=enviro
             const registered=uuid(remote?.id)&&local?.id===remote.id&&local?.subject===account.subject;
             const enabled=environment.Notification.permission==='granted'&&!!sub&&registered;
             const sources=Array.isArray(config.sources)?config.sources.filter(s=>s==='farcaster'||s==='hypersnap'):[];
-            prepared={network,fid,reg,publicKey:config.webPushPublicKey,remote,enabled,sources};
-            return state({available:true,enabled,registered,remoteRegistered:uuid(remote?.id),sources,source:remote?.source||'all',kinds:validKinds(remote?.kinds)?remote.kinds:[...allKinds]});
+            const previewSupported=config.preview===true;
+            const previewEnabled=registered&&previewSupported&&/^[A-Za-z0-9_-]{43}$/.test(local?.previewCapability||'');
+            prepared={network,fid,reg,publicKey:config.webPushPublicKey,remote,enabled,sources,previewSupported,previewEnabled};
+            return state({available:true,enabled,registered,previewSupported,previewEnabled,remoteRegistered:uuid(remote?.id),sources,source:remote?.source||'all',kinds:validKinds(remote?.kinds)?remote.kinds:[...allKinds]});
         }catch{return state({error:'unavailable'});}
     }
     async function register(p,kinds,op,allowSubscribe) {
@@ -123,15 +125,16 @@ export function createBrowserPushClient({environment=globalThis,fetchImpl=enviro
             check(op);
         }finally{waitingForProof=false;proofs.clear();}
         if(!uuid(result.id))throw Error('push_service_unavailable');
-        await binding.set({id:result.id,subject:account.subject});
+        const previewCapability=old?.id===result.id&&old?.subject===account.subject?old.previewCapability:null;
+        await binding.set({id:result.id,subject:account.subject,...(previewCapability?{previewCapability}:{})});
         if(op!==revision){
             // A late registration must not resurrect local opt-in after sign-out.
             const current=await binding.get();
             if(current?.id===result.id&&current?.subject===account.subject)await binding.set(null);
             check(op);
         }
-        p.remote={id:result.id,kinds,source:p.remote?.id===result.id?p.remote.source||'all':'all'};p.enabled=true;
-        return state({available:true,enabled:true,registered:true,kinds,sources:p.sources,source:p.remote.source});
+        p.remote={id:result.id,kinds,source:p.remote?.id===result.id?p.remote.source||'all':'all'};p.enabled=true;p.previewEnabled=!!previewCapability;
+        return state({available:true,enabled:true,registered:true,kinds,sources:p.sources,source:p.remote.source,previewSupported:p.previewSupported,previewEnabled:p.previewEnabled});
     }
     function enable(kinds) {
         const p=prepared,op=++revision;
@@ -148,7 +151,7 @@ export function createBrowserPushClient({environment=globalThis,fetchImpl=enviro
     function preferences(kinds) {
         const p=prepared,op=++revision;
         if(!p?.enabled)return Promise.resolve(state({available:!!p}));
-        return register(p,kinds,op,false).catch(()=>state({available:true,enabled:p.enabled,registered:uuid(p.remote?.id),kinds:p.remote?.kinds,error:'registration_failed'}));
+        return register(p,kinds,op,false).catch(()=>state({available:true,enabled:p.enabled,registered:uuid(p.remote?.id),kinds:p.remote?.kinds,previewSupported:p.previewSupported,previewEnabled:p.previewEnabled,error:'registration_failed'}));
     }
     async function setSource(source) {
         const p=prepared,op=++revision;
@@ -159,18 +162,54 @@ export function createBrowserPushClient({environment=globalThis,fetchImpl=enviro
                 body:JSON.stringify({transport:'webpush',source})});check(op);
             if(result.source!==source)throw Error('push_source_failed');
             p.remote.source=source;
-            return state({available:true,enabled:true,registered:true,kinds:p.remote.kinds,sources:p.sources,source});
+            return state({available:true,enabled:true,registered:true,kinds:p.remote.kinds,sources:p.sources,source,previewSupported:p.previewSupported,previewEnabled:p.previewEnabled});
         }catch{return state({available:true,enabled:p.enabled,registered:uuid(p.remote?.id),
-            kinds:p.remote?.kinds,sources:p.sources,source:p.remote?.source||'all',error:'unavailable'});}
+            kinds:p.remote?.kinds,sources:p.sources,source:p.remote?.source||'all',previewSupported:p.previewSupported,previewEnabled:p.previewEnabled,error:'unavailable'});}
+    }
+    async function closeAlerts(reg) {
+        try{for(const alert of await reg?.getNotifications?.()||[])
+            if(alert.tag?.startsWith('genycaster-inbox'))alert.close();}catch{}
+    }
+    async function setPreview(enabled) {
+        const p=prepared,op=++revision;
+        const resultState=(error)=>state({available:!!p,enabled:!!p?.enabled,registered:uuid(p?.remote?.id),
+            kinds:p?.remote?.kinds||[...allKinds],sources:p?.sources||[],source:p?.remote?.source||'all',
+            previewSupported:!!p?.previewSupported,previewEnabled:!!p?.previewEnabled,...(error?{error}:{})});
+        if(!p?.enabled||(enabled&&!p.previewSupported)||typeof enabled!=='boolean')return resultState('unavailable');
+        try{
+            const local=await binding.get();check(op);
+            if(local?.id!==p.remote.id||local?.subject!==p.network+':'+p.fid)throw Error('push_account_changed');
+            if(!enabled){
+                // Remove the local read capability before any remote request.
+                await binding.set({id:local.id,subject:local.subject});check(op);
+                p.previewEnabled=false;await closeAlerts(p.reg);check(op);
+            }
+            const account=await session(p.network,p.fid);check(op);
+            const result=await request('push/preview',{method:'POST',headers:headers(account.csrf_token),
+                body:JSON.stringify({transport:'webpush',enabled})});check(op);
+            if(result.id!==local.id||result.enabled!==enabled)throw Error('push_preview_failed');
+            if(enabled){
+                if(!/^[A-Za-z0-9_-]{43}$/.test(result.capability||''))throw Error('push_preview_failed');
+                await binding.set({id:local.id,subject:local.subject,previewCapability:result.capability});
+                if(op!==revision){
+                    const latest=await binding.get();
+                    if(latest?.previewCapability===result.capability)await binding.set(null);
+                    check(op);
+                }
+                p.previewEnabled=true;
+            }
+            return resultState();
+        }catch{return resultState('unavailable');}
     }
     async function disable(network=prepared?.network,fid=prepared?.fid) {
         const p=prepared,op=++revision;
         // The local gate goes first, even if config/permission changed or
         // there is no prepared client after restart. Retire any remote binding
         // using the verified current account, never the previous account.
-        await binding.set(null);check(op);if(p)p.enabled=false;
+        await binding.set(null);check(op);if(p){p.enabled=false;p.previewEnabled=false;}
         try{
             const reg=p?.reg??await environment.navigator?.serviceWorker?.getRegistration(environment.location.href);
+            await closeAlerts(reg);
             const sub=await reg?.pushManager?.getSubscription();
             check(op);if(sub)await sub.unsubscribe();
         }catch{}
@@ -190,6 +229,7 @@ export function createBrowserPushClient({environment=globalThis,fetchImpl=enviro
         try{await binding.set(null);}catch{}
         try{
             const reg=await environment.navigator?.serviceWorker?.getRegistration(environment.location.href);
+            await closeAlerts(reg);
             const sub=await reg?.pushManager?.getSubscription();if(sub)await sub.unsubscribe();
         }catch{}
     }
@@ -205,5 +245,5 @@ export function createBrowserPushClient({environment=globalThis,fetchImpl=enviro
             check(op);return targetOk(result.target)?result.target:null;
         }catch{return null;}
     }
-    return {refresh,enable,preferences,setSource,disable,clear,resolveActivation,supported};
+    return {refresh,enable,preferences,setSource,setPreview,disable,clear,resolveActivation,supported};
 }

@@ -13,7 +13,7 @@ test('notification controls live only in the responsive settings section',()=>{
  assert.match(settings,/setPushEnabled\(value\)/);
  for(const file of readdirSync('ui/i18n').filter(f=>/^qml_.*\.ts$/.test(f))){
   const xml=read('ui/i18n/'+file);
-  for(const id of ['notifications','push_description','push_connecting','push_off','push_active','push_permission_needed','local_alerts','push_sources','push_sources_hint','push_delivery','push_source_unconfigured','push_example_quote','push_example_buzz'])
+  for(const id of ['notifications','push_description','push_connecting','push_off','push_active','push_permission_needed','local_alerts','push_sources','push_sources_hint','push_delivery','push_source_unconfigured','push_example_quote','push_example_buzz','push_privacy','push_preview','push_preview_hint','push_preview_unavailable'])
    assert.ok(xml.includes('id="genycaster.settings.'+id+'"'),file+': '+id);
  }
 });
@@ -94,4 +94,15 @@ test('desktop GUI startup and accessory reopen restore the main window',()=>{
  assert.match(receiver,/installMacReceiverReopen/);
  assert.match(cocoa,/kAEReopenApplication/);
  assert.match(receiver,/removeMacReceiverReopen/);
+});
+
+test('preview is explicit and capabilities never enter the QML preference model',()=>{
+ const cpp=read('ui/app/identity/connections.cpp');
+ const page=read('ui/components/settings/SettingsPopup.qml').split('id: notificationSettingsPage')[1];
+ assert.match(page,/settingsPushPreviewToggle/);
+ assert.match(page,/prefs.previewEnabled === true/);
+ assert.match(page,/setPushPreview\(value\)/);
+ assert.doesNotMatch(page,/previewCapability|preview_capability/);
+ assert.match(cpp,/NativePushBridge::setPreview\(id,capability,origin\)/);
+ assert.match(cpp,/capability.fill\(QChar\{\}\)/);
 });

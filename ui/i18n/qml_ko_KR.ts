@@ -1,6 +1,22 @@
 <?xml version='1.0' encoding='utf-8'?>
 <TS version="2.1" language="ko_KR" sourcelanguage="en_US">
     <context>
+        <message id="genycaster.settings.push_privacy">
+            <source>Privacy</source>
+            <translation>개인정보 보호</translation>
+        </message>
+        <message id="genycaster.settings.push_preview">
+            <source>Notification previews</source>
+            <translation>알림 미리보기</translation>
+        </message>
+        <message id="genycaster.settings.push_preview_hint">
+            <source>Show names and activity text on this device. System settings determine what is visible on the lock screen.</source>
+            <translation>이 기기에서 이름과 활동 내용을 표시합니다. 잠금 화면에 표시되는 내용은 시스템 설정에 따릅니다.</translation>
+        </message>
+        <message id="genycaster.settings.push_preview_unavailable">
+            <source>Only private, generic alerts are available on this device.</source>
+            <translation>이 기기에서는 내용을 숨긴 일반 알림만 사용할 수 있습니다.</translation>
+        </message>
         <message id="genycaster.settings.push_example_quote">
             <source>Someone quoted your cast</source>
             <translation>누군가 내 캐스트를 인용했습니다</translation>

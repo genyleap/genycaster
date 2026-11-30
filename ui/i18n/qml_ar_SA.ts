@@ -1,6 +1,22 @@
 <?xml version='1.0' encoding='utf-8'?>
 <TS version="2.1" language="ar_SA" sourcelanguage="en_US">
     <context>
+        <message id="genycaster.settings.push_privacy">
+            <source>Privacy</source>
+            <translation>الخصوصية</translation>
+        </message>
+        <message id="genycaster.settings.push_preview">
+            <source>Notification previews</source>
+            <translation>معاينات الإشعارات</translation>
+        </message>
+        <message id="genycaster.settings.push_preview_hint">
+            <source>Show names and activity text on this device. System settings determine what is visible on the lock screen.</source>
+            <translation>عرض الأسماء ونص النشاط على هذا الجهاز. تحدد إعدادات النظام ما يظهر على شاشة القفل.</translation>
+        </message>
+        <message id="genycaster.settings.push_preview_unavailable">
+            <source>Only private, generic alerts are available on this device.</source>
+            <translation>تتوفر على هذا الجهاز التنبيهات العامة الخاصة فقط.</translation>
+        </message>
         <message id="genycaster.settings.push_example_quote">
             <source>Someone quoted your cast</source>
             <translation>اقتبس شخص منشورك</translation>

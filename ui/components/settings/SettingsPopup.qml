@@ -3669,6 +3669,23 @@ GenyAdaptiveDialog {
                                             }
                                         }
                                         NotificationSettingsHeading {
+                                            objectName: "notificationPrivacyHeading"
+                                            text: qsTrId("genycaster.settings.push_privacy")
+                                        }
+                                        NotificationSettingsGroup {
+                                            NotificationSettingsSwitch {
+                                                objectName: "settingsPushPreviewToggle"
+                                                leadingGlyph: Theme.iconNotification
+                                                text: qsTrId("genycaster.settings.push_preview")
+                                                description: notificationPrefsContent.prefs.previewSupported === true
+                                                    ? qsTrId("genycaster.settings.push_preview_hint")
+                                                    : qsTrId("genycaster.settings.push_preview_unavailable")
+                                                selected: notificationPrefsContent.prefs.previewEnabled === true
+                                                enabled: notificationPrefsContent.editable && (selected || notificationPrefsContent.prefs.previewSupported === true)
+                                                onChangeRequested: value => openProofConnections.setPushPreview(value)
+                                            }
+                                        }
+                                        NotificationSettingsHeading {
                                             objectName: "notificationSourcesHeading"
                                             text: qsTrId("genycaster.settings.push_sources")
                                         }

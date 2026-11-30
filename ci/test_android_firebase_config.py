@@ -109,9 +109,21 @@ class FirebaseConfigurationTest(unittest.TestCase):
         self.assertIn('intent.setAction("com.genyleap.genycaster.PUSH_EVENT."+id+"."+event)', java)
         self.assertIn('setContentIntent(openIntent(c,id,null))', java)
         self.assertIn('setGroupSummary(true)', java)
-        self.assertIn('manager.notify(tag,ALERT,child)', java)
+        self.assertIn('manager.notify(tag,ALERT,child.build())', java)
         self.assertIn('if(count==0){cancelAlerts(manager);return;}', java)
         self.assertIn('if(saved&&changed)cancelAlerts', java)
         self.assertIn('if(disposition!=2)return;', java)
         self.assertIn('setPublicVersion(publicAlert)', java)
         self.assertNotIn('setNumber(active.size()', java)
+
+
+    def test_private_preview_fetch_and_binding_recheck(self):
+        root = Path(__file__).resolve().parents[1] / "properties/Android"
+        java = (root / "push-src/com/genyleap/genycaster/GenyPush.java").read_text()
+        self.assertIn('connection.setInstanceFollowRedirects(false)', java)
+        self.assertIn('connection.setRequestProperty("Authorization","GenycasterPreview "+capability)', java)
+        self.assertIn('if(!capability.equals(prefs(c).getString("preview_capability","")))details=null;', java)
+        self.assertIn('setPublicVersion(publicAlert)', java)
+        self.assertNotIn('data.get("actor")', java)
+        self.assertNotIn('data.get("text")', java)
+        self.assertNotIn('data.get("category")', java)

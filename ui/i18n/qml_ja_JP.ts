@@ -1,6 +1,22 @@
 <?xml version='1.0' encoding='utf-8'?>
 <TS version="2.1" language="ja_JP" sourcelanguage="en_US">
     <context>
+        <message id="genycaster.settings.push_privacy">
+            <source>Privacy</source>
+            <translation>プライバシー</translation>
+        </message>
+        <message id="genycaster.settings.push_preview">
+            <source>Notification previews</source>
+            <translation>通知プレビュー</translation>
+        </message>
+        <message id="genycaster.settings.push_preview_hint">
+            <source>Show names and activity text on this device. System settings determine what is visible on the lock screen.</source>
+            <translation>この端末で名前とアクティビティの内容を表示します。ロック画面の表示はシステム設定に従います。</translation>
+        </message>
+        <message id="genycaster.settings.push_preview_unavailable">
+            <source>Only private, generic alerts are available on this device.</source>
+            <translation>この端末では内容を伏せた一般的な通知のみ利用できます。</translation>
+        </message>
         <message id="genycaster.settings.push_example_quote">
             <source>Someone quoted your cast</source>
             <translation>あなたのキャストが引用されました</translation>

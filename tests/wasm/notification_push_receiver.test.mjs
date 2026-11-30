@@ -4,13 +4,13 @@ import {readFileSync} from 'node:fs';
 import vm from 'node:vm';
 const code=readFileSync(new URL('../../ui/wasm/genycaster-sw.js',import.meta.url),'utf8');
 const wake={version:2,eventId:'social:test',kind:'inbox-wake',subscriptionId:'11111111-2222-4333-8444-555555555555'};
-function fixture(active=true,windows=[],localId=wake.subscriptionId,mode="") {
+function fixture(active=true,windows=[],localId=wake.subscriptionId,mode="",capability="") {
     const handlers={},shown=[],requests=[],opened=[];
     const indexedDB={open(){
         const request={};
         queueMicrotask(()=>{
             request.result={close(){},transaction(){
-                const tx={objectStore:()=>({get:()=>({result:localId?{id:localId}:null})})};
+                const tx={objectStore:()=>({get:()=>({result:localId?{id:localId,previewCapability:capability}:null})})};
                 queueMicrotask(()=>tx.oncomplete());return tx;
             }};request.onsuccess();
         });return request;
@@ -21,6 +21,7 @@ function fixture(active=true,windows=[],localId=wake.subscriptionId,mode="") {
         clients:{matchAll:async()=>windows,openWindow:async url=>opened.push(url)}};
     vm.runInNewContext(code,{self,URL,AbortSignal,fetch:async(url,options)=>{
         requests.push({url:String(url),options});
+        if(String(url).endsWith("/preview/read"))return {ok:true,text:async()=>JSON.stringify({category:"reply",actor:"Alice",text:"Private activity"})};
         return {ok:true,json:async()=>({active})};
     }});
     async function fire(name,props) {
@@ -89,4 +90,17 @@ test('WebKit push-only worker never registers a fetch interceptor',async()=>{
     assert.equal(f.shown.length,1);
     await f.fire('notificationclick',{notification:{data:wake,close(){}}});
     assert.equal(f.opened.length,1);
+});
+
+test('opted-in preview uses only scoped uncached HTTPS capability; notification data remains opaque',async()=>{
+    const capability='A'.repeat(43),f=fixture(true,[],wake.subscriptionId,'',capability);
+    await f.fire('push',{data:{text:()=>JSON.stringify(wake)}});
+    assert.equal(f.shown[0][0],'New reply');
+    assert.equal(f.shown[0][1].body,'Alice — Private activity');
+    const req=f.requests.find(r=>r.url.endsWith('/preview/read'));
+    assert.equal(req.options.credentials,'omit');assert.equal(req.options.cache,'no-store');
+    assert.equal(req.options.headers.Authorization,'GenycasterPreview '+capability);
+    assert.deepEqual(JSON.parse(req.options.body),{subscriptionId:wake.subscriptionId,eventId:wake.eventId});
+    assert.ok(!JSON.stringify(f.shown[0][1].data).includes('Alice'));
+    assert.ok(!JSON.stringify(f.shown).includes(capability));
 });

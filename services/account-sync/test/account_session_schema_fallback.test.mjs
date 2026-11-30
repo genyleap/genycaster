@@ -75,3 +75,13 @@ test('source selection is gated by migration 22 and startup actually queries it'
     await store.close();
   }
 });
+
+test('preview support requires additive schema 23, never implicitly enables legacy storage',async()=>{
+  for(const ready of [false,true]){
+    const pool=fakePool([3,4,17,18,19,20,21,22,...(ready?[23]:[])]);
+    const store=await createPgStore('postgres://not-used',{poolFactory:()=>pool});
+    assert.match(pool.statements[0].sql,/\b23\b/);
+    assert.equal(store.createNotificationDelivery(Buffer.alloc(32,7)).previewReady,ready);
+    await store.close();
+  }
+});

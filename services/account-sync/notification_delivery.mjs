@@ -16,6 +16,32 @@ export function normalizeSubscription(input) {
         || /[\x00-\x1f\x7f]/.test(input.endpoint)) throw new Error('invalid_subscription');
     return {transport:input.transport,endpoint:input.endpoint,kinds:[...input.kinds].sort()};
 }
+// Plain text only, with no URLs as navigation or media authority. Bound
+// code points and UTF-8 bytes before storing any optional preview.
+export function previewText(value,limit) {
+    if(typeof value!=='string')return '';
+    const clean=value.replace(/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/gu,' ').replace(/\s+/gu,' ').trim();
+    return Array.from(clean).slice(0,limit).join('');
+}
+// Only public profile-raster origins accepted by the existing media
+// gateway. No query credentials, arbitrary hosts or client-visible URL.
+export function previewAvatar(value) {
+    if(typeof value!=='string'||value.length>768)return '';
+    try{
+        const url=new URL(value);
+        const hosts=['imagedelivery.net','cdn.warpcast.com','wrpcd.net','cdn.farcaster.xyz',
+            'media-farcaster.genyleap.com','res.cloudinary.com','i.imgur.com','pbs.twimg.com'];
+        if(url.protocol!=='https:'||url.port||url.username||url.password||url.search||url.hash||
+            !hosts.some(host=>url.hostname===host||host==='wrpcd.net'&&url.hostname.endsWith('.'+host)))return '';
+        return url.href;
+    }catch{return '';}
+}
+export function normalizePreview(value) {
+    if(!exact(value,'actor,text')&&!exact(value,'actor,avatar,text'))return null;
+    const actor=previewText(value.actor,80),text=previewText(value.text,240);
+    const avatar=actor?previewAvatar(value.avatar):'';
+    return actor||text?{actor,text,...(avatar?{avatar}:{})}:null;
+}
 export function normalizeEvent(event,now=Date.now()) {
     if(!exact(event,'eventId,kind,occurredAt,targetId,targetKind') || !kinds.includes(event.kind)
         || typeof event.eventId!=='string' || event.eventId.startsWith('prove:') || !/^[A-Za-z0-9:_-]{1,192}$/.test(event.eventId)
@@ -78,9 +104,9 @@ const proofFormat=value=>typeof value==='string'&&/^[A-Za-z0-9_-]{43}$/.test(val
 export const sessionCapability=value=>proofFormat(value)&&Buffer.from(value,'base64url').length===32
     &&Buffer.from(value,'base64url').toString('base64url')===value;
 
-export function createDeliveryStore(pool,cipher,{buzzReady=false,proofReady=false,sourceReady=false}={}) {
+export function createDeliveryStore(pool,cipher,{buzzReady=false,proofReady=false,sourceReady=false,previewReady=false}={}) {
     return {
-        sourceReady,
+        sourceReady,previewReady,
         async beginProof(owner,sessionHash,input,validateEndpoint) {
             const sub=normalizeSubscription(input);
             if(!proofReady||!validOwner(owner)||!['fcm','webpush','apns','wns'].includes(sub.transport)
@@ -179,6 +205,41 @@ export function createDeliveryStore(pool,cipher,{buzzReady=false,proofReady=fals
                 [sessionHash,owner.issuer,owner.subject,transport]);
             return r.rows[0]||null;
         },
+        async setPreview(owner,sessionHash,transport,enabled) {
+            if(!previewReady||!validOwner(owner)||!['fcm','webpush','linux-session'].includes(transport)||typeof enabled!=='boolean')
+                return null;
+            const capability=enabled?randomBytes(32).toString('base64url'):null;
+            const r=await pool.query(`UPDATE notification_subscriptions n SET
+                preview_digest=$5::char(64),preview_granted_at=CASE WHEN $5::char(64) IS NULL THEN NULL ELSE now() END
+                FROM account_sessions s WHERE n.session_hash=$1 AND n.issuer=$2 AND n.subject=$3
+                AND n.transport=$4 AND s.token_hash=n.session_hash AND s.issuer=n.issuer AND s.subject=n.subject
+                AND s.expires_at>now() AND s.auth_source='device' RETURNING n.id`,
+                [sessionHash,owner.issuer,owner.subject,transport,capability?sha(capability):null]);
+            return r.rowCount===1?{id:r.rows[0].id,enabled,capability}:null;
+        },
+        async readPreview(capability,id,eventId) {
+            if(!previewReady||!sessionCapability(capability))return null;
+            try{wakeEnvelope(id,eventId);}catch{return null;}
+            if(typeof eventId!=='string'||eventId.startsWith('prove:'))return null;
+            const r=await pool.query(`SELECT n.issuer,n.subject,e.kind,e.event_id,e.preview_encrypted
+                FROM notification_subscriptions n JOIN account_sessions s
+                  ON s.token_hash=n.session_hash AND s.issuer=n.issuer AND s.subject=n.subject
+                JOIN notification_deliveries d ON d.subscription_id=n.id AND d.issuer=n.issuer AND d.subject=n.subject
+                JOIN notification_events e ON e.issuer=d.issuer AND e.subject=d.subject AND e.event_id=d.event_id
+                WHERE n.id=$1 AND n.preview_digest=$2 AND e.event_id=$3
+                  AND s.expires_at>now() AND s.auth_source='device' AND d.attempts>0
+                  AND d.terminal_at IS NULL AND e.kind=ANY(n.kinds)
+                  AND e.occurred_at>=n.preview_granted_at AND e.occurred_at>now()-interval '10 minutes'
+                  ${sourceReady?"AND (e.kind='buzz' OR n.source_mode='all' OR d.source_provider=n.source_mode)":""}`,
+                [id,sha(capability),eventId]);
+            const row=r.rows[0];if(!row)return null;
+            let preview=null;
+            if(row.preview_encrypted)try{
+                preview=normalizePreview(JSON.parse(cipher.decrypt(row.preview_encrypted,
+                    JSON.stringify(['preview',row.issuer,row.subject,row.event_id]))));
+            }catch{}
+            return {category:row.kind,...(preview||{})};
+        },
         async setSource(owner,sessionHash,transport,mode) {
             if(!sourceReady||!validOwner(owner)||!transports.has(transport)||!['all','farcaster','hypersnap'].includes(mode))
                 return false;
@@ -239,14 +300,30 @@ export function createDeliveryStore(pool,cipher,{buzzReady=false,proofReady=fals
                 ||typeof expectedCursor!=='string'||expectedCursor.length>4096||typeof nextCursor!=='string'
                 ||nextCursor.length>4096||!Array.isArray(events)||events.length>100)throw new Error('invalid_notification_batch');
             if(provider!==null&&(!sourceReady||!['farcaster','hypersnap'].includes(provider)))throw Error('invalid_notification_provider');
-            const normalized=events.map(e=>normalizeEvent(e)), client=await pool.connect();
+            const normalized=events.map(e=>{
+                const {preview,...event}=e;
+                return {event:normalizeEvent(event),preview:previewReady?normalizePreview(preview):null};
+            }), client=await pool.connect();
             try {
                 await client.query('BEGIN');
                 await client.query("INSERT INTO notification_source_cursors(issuer,subject,source,cursor) VALUES($1,$2,$3,'') ON CONFLICT DO NOTHING",[owner.issuer,owner.subject,source]);
                 const c=await client.query('SELECT cursor FROM notification_source_cursors WHERE issuer=$1 AND subject=$2 AND source=$3 FOR UPDATE',[owner.issuer,owner.subject,source]);
                 if(c.rows[0]?.cursor!==expectedCursor){await client.query('ROLLBACK');return false;}
-                for(const e of normalized) {
+                for(const {event:e,preview} of normalized) {
                     const inserted=await client.query('INSERT INTO notification_events(issuer,subject,event_id,kind,occurred_at,target_kind,target_id) VALUES($1,$2,$3,$4,to_timestamp($5::double precision/1000),$6,$7) ON CONFLICT DO NOTHING',[owner.issuer,owner.subject,e.eventId,e.kind,e.occurredAt,e.targetKind,e.targetId]);
+                    if(previewReady&&preview&&inserted.rowCount===1) {
+                        const encrypted=cipher.encrypt(JSON.stringify(preview),JSON.stringify(['preview',owner.issuer,owner.subject,e.eventId]));
+                        // Never persist details for an owner without an active,
+                        // pre-existing opt-in on the matching source/category.
+                        await client.query(`UPDATE notification_events e SET preview_encrypted=$4
+                            WHERE e.issuer=$1 AND e.subject=$2 AND e.event_id=$3 AND EXISTS(
+                                SELECT 1 FROM notification_subscriptions n JOIN account_sessions s
+                                ON s.token_hash=n.session_hash AND s.issuer=n.issuer AND s.subject=n.subject
+                                WHERE n.issuer=e.issuer AND n.subject=e.subject AND n.preview_digest IS NOT NULL
+                                AND s.expires_at>now() AND e.occurred_at>=n.preview_granted_at AND e.kind=ANY(n.kinds)
+                                ${sourceReady?"AND (n.source_mode='all' OR n.source_mode=$5)":""})`,
+                            [owner.issuer,owner.subject,e.eventId,encrypted,...(sourceReady?[provider]:[])]);
+                    }
                     if(sourceReady&&provider&&e.occurredAt>Date.now()-300_000)await client.query(`INSERT INTO notification_deliveries(subscription_id,issuer,subject,event_id,source_provider)
                         SELECT n.id,n.issuer,n.subject,$3,$6 FROM notification_subscriptions n JOIN account_sessions s ON s.token_hash=n.session_hash AND s.issuer=n.issuer AND s.subject=n.subject
                         WHERE n.issuer=$1 AND n.subject=$2 AND $4=ANY(n.kinds) AND s.expires_at>now()
@@ -260,6 +337,9 @@ export function createDeliveryStore(pool,cipher,{buzzReady=false,proofReady=fals
             }catch(e){await client.query('ROLLBACK');throw e;}finally{client.release();}
         },
         async prune() {
+            if(previewReady)await pool.query(`UPDATE notification_events SET preview_encrypted=NULL
+                WHERE (issuer,subject,event_id) IN (SELECT issuer,subject,event_id FROM notification_events
+                WHERE preview_encrypted IS NOT NULL AND occurred_at<=now()-interval '10 minutes' LIMIT 256)`);
             if(proofReady)await pool.query("DELETE FROM notification_endpoint_proofs WHERE id IN (SELECT id FROM notification_endpoint_proofs WHERE expires_at<=now() LIMIT 256)");
             await pool.query("DELETE FROM notification_subscriptions WHERE id IN (SELECT n.id FROM notification_subscriptions n JOIN account_sessions s ON s.token_hash=n.session_hash WHERE s.expires_at<=now() LIMIT 256)");
             await pool.query("DELETE FROM notification_events e WHERE (issuer,subject,event_id) IN (SELECT issuer,subject,event_id FROM notification_events WHERE created_at<now()-interval '7 days' LIMIT 256)");
@@ -299,7 +379,7 @@ export function createDeliveryStore(pool,cipher,{buzzReady=false,proofReady=fals
                 await this.settle(lease,'terminal');
                 return idle;
             }
-            return {...idle,wake:wakeEnvelope(subscription,lease.event_id),leaseId:lease.lease_id,category:destination.category};
+            return {...idle,wake:wakeEnvelope(subscription,lease.event_id),leaseId:lease.lease_id,...(previewReady?{}:{category:destination.category})};
         },
         async lease(sessionId=null) {
             const id=randomUUID();
@@ -354,7 +434,7 @@ export async function dispatchOne(store,adapters) {
         else if(typeof send==='function') {
             const wake=wakeEnvelope(lease.subscription_id,lease.event_id);
             // Only the FCM adapter may opt into an allowlisted activity hint.
-            if(destination.transport==='fcm'&&wake.version===2&&kinds.includes(destination.category))
+            if(!store.previewReady&&destination.transport==='fcm'&&wake.version===2&&kinds.includes(destination.category))
                 wake.category=destination.category;
             const result=await send(destination.endpoint,wake,{signal:AbortSignal.timeout(20_000)});
             if(['delivered','retry','expired','terminal'].includes(result))outcome=result;

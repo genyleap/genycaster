@@ -62,6 +62,24 @@ export async function exerciseNotificationLifecycle(pool) {
         const rotated=await ledger.register(owner,fresh,replacement,validate,newProof);
         assert.notEqual(rotated,id);assert.equal(await ledger.active(owner,fresh,id),false);
         assert.equal(await ledger.active(owner,fresh,rotated),true);
+        if(ledger.previewReady){
+            const grant=await ledger.setPreview(owner,fresh,'fcm',true);
+            assert.equal(grant.id,rotated);assert.ok(grant.capability);
+            const previewEvent={...event,eventId:'preview:fixture',occurredAt:Date.now()+500,preview:{actor:'Alice',text:'Private activity'}};
+            assert.equal(await ledger.ingest(owner,'source','3','3',[previewEvent]),true);
+            const lease=await ledger.lease();assert.equal(lease.event_id,previewEvent.eventId);
+            assert.deepEqual(await ledger.readPreview(grant.capability,rotated,previewEvent.eventId),
+                {category:'reply',actor:'Alice',text:'Private activity'});
+            assert.equal(await ledger.readPreview(csrf(),rotated,previewEvent.eventId),null);
+            assert.equal(await ledger.readPreview(grant.capability,id,previewEvent.eventId),null);
+            const encrypted=await pool.query('SELECT preview_encrypted FROM notification_events WHERE issuer=$1 AND subject=$2 AND event_id=$3',
+                [owner.issuer,owner.subject,previewEvent.eventId]);
+            assert.ok(encrypted.rows[0].preview_encrypted);
+            assert.ok(!encrypted.rows[0].preview_encrypted.includes('Private activity'));
+            assert.equal((await ledger.setPreview(owner,fresh,'fcm',false)).enabled,false);
+            assert.equal(await ledger.readPreview(grant.capability,rotated,previewEvent.eventId),null);
+            await ledger.settle(lease,'delivered');
+        }
         // A Linux agent receives only its scoped queue. It cannot consume a
         // remote transport's lease or acknowledge another session's delivery.
         const capability=csrf();
@@ -77,7 +95,7 @@ export async function exerciseNotificationLifecycle(pool) {
         const delivery=await ledger.sessionPoll(capability);
         assert.equal(delivery.subscriptionId,localId);
         assert.equal(delivery.wake.eventId,'reply:local');
-        assert.equal(delivery.category,'reply');
+        assert.equal(delivery.category,ledger.previewReady?undefined:'reply');
         assert.deepEqual(await ledger.target(owner,fresh,localId,'reply:local'),{kind:'cast',id:event.targetId});
         assert.deepEqual(await ledger.sessionPoll(capability,{eventId:'reply:local',leaseId:remote.lease_id}),{subscriptionId:localId,wake:null});
         assert.deepEqual(await ledger.sessionPoll(capability,{eventId:'reply:local',leaseId:delivery.leaseId}),{subscriptionId:localId,wake:null});

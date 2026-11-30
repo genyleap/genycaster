@@ -1,3 +1,4 @@
+import {privatePreviewMedia} from './notification_preview_media.mjs';
 import {normalizeSubscription,wakeEnvelope} from './notification_delivery.mjs';
 import {createNotificationAdmission} from './notification_admission.mjs';
 // Genycaster-owned cloud state. OpenProof authorizes the principal, but never
@@ -634,11 +635,36 @@ export function createCloudHandler({store, issuer, fetchImpl=globalThis.fetch,
       'streak','streak/cast','streak/preferences','streak/leaderboard','profile_activity',
       'muted_profiles','sticker_packs','feedback','buzz','buzz/preferences','buzz/inbox','buzz/ack',
       'pro/wallet/challenge','pro/wallet/verify','pro/wallets',
-      'session','session/challenge','session/proof','session/device/challenge','session/device/proof','session/device/revoke','swap/quote','push/subscriptions','push/active','push/config','push/current','push/target','push/confirm','push/source','push/session/poll'].includes(entity)) {
+      'session','session/challenge','session/proof','session/device/challenge','session/device/proof','session/device/revoke','swap/quote','push/subscriptions','push/active','push/config','push/current','push/target','push/confirm','push/source','push/preview','push/preview/read','push/session/poll'].includes(entity)) {
       respond(response,404,{error:'not_found'});return true;
     }
     // The independent desktop agent carries only an opaque, narrowly
     // scoped capability; no account cookie, signer or user data is accepted.
+    if(entity==='push/preview/read') {
+      response.setHeader('Cache-Control','no-store');
+      if(request.method!=='POST'){respond(response,405,{error:'method_not_allowed'});return true;}
+      if(!notificationDelivery?.store?.previewReady){respond(response,503,{error:'push_not_configured'});return true;}
+      // Capability-only, no cookie, account signer or arbitrary target.
+      if(request.headers.cookie||(request.headers.origin&&request.headers.origin!==trustedPublicOrigin)){
+        respond(response,403,{error:'origin_not_allowed'});return true;
+      }
+      const match=/^GenycasterPreview ([A-Za-z0-9_-]{43})$/.exec(request.headers.authorization||'');
+      if(!match){respond(response,401,{error:'invalid_preview_capability'});return true;}
+      const release=pollAdmission.acquire(match[1]);
+      if(!release){respond(response,429,{error:'notification_rate_limit'});return true;}
+      try{
+        if(!String(request.headers['content-type']||'').startsWith('application/json')){
+          respond(response,415,{error:'unsupported_media_type'});return true;
+        }
+        const raw=await readBody(request,1024);
+        if(!raw||Object.keys(raw).sort().join(',')!=='eventId,subscriptionId'){
+          respond(response,400,{error:'invalid_notification_id'});return true;
+        }
+        const result=await notificationDelivery.store.readPreview(match[1],raw.subscriptionId,raw.eventId);
+        respond(response,result?200:404,result?await privatePreviewMedia(result,trustedBrowserGateway,fetchImpl):{error:'notification_not_found'});
+      }catch{respond(response,503,{error:'push_unavailable'});}finally{release();}
+      return true;
+    }
     if(entity==='push/session/poll') {
       if(request.method!=='POST'){respond(response,405,{error:'method_not_allowed'});return true;}
       if(!notificationDelivery?.transports?.includes('linux-session')||!notificationDelivery.store?.sessionPoll){
@@ -656,7 +682,7 @@ export function createCloudHandler({store, issuer, fetchImpl=globalThis.fetch,
           respond(response,415,{error:'unsupported_media_type'});return true;
         }
         const raw=await readBody(request,1024);
-        if(!raw||typeof raw!=='object'||Array.isArray(raw)||Object.keys(raw).some(k=>k!=='ack')){
+        if(!raw||typeof raw!=='object'||Array.isArray(raw)||Object.keys(raw).some(k=>!['ack','previewCapability'].includes(k))){
           respond(response,400,{error:'invalid_session_request'});return true;
         }
         const ack=raw.ack;
@@ -667,6 +693,10 @@ export function createCloudHandler({store, issuer, fetchImpl=globalThis.fetch,
           try{wakeEnvelope(ack.leaseId,ack.eventId);}catch{respond(response,400,{error:'invalid_session_request'});return true;}
         }
         const result=await notificationDelivery.store.sessionPoll(match[1],ack);
+        if(result?.wake&&notificationDelivery.store.previewReady&&typeof raw.previewCapability==='string'){
+          const preview=await notificationDelivery.store.readPreview(raw.previewCapability,result.wake.subscriptionId,result.wake.eventId);
+          if(preview)result.preview=await privatePreviewMedia(preview,trustedBrowserGateway,fetchImpl);
+        }
         respond(response,result?200:401,result||{error:'invalid_session_capability'});
       }catch{respond(response,503,{error:'push_unavailable'});}finally{release();}
       return true;
@@ -844,7 +874,7 @@ export function createCloudHandler({store, issuer, fetchImpl=globalThis.fetch,
     try {
       // A device-scoped cloud cookie is mandatory. The transport is disabled
       // until the deployment supplies both the store and a validated adapter.
-      if(entity==='push/subscriptions' || entity==='push/active' || entity==='push/config' || entity==='push/current' || entity==='push/target' || entity==='push/confirm' || entity==='push/source') {
+      if(entity==='push/subscriptions' || entity==='push/active' || entity==='push/config' || entity==='push/current' || entity==='push/target' || entity==='push/confirm' || entity==='push/source' || entity==='push/preview') {
         if(!owner.cookieAuth || owner.authSource!=='device' || !owner.deviceKey) {
           respond(response,403,{error:'verified_device_required'});return true;
         }
@@ -861,8 +891,23 @@ export function createCloudHandler({store, issuer, fetchImpl=globalThis.fetch,
         if(entity==='push/config' && request.method==='GET') {
           respond(response,200,{transports:enrollmentAllowed?(notificationDelivery.transports||[]):[],
             webPushPublicKey:enrollmentAllowed?(notificationDelivery.webPushPublicKey||null):null,
+            ...(ledger.previewReady?{preview:enrollmentAllowed}:{}),
             ...(ledger.sourceReady?{sources:enrollmentAllowed?(notificationDelivery.sourcesFor?.(owner)||[]):[]}:{})});
           return true;
+        }
+        if(entity==='push/preview' && request.method==='POST') {
+          response.setHeader('Cache-Control','no-store');
+          if(!enrollmentAllowed||!ledger.previewReady){respond(response,503,{error:'push_unavailable'});return true;}
+          if(!String(request.headers['content-type']||'').startsWith('application/json')){
+            respond(response,415,{error:'unsupported_media_type'});return true;
+          }
+          const raw=await readBody(request,1024);
+          if(!raw||Object.keys(raw).sort().join(',')!=='enabled,transport'||typeof raw.enabled!=='boolean'||
+            !['fcm','webpush','linux-session'].includes(raw.transport)||!notificationDelivery.transports.includes(raw.transport)){
+            respond(response,400,{error:'invalid_preview_preference'});return true;
+          }
+          const result=await ledger.setPreview(owner,sessionHash,raw.transport,raw.enabled);
+          respond(response,result?200:404,result||{error:'notification_not_found'});return true;
         }
         if(entity==='push/source' && request.method==='POST') {
           if(!String(request.headers['content-type']||'').startsWith('application/json')){respond(response,415,{error:'unsupported_media_type'});return true;}

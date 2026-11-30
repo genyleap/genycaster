@@ -249,3 +249,29 @@ The pilot may enable this operator setting; a per-user content-preview
 preference and private authenticated/encrypted rich content are not yet
 implemented. Native Android grouped display, cancellation and activation
 need device qualification.
+
+
+### Device-scoped private previews
+
+Migration 023 adds opt-in preview grants, stored as capability digests,
+and short-lived encrypted event details. New grants do not expose earlier
+events. The verified device must explicitly enable previews; a separate
+read capability is scoped to its subscription and attempted delivery.
+Expiry, category and source filters, session revocation, and local binding
+checks remain mandatory. No actor, content, avatar URL, or category is
+included in third-party wakes on a preview-ready ledger. Preview ciphertext
+is pruned in bounded batches after ten minutes. The configured media
+gateway can return small allowlisted public raster avatars as bytes; an
+unavailable image falls back to text, not a device-side external request.
+
+Android FCM, the Linux/macOS/Windows desktop-session receiver and Web Push
+implement this contract. The shared settings default to private content
+being hidden. Android supplies a generic public lock-screen version;
+desktop and browser lock-screen presentation remains subject to OS policy.
+Previously displayed OS notifications may persist outside app control.
+APNs and optional native WNS still use the generic fallback until their
+native private-preview implementations and provisioning are qualified.
+Background numeric unread counts are not inferred from the number of wakes.
+Actual native packaging, cold-start delivery, and OS presentation remain
+release gates; source implementation and fixture tests are not device
+qualification.

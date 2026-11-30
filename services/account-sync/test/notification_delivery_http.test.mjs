@@ -6,7 +6,7 @@ const issuer='https://identity.test',origin='https://genycaster.xyz';
 const id='11111111-2222-4333-8444-555555555555';
 const token='A'.repeat(43),csrf='B'.repeat(43),hash=createHash('sha256').update(token).digest('hex');
 const data={transport:'fcm',endpoint:'test-opaque',kinds:['reply']};
-async function exercise(enabled,run,canEnroll,sourceReady=false) {
+async function exercise(enabled,run,canEnroll,sourceReady=false,previewReady=false) {
     const calls=[];
     const store={
         cloudDevicesReady:()=>true,
@@ -14,6 +14,9 @@ async function exercise(enabled,run,canEnroll,sourceReady=false) {
     };
     const secret='C'.repeat(43);let challengeIssued=false;
     const delivery={canEnroll,sourcesFor:()=>['hypersnap'],transports:['fcm'],store:{
+        previewReady,
+        setPreview:async(o,h,t,enabled)=>{calls.push(['preview',o.subject,h,t,enabled]);return {id,enabled,capability:enabled?'A'.repeat(43):null};},
+        readPreview:async(cap,sub,event)=>cap==='A'.repeat(43)&&sub===id&&event==='social:test'?{category:'reply',actor:'Alice',text:'Private activity'}:null,
         sourceReady,setSource:async(o,h,t,s)=>{calls.push(['source',o.subject,h,t,s]);return true;},
         register:async(o,h,v,validate,proof)=>{
             assert.equal(validate(v.transport,v.endpoint),true);
@@ -134,4 +137,28 @@ test('desktop poll is throttled before invoking the ledger',async()=>{
         assert.equal(results.find(r=>r.status===429).headers.get('retry-after'),'15');
         await Promise.all(results.map(r=>r.arrayBuffer()));
     }finally{await new Promise(r=>server.close(r));}
+});
+
+test('preview grants require a verified device; read capability cannot become account authority',async()=>{
+    await exercise(true,async(req,calls)=>{
+        assert.equal((await (await req('push/config')).json()).preview,true);
+        const body={transport:'fcm',enabled:true};
+        assert.equal((await req('push/preview','POST',body,{'x-genycaster-csrf':'bad'})).status,401);
+        assert.equal((await req('push/preview','POST',body,{origin:'https://evil.invalid'})).status,403);
+        assert.equal((await req('push/preview','POST',{...body,subject:'hypersnap:42'})).status,400);
+        const grant=await req('push/preview','POST',body);
+        assert.equal(grant.status,200);assert.equal(grant.headers.get('cache-control'),'no-store');
+        const {capability}=await grant.json();
+        const receipt={subscriptionId:id,eventId:'social:test'};
+        const auth={cookie:'',authorization:'GenycasterPreview '+capability};
+        assert.equal((await req('push/preview/read','POST',receipt,{authorization:auth.authorization})).status,403);
+        assert.equal((await req('push/preview/read','POST',receipt,{...auth,origin:'https://evil.invalid'})).status,403);
+        assert.equal((await req('push/preview/read','POST',{...receipt,url:'https://evil.invalid'},auth)).status,400);
+        assert.equal((await req('push/preview/read','POST',receipt,{...auth,authorization:'GenycasterPreview '+'B'.repeat(43)})).status,404);
+        const result=await req('push/preview/read','POST',receipt,auth);
+        assert.equal(result.status,200);assert.equal(result.headers.get('cache-control'),'no-store');
+        assert.deepEqual(await result.json(),{category:'reply',actor:'Alice',text:'Private activity'});
+        assert.equal((await req('push/preview','POST',body,auth)).status,401);
+        assert.deepEqual(calls,[['preview','farcaster:42',hash,'fcm',true]]);
+    },undefined,true,true);
 });

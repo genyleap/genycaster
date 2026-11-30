@@ -59,3 +59,14 @@ test('ingestion preserves all rows across bounded transactional batches',async()
         read:async()=>({events,covered:true})}],{signal:controller.signal,now:()=>now});
     assert.deepEqual(batches,[{next:'',count:100},{next:'',count:100},{next:String(now),count:51}]);
 });
+
+test('optional preview extraction does not misattribute grouped reactions or expose original cast text',()=>{
+    const rows=[
+        {type:'reply',timestamp:time,user:{fid:7,display_name:'Alice'},cast:{hash,author:{fid:7},text:'Hello'}},
+        {type:'like',timestamp:time,cast:{hash,author:{fid:42},text:'Original post'},reactions:[{user:{fid:8,display_name:'Bob'}},{user:{fid:7,display_name:'Alice'}}]},
+        {type:'follow',timestamp:time,user:{fid:9,display_name:'Carol'}}];
+    const events=normalizeIndexedNotifications({notifications:rows},'42',now).events;
+    assert.deepEqual(events[0].preview,{actor:'Alice',text:'Hello'});
+    assert.equal(events[1].preview,undefined);
+    assert.deepEqual(events[2].preview,{actor:'Carol',text:''});
+});

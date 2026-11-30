@@ -23,6 +23,8 @@ public:
     [[nodiscard]] static bool bind(const QString&);
     static void cancelAcquisition();
     static void clear();
+    [[nodiscard]] static bool previewEnabled();
+    [[nodiscard]] static bool setPreview(const QString& id, const QString& capability, const QString& origin);
     static bool ensureReceiver();
     static void suspendReceiver();
     [[nodiscard]] static bool ownsTray();

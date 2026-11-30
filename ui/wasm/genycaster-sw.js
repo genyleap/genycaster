@@ -188,6 +188,33 @@ async function notificationStillActive(value) {
         return response.ok && (await response.json()).active===true;
     }catch{return false;}
 }
+async function privateNotificationPreview(wake) {
+    if(wake.version!==2)return null;
+    try{
+        const before=await localPushBinding();
+        if(before?.id!==wake.subscriptionId||!/^[A-Za-z0-9_-]{43}$/.test(before.previewCapability||""))return null;
+        const response=await fetch(new URL("/api/v1/cloud/push/preview/read",self.location.origin),{
+            method:"POST",credentials:"omit",cache:"no-store",redirect:"error",
+            signal:AbortSignal.timeout(4000),
+            headers:{"Content-Type":"application/json","Authorization":"GenycasterPreview "+before.previewCapability},
+            body:JSON.stringify({subscriptionId:wake.subscriptionId,eventId:wake.eventId})});
+        if(!response.ok)return null;
+        const raw=await response.text();if(raw.length>40960)return null;
+        const value=JSON.parse(raw),after=await localPushBinding();
+        if(after?.id!==before.id||after?.subject!==before.subject||after?.previewCapability!==before.previewCapability)return null;
+        const titles={reply:"New reply",mention:"New mention",reaction:"New reaction",recast:"New recast",
+            follow:"New follower",quote:"New quote",buzz:"New GenyBuzz"};
+        if(!Object.hasOwn(titles,value?.category))return null;
+        const actor=typeof value.actor==="string"&&value.actor.length<=160?value.actor:"",
+            text=typeof value.text==="string"&&value.text.length<=480?value.text:"";
+        const avatar=value.avatar;
+        const icon=avatar&&["image/png","image/jpeg"].includes(avatar.mime)&&typeof avatar.data==="string"&&
+            avatar.data.length<=32768&&/^[A-Za-z0-9+/]+={0,2}$/.test(avatar.data)
+            ?"data:"+avatar.mime+";base64,"+avatar.data:null;
+        return {title:titles[value.category],body:[actor,text].filter(Boolean).join(" — ")||"You have new activity.",icon,
+            capability:before.previewCapability};
+    }catch{return null;}
+}
 self.addEventListener("push",event=>{
     event.waitUntil((async()=>{
         let wake;
@@ -214,9 +241,30 @@ self.addEventListener("push",event=>{
             return;
         }
         if(!await notificationStillActive(wake))return;
-        await self.registration.showNotification("Genycaster",{
-            body:"You have new activity.",tag:"genycaster-inbox",data:wake,renotify:false
+        let preview=await privateNotificationPreview(wake);
+        if(preview){
+            try{if((await localPushBinding())?.previewCapability!==preview.capability)preview=null;}
+            catch{preview=null;}
+        }
+        if(!await notificationStillActive(wake))return;
+        const tag=wake.version===2?"genycaster-inbox:"+wake.eventId:"genycaster-inbox";
+        const existing=await self.registration.getNotifications?.()||[];
+        const inbox=existing.filter(n=>n.tag?.startsWith("genycaster-inbox")).sort((a,b)=>a.timestamp-b.timestamp);
+        if(inbox.some(n=>n.tag===tag))return;
+        while(inbox.length>=8)inbox.shift().close();
+        if(preview){
+            try{if((await localPushBinding())?.previewCapability!==preview.capability)preview=null;}
+            catch{preview=null;}
+        }
+        await self.registration.showNotification(preview?.title||"Genycaster",{
+            body:preview?.body||"You have new activity.",...(preview?.icon?{icon:preview.icon}:{}),tag,data:wake,renotify:false
         });
+        if(preview){
+            try{
+                if((await localPushBinding())?.previewCapability!==preview.capability)
+                    for(const alert of await self.registration.getNotifications?.({tag})||[])alert.close();
+            }catch{}
+        }
     })());
 });
 self.addEventListener("notificationclick",event=>{

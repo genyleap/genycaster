@@ -24,6 +24,8 @@ public:
     static void cancelAcquisition();
     static void clear();
     static void setUnreadCount(int count);
+    [[nodiscard]] static bool previewEnabled();
+    [[nodiscard]] static bool setPreview(const QString& id, const QString& capability, const QString& origin);
 private:
     bool m_eventDriven{};
 };

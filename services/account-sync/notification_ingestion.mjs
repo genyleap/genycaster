@@ -3,7 +3,7 @@
 import {createHash} from 'node:crypto';
 import {setTimeout as delay} from 'node:timers/promises';
 import {trustedOrigin} from '../deployment_config.mjs';
-import {normalizeEvent} from './notification_delivery.mjs';
+import {normalizeEvent,normalizePreview} from './notification_delivery.mjs';
 
 const typeMap=new Map([
     ...['cast-mention','mention','mentions'].map(k=>[k,'mention']),
@@ -55,7 +55,15 @@ export function normalizeIndexedNotifications(raw,viewer,now=Date.now()) {
         const id=eventId(immutable?[kind,cast]:[kind,cast,at,sorted]);
         const targetKind=kind==='follow'?(sorted.length===1?'profile':'inbox'):'cast';
         const targetId=targetKind==='cast'?cast:targetKind==='profile'?sorted[0]:'';
-        events.set(id,normalizeEvent({eventId:id,kind,occurredAt:at,targetKind,targetId},now));
+        const event=normalizeEvent({eventId:id,kind,occurredAt:at,targetKind,targetId},now);
+        // Never attribute a grouped activity to an arbitrary first actor.
+        const profiles=[row.user,row.user?.user,row.cast?.author,
+            ...['reactions','follows'].flatMap(k=>Array.isArray(row[k])?row[k].slice(0,100).map(x=>x?.user??x):[])];
+        const single=sorted.length===1?profiles.find(p=>fid(p?.fid)===sorted[0]&&(p.display_name||p.displayName||p.username)):null;
+        const preview=normalizePreview({actor:single?.display_name??single?.displayName??single?.username??'',
+            text:immutable&&single&&author===sorted[0]?row.cast?.text??'':'',
+            avatar:single?.pfp_url??single?.pfpUrl??''});
+        events.set(id,preview?{...event,preview}:event);
     }
     const cursor=raw.next?.cursor??null;
     if(cursor!==null&&(typeof cursor!=='string'||!cursor.length||cursor.length>4096))throw Error('invalid_notification_source_cursor');

@@ -11,6 +11,9 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.os.Build;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.util.Base64;
 import android.service.notification.StatusBarNotification;
 import com.google.android.gms.tasks.Task;
 import com.google.firebase.FirebaseApp;
@@ -20,6 +23,11 @@ import java.util.Map;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.net.URL;
+import javax.net.ssl.HttpsURLConnection;
+import java.io.InputStream;
+import java.io.ByteArrayOutputStream;
+import java.nio.charset.StandardCharsets;
 
 /** Android API adapter only. Message policy and transient enrollment state live in C++. */
 public final class GenyPush {
@@ -75,7 +83,7 @@ public final class GenyPush {
         SharedPreferences p=prefs(c);
         SharedPreferences.Editor edit=p.edit().putString("subscription",id).putLong("bound_version",rotation).remove("rotation");
         boolean changed=!id.equals(binding(c));
-        if(changed)edit.remove("last_event").remove("activation_id").remove("activation_event");
+        if(changed)edit.remove("preview_capability").remove("preview_origin").remove("last_event").remove("activation_id").remove("activation_event");
         boolean saved=edit.commit();
         if(saved&&changed)cancelAlerts(c.getSystemService(NotificationManager.class));
         nativeCancel();
@@ -211,13 +219,73 @@ public final class GenyPush {
             default:return R.string.geny_push_title;
         }
     }
-    static synchronized void receive(Context c,Map<String,String> data) {
-        if(!nativeReady)return;
+    public static synchronized boolean previewEnabled(Context c) {
+        return nativeReady&&!binding(c).isEmpty()&&!prefs(c).getString("preview_capability","").isEmpty();
+    }
+    public static synchronized boolean setPreview(Context c,String id,String capability,String origin) {
+        SharedPreferences p=prefs(c);
+        if(capability.isEmpty()){
+            boolean saved=p.edit().remove("preview_capability").remove("preview_origin").commit();
+            cancelAlerts(c.getSystemService(NotificationManager.class));
+            return saved;
+        }
+        if(!id.equals(binding(c))||!capability.matches("[A-Za-z0-9_-]{43}"))return false;
+        try {
+            URL url=new URL(origin);
+            if(!"https".equals(url.getProtocol())||url.getUserInfo()!=null||url.getQuery()!=null||
+                url.getRef()!=null||!(url.getPath().isEmpty()||"/".equals(url.getPath()))||
+                url.getPort()!=-1&&url.getPort()!=443)return false;
+            return p.edit().putString("preview_capability",capability).putString("preview_origin",origin).commit();
+        }catch(Exception e){return false;}
+    }
+    // Firebase invokes this adapter on a worker thread. The private fetch
+    // runs outside the enrollment monitor, then the binding/grant is checked
+    // again before any content is displayed.
+    private static JSONObject fetchPreview(String origin,String capability,String id,String event) {
+        HttpsURLConnection connection=null;
+        try{
+            URL url=new URL(new URL(origin),"/api/v1/cloud/push/preview/read");
+            connection=(HttpsURLConnection)url.openConnection();
+            connection.setInstanceFollowRedirects(false);
+            connection.setConnectTimeout(2000);connection.setReadTimeout(2000);
+            connection.setRequestMethod("POST");connection.setDoOutput(true);
+            connection.setRequestProperty("Authorization","GenycasterPreview "+capability);
+            connection.setRequestProperty("Content-Type","application/json");
+            connection.setRequestProperty("Accept","application/json");
+            connection.setUseCaches(false);
+            byte[] request=new JSONObject().put("subscriptionId",id).put("eventId",event).toString().getBytes(StandardCharsets.UTF_8);
+            connection.setFixedLengthStreamingMode(request.length);
+            try(java.io.OutputStream out=connection.getOutputStream()){out.write(request);}
+            if(connection.getResponseCode()!=200)return null;
+            try(InputStream input=connection.getInputStream();ByteArrayOutputStream output=new ByteArrayOutputStream()){
+                byte[] chunk=new byte[512];int n;
+                while((n=input.read(chunk))!=-1){if(output.size()+n>40960)return null;output.write(chunk,0,n);}
+                return new JSONObject(output.toString("UTF-8"));
+            }
+        }catch(Exception e){return null;}
+        finally{if(connection!=null)connection.disconnect();}
+    }
+    static void receive(Context c,Map<String,String> data) {
         String id=data.get("subscriptionId"),event=data.get("eventId");
-        int disposition=nativeReceive(data.get("version"),data.get("kind"),id,event,binding(c),
-            prefs(c).getString("last_event",""),permitted(c));
-        if(disposition==1)wakeQt(0);
-        if(disposition!=2)return;
+        String capability,origin;
+        synchronized(GenyPush.class){
+            if(!nativeReady)return;
+            int disposition=nativeReceive(data.get("version"),data.get("kind"),id,event,binding(c),
+                prefs(c).getString("last_event",""),permitted(c));
+            if(disposition==1)wakeQt(0);
+            if(disposition!=2)return;
+            capability=prefs(c).getString("preview_capability","");
+            origin=prefs(c).getString("preview_origin","");
+        }
+        JSONObject details=event!=null&&!event.isEmpty()&&!capability.isEmpty()
+            ?fetchPreview(origin,capability,id,event):null;
+        synchronized(GenyPush.class){
+            if(!nativeActivationAllowed(id,event,binding(c))||!permitted(c))return;
+            if(!capability.equals(prefs(c).getString("preview_capability","")))details=null;
+            showAlert(c,id,event,details);
+        }
+    }
+    private static void showAlert(Context c,String id,String event,JSONObject details) {
         NotificationManager manager=c.getSystemService(NotificationManager.class);
         if(manager==null)return;
         channel(c);
@@ -237,12 +305,15 @@ public final class GenyPush {
         for(StatusBarNotification item:active)if(tag.equals(item.getTag()))return;
         // Bound the OS queue even when the app is never opened.
         for(int i=0;i<=active.size()-MAX_ALERTS;i++)manager.cancel(active.get(i).getTag(),ALERT);
-        Notification child=alertBuilder(c)
-            .setContentTitle(c.getString(activityTitle(data.get("category"))))
-            .setContentText(c.getString(R.string.geny_push_activity))
+        Notification.Builder child=alertBuilder(c)
+            .setContentTitle(c.getString(activityTitle(details==null?null:details.optString("category"))))
+            .setContentText(previewBody(c,details))
+            .setStyle(new Notification.BigTextStyle().bigText(previewBody(c,details)))
             .setPublicVersion(publicAlert).setContentIntent(openIntent(c,id,event))
             .setGroup(GROUP).setGroupAlertBehavior(Notification.GROUP_ALERT_CHILDREN)
-            .setOnlyAlertOnce(true).build();
+            .setOnlyAlertOnce(true);
+        Bitmap avatar=previewAvatar(details);
+        if(avatar!=null)child.setLargeIcon(avatar);
         Notification summary=alertBuilder(c)
             .setContentTitle(c.getString(R.string.geny_push_title))
             .setContentText(c.getString(R.string.geny_push_activity))
@@ -251,8 +322,32 @@ public final class GenyPush {
             .setGroupAlertBehavior(Notification.GROUP_ALERT_CHILDREN)
             .setOnlyAlertOnce(true).build();
         manager.notify(ALERT,summary);
-        manager.notify(tag,ALERT,child);
+        manager.notify(tag,ALERT,child.build());
         prefs(c).edit().putString("last_event",event).commit();
+    }
+    private static Bitmap previewAvatar(JSONObject details) {
+        if(details==null)return null;
+        JSONObject avatar=details.optJSONObject("avatar");
+        if(avatar==null)return null;
+        String mime=avatar.optString("mime"),data=avatar.optString("data");
+        if(!("image/png".equals(mime)||"image/jpeg".equals(mime))||data.length()>32768)return null;
+        try{
+            byte[] bytes=Base64.decode(data,Base64.DEFAULT);
+            if(bytes.length>24576)return null;
+            BitmapFactory.Options options=new BitmapFactory.Options();options.inJustDecodeBounds=true;
+            BitmapFactory.decodeByteArray(bytes,0,bytes.length,options);
+            if(options.outWidth<1||options.outHeight<1||options.outWidth>256||options.outHeight>256||
+                !mime.equals(options.outMimeType))return null;
+            options.inJustDecodeBounds=false;
+            return BitmapFactory.decodeByteArray(bytes,0,bytes.length,options);
+        }catch(Exception e){return null;}
+    }
+    private static String previewBody(Context c,JSONObject details) {
+        if(details==null)return c.getString(R.string.geny_push_activity);
+        String actor=details.optString("actor",""),text=details.optString("text","");
+        if(actor.length()>160||text.length()>480)return c.getString(R.string.geny_push_activity);
+        if(actor.isEmpty())return text.isEmpty()?c.getString(R.string.geny_push_activity):text;
+        return text.isEmpty()?actor:actor+" — "+text;
     }
     static synchronized boolean rememberActivation(Context c,String id,String event) {
         if(!nativeReady||!nativeActivationAllowed(id,event,binding(c)))return false;

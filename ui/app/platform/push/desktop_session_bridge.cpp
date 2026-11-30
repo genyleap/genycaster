@@ -110,6 +110,7 @@ bool DesktopSessionBridge::bind(const QString& id)
         {QStringLiteral("capability"),pendingCapability},{QStringLiteral("launcher"),launcher()},
         {QStringLiteral("receiverRevision"),session::receiverRevision}};
     const auto previous=session::read(QStringLiteral("binding"));
+    if(previous.value(QStringLiteral("id")).toString()!=id)session::remove(QStringLiteral("preview"));
     if(!session::valid(state)||!session::write(QStringLiteral("binding"),state))return false;
     // A replaced binding must launch a successor even while the old agent
     // is still releasing the singleton lock.
@@ -149,10 +150,27 @@ void DesktopSessionBridge::cancelAcquisition()
     pendingCapability.fill(QChar{});pendingCapability.clear();
     tokenResult.fill(QChar{});tokenResult.clear();
 }
+bool DesktopSessionBridge::previewEnabled()
+{
+    const auto p=session::read(QStringLiteral("preview"));
+    return !binding().isEmpty()&&p.value(QStringLiteral("id")).toString()==binding()
+        &&proofSecret(p.value(QStringLiteral("capability")).toString().toStdString());
+}
+bool DesktopSessionBridge::setPreview(const QString& id,const QString& capability,const QString& origin)
+{
+    Q_UNUSED(origin);
+    if(capability.isEmpty()){
+        session::remove(QStringLiteral("preview"));
+        return !previewEnabled();
+    }
+    return id==binding()&&subscriptionId(id.toStdString())&&proofSecret(capability.toStdString())&&
+        session::write(QStringLiteral("preview"),{{QStringLiteral("id"),id},{QStringLiteral("capability"),capability}});
+}
 void DesktopSessionBridge::clear()
 {
     cancelAcquisition();
     session::remove(QStringLiteral("binding"));
+    session::remove(QStringLiteral("preview"));
     session::remove(QStringLiteral("activation"));
     session::remove(QStringLiteral("last-event"));
     session::remove(QStringLiteral("badge"));

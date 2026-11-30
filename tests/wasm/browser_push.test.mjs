@@ -17,7 +17,7 @@ function fixture() {
     const fetchImpl=async(path,options)=>{
         calls.push(path);assert.equal(options.credentials,'same-origin');assert.equal(options.redirect,'error');
         if(path.endsWith('/session'))return Response.json({fid:subject.split(':')[1],issuer:deployment.openProofIssuer,subject,auth_source:'device',csrf_token:'a'.repeat(43)});
-        if(path.endsWith('/push/config'))return Response.json({transports:['webpush'],webPushPublicKey:'A'.repeat(87),sources:['farcaster','hypersnap']});
+        if(path.endsWith('/push/config'))return Response.json({transports:['webpush'],webPushPublicKey:'A'.repeat(87),sources:['farcaster','hypersnap'],preview:true});
         if(path.includes('/push/current'))return Response.json({subscription:remote});
         if(path.endsWith('/push/subscriptions')&&options.method==='POST'){
             assert.equal(options.headers['x-genycaster-csrf'],'a'.repeat(43));
@@ -32,6 +32,7 @@ function fixture() {
             const input=JSON.parse(options.body);assert.equal(input.id,id);assert.equal(input.secret,secret);
             remote={id,kinds:input.subscription.kinds,source:'all'};return Response.json({id});
         }
+        if(path.endsWith('/push/preview')){const input=JSON.parse(options.body);assert.equal(input.transport,'webpush');return Response.json({id,enabled:input.enabled,capability:input.enabled?'A'.repeat(43):null});}
         if(path.endsWith('/push/source')){const input=JSON.parse(options.body);assert.equal(input.transport,'webpush');assert.equal(options.headers['x-genycaster-csrf'],'a'.repeat(43));remote.source=input.source;return Response.json({source:input.source});}
         if(path.includes('/push/subscriptions?id=')){remote=null;return Response.json({revoked:true});}
         if(path.includes('/push/target?'))return Response.json({target:{kind:'cast',id:'0x'+'a'.repeat(40)}});
@@ -80,4 +81,17 @@ test('source choice survives refresh and category changes',async()=>{
     assert.equal((await f.client.preferences(['mention'])).source,'hypersnap');
     assert.equal((await f.client.refresh('farcaster','42')).source,'hypersnap');
     assert.equal((await f.client.setSource('all')).source,'all');
+});
+
+test('preview consent is per local binding and can be removed without retiring push',async()=>{
+    const f=fixture();await f.client.refresh('farcaster','42');
+    assert.equal((await f.client.enable(['reply'])).previewEnabled,false);
+    const state=await f.client.setPreview(true);
+    assert.equal(state.previewEnabled,true);assert.ok(!JSON.stringify(state).includes('A'.repeat(43)));
+    assert.equal(f.local.previewCapability,'A'.repeat(43));
+    assert.equal((await f.client.preferences(['mention'])).previewEnabled,true);
+    assert.equal((await f.client.refresh('farcaster','42')).previewEnabled,true);
+    assert.equal((await f.client.setPreview(false)).previewEnabled,false);
+    assert.equal(f.local.previewCapability,undefined);assert.equal(f.local.id,id);
+    await f.client.clear();assert.equal(f.local,null);
 });

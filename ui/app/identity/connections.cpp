@@ -1240,6 +1240,13 @@ void OpenProofConnectionsController::setPushKinds(const QStringList& kinds)
     startPushOperation(QStringLiteral("preferences"),kinds);
 }
 
+void OpenProofConnectionsController::setPushPreview(bool enabled)
+{
+    if((enabled&&!m_pushPreferences.value(QStringLiteral("previewSupported")).toBool())||
+       !m_pushPreferences.value(QStringLiteral("enabled")).toBool()||!m_pushOperation.isEmpty())return;
+    startPushOperation(QStringLiteral("preview"),{enabled?QStringLiteral("on"):QStringLiteral("off")});
+}
+
 void OpenProofConnectionsController::setPushSource(const QString& source)
 {
     const auto available=m_pushPreferences.value(QStringLiteral("sources")).toList();
@@ -1384,6 +1391,10 @@ void OpenProofConnectionsController::startPushOperation(const QString& action, c
             const bool available=body.value(QStringLiteral("transports")).toArray().contains(QJsonValue(NativePushBridge::transport()));
             m_pushPreferences.insert(QStringLiteral("available"),available);
             m_pushPreferences.insert(QStringLiteral("sources"),body.value(QStringLiteral("sources")).toArray().toVariantList());
+#if defined(GENYCASTER_ANDROID_FCM) || defined(GENYCASTER_DESKTOP_SESSION_PUSH)
+            m_pushPreferences.insert(QStringLiteral("previewSupported"),available&&body.value(QStringLiteral("preview")).toBool());
+            m_pushPreferences.insert(QStringLiteral("previewEnabled"),NativePushBridge::previewEnabled());
+#endif
             if(!available){finishNativePush(QStringLiteral("unavailable"));return;}
             pushCloudRequest(QStringLiteral("current?transport=")+NativePushBridge::transport(),QStringLiteral("GET"),{},[this](int code,const QJsonObject& result){
                 if(code!=200){finishNativePush(QStringLiteral("unavailable"));return;}
@@ -1395,6 +1406,9 @@ void OpenProofConnectionsController::startPushOperation(const QString& action, c
                 if(!local.isEmpty()&&local!=m_pushSubscriptionId)NativePushBridge::clear();
                 const bool allowed=NativePushBridge::permitted();
                 const bool registered=!local.isEmpty()&&local==m_pushSubscriptionId;
+#if defined(GENYCASTER_ANDROID_FCM) || defined(GENYCASTER_DESKTOP_SESSION_PUSH)
+                m_pushPreferences.insert(QStringLiteral("previewEnabled"),registered&&NativePushBridge::previewEnabled());
+#endif
                 const bool enabled=allowed&&registered&&pushDesiredEnabled();
                 m_pushPreferences.insert(QStringLiteral("registered"),registered);
                 m_pushPreferences.insert(QStringLiteral("enabled"),enabled);
@@ -1423,6 +1437,34 @@ void OpenProofConnectionsController::startPushOperation(const QString& action, c
                 }else reconcilePushIntent();
             });
         });
+    }else if(action==QStringLiteral("preview")) {
+#if defined(GENYCASTER_ANDROID_FCM) || defined(GENYCASTER_DESKTOP_SESSION_PUSH)
+        const bool enabled=kinds==QStringList{QStringLiteral("on")};
+        if(!enabled){
+            if(!NativePushBridge::setPreview({}, {}, {})){finishNativePush(QStringLiteral("unavailable"));return;}
+            m_pushPreferences.insert(QStringLiteral("previewEnabled"),false);
+            emit pushPreferencesChanged();
+        }
+        pushCloudRequest(QStringLiteral("preview"),QStringLiteral("POST"),
+            {{QStringLiteral("transport"),NativePushBridge::transport()},{QStringLiteral("enabled"),enabled}},
+            [this,enabled](int status,const QJsonObject& body){
+                bool ok=status==200&&body.value(QStringLiteral("enabled")).isBool()&&
+                    body.value(QStringLiteral("enabled")).toBool()==enabled;
+                if(ok&&enabled){
+                    const auto id=body.value(QStringLiteral("id")).toString();
+                    auto capability=body.value(QStringLiteral("capability")).toString();
+                    const auto origin=m_cloudUrl.adjusted(QUrl::RemovePath|QUrl::RemoveQuery|QUrl::RemoveFragment).toString();
+                    ok=!id.isEmpty()&&id==NativePushBridge::binding()&&
+                        QRegularExpression(QStringLiteral("^[A-Za-z0-9_-]{43}$")).match(capability).hasMatch()&&
+                        NativePushBridge::setPreview(id,capability,origin);
+                    capability.fill(QChar{});
+                    m_pushPreferences.insert(QStringLiteral("previewEnabled"),ok);
+                }
+                finishNativePush(ok?QString{}:QStringLiteral("unavailable"));
+            });
+#else
+        finishNativePush(QStringLiteral("unavailable"));
+#endif
     }else if(action==QStringLiteral("source")) {
         if(kinds.size()!=1){finishNativePush(QStringLiteral("unavailable"));return;}
         const auto source=kinds.first();
