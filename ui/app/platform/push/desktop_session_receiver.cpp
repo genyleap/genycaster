@@ -13,6 +13,8 @@
 #include <QStyle>
 #endif
 #include <QFileSystemWatcher>
+#include <QTextStream>
+#include <QSslSocket>
 #include <QLockFile>
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
@@ -29,6 +31,53 @@ constexpr auto service="org.freedesktop.Notifications";
 constexpr auto objectPath="/org/freedesktop/Notifications";
 constexpr auto interfaceName="org.freedesktop.Notifications";
 #endif
+
+// Explicit operator diagnostics: never read a binding, create a subscription,
+// use the network, or write an activation receipt. A successful local display
+// request is not evidence that the OS rendered a banner.
+int diagnostics(bool display)
+{
+    const bool storage=!session::directory().isEmpty();
+    const bool tls=QSslSocket::supportsSsl();
+#if defined(Q_OS_LINUX)
+    const auto bus=QDBusConnection::sessionBus();
+    QDBusInterface notifications(QString::fromLatin1(service),QString::fromLatin1(objectPath),
+        QString::fromLatin1(interfaceName),bus);
+    notifications.setTimeout(3000);
+    const bool presentation=bus.isConnected()&&notifications.isValid();
+#else
+    const bool presentation=QSystemTrayIcon::isSystemTrayAvailable()&&QSystemTrayIcon::supportsMessages();
+#endif
+    const QJsonObject result{{QStringLiteral("privateStorage"),storage},
+        {QStringLiteral("tls"),tls},{QStringLiteral("localPresentationAvailable"),presentation},
+        {QStringLiteral("mode"),display?QStringLiteral("local-notification-test"):QStringLiteral("check")}};
+    QTextStream out(stdout);
+    out<<QJsonDocument(result).toJson(QJsonDocument::Compact)<<Qt::endl;
+    if(!display)return storage&&tls&&presentation?0:2;
+    if(!presentation)return 2;
+#if defined(Q_OS_LINUX)
+    const auto reply=notifications.call(QStringLiteral("Notify"),QStringLiteral("Genycaster"),
+        uint(0),QStringLiteral("genycaster"),QStringLiteral("Genycaster"),
+        QStringLiteral("Local notification test — no server connection."),QStringList{},
+        QVariantMap{},5000);
+    const bool accepted=reply.type()==QDBusMessage::ReplyMessage&&!reply.arguments().isEmpty()
+        &&reply.arguments().first().toUInt()!=0;
+    out<<(accepted?"display-request-accepted":"display-request-failed")<<Qt::endl;
+    return accepted?0:3;
+#else
+    QSystemTrayIcon tray(QIcon(QStringLiteral(":/notify/genycaster.png")));
+    if(tray.icon().isNull())tray.setIcon(QApplication::style()->standardIcon(QStyle::SP_MessageBoxInformation));
+    tray.setToolTip(QStringLiteral("Genycaster local notification test"));
+    tray.show();
+    QTimer::singleShot(750,&tray,[&tray]{
+        tray.showMessage(QStringLiteral("Genycaster"),QStringLiteral("Local notification test — no server connection."),
+            QSystemTrayIcon::Information,5000);
+    });
+    QTimer::singleShot(12000,QCoreApplication::instance(),&QCoreApplication::quit);
+    out<<"display-request-scheduled; verify the banner visually"<<Qt::endl;
+    return QCoreApplication::exec();
+#endif
+}
 
 class SessionReceiver final : public QObject {
     Q_OBJECT
@@ -240,6 +289,12 @@ int main(int argc,char** argv)
     application.setQuitOnLastWindowClosed(false);
 #endif
     QCoreApplication::setApplicationName(QStringLiteral("GenycasterNotify"));
+    const auto arguments=QCoreApplication::arguments();
+    if(arguments.size()==2&&arguments.at(1)==QStringLiteral("--check"))
+        return genycaster::push::diagnostics(false);
+    if(arguments.size()==2&&arguments.at(1)==QStringLiteral("--test-notification"))
+        return genycaster::push::diagnostics(true);
+    if(arguments.size()!=1)return 64;
     const auto lockPath=genycaster::push::session::path(QStringLiteral("receiver.lock"));
     if(lockPath.isEmpty())return 1;
 #if defined(Q_OS_LINUX)

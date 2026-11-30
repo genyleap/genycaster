@@ -851,9 +851,10 @@ export function createCloudHandler({store, issuer, fetchImpl=globalThis.fetch,
         }
         const sessionHash=sessionDigest(owner.sessionToken);
         const ledger=notificationDelivery.store;
+        const enrollmentAllowed=notificationDelivery.canEnroll?.(owner)!==false;
         if(entity==='push/config' && request.method==='GET') {
-          respond(response,200,{transports:notificationDelivery.transports||[],
-            webPushPublicKey:notificationDelivery.webPushPublicKey||null});
+          respond(response,200,{transports:enrollmentAllowed?(notificationDelivery.transports||[]):[],
+            webPushPublicKey:enrollmentAllowed?(notificationDelivery.webPushPublicKey||null):null});
           return true;
         }
         if(entity==='push/current' && request.method==='GET') {
@@ -876,6 +877,7 @@ export function createCloudHandler({store, issuer, fetchImpl=globalThis.fetch,
           respond(response,200,{active:await ledger.active(owner,sessionHash,id)});return true;
         }
         if((entity==='push/subscriptions'||entity==='push/confirm') && request.method==='POST') {
+          if(!enrollmentAllowed){respond(response,403,{error:'push_enrollment_unavailable'});return true;}
           if(!String(request.headers['content-type']||'').startsWith('application/json')) {
             respond(response,415,{error:'unsupported_media_type'});return true;
           }

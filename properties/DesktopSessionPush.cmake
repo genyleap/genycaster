@@ -28,6 +28,8 @@ else()
     elseif(APPLE)
         # A companion in Contents/MacOS can use the containing app's Qt frameworks.
         set_target_properties(genycaster_notify PROPERTIES INSTALL_RPATH "@executable_path/../Frameworks" BUILD_RPATH "@executable_path/../Frameworks")
+        # Ninja/Make must refresh the bundled copy even on a helper-only edit.
+        set_property(TARGET genycaster APPEND PROPERTY LINK_DEPENDS "$<TARGET_FILE:genycaster_notify>")
         add_custom_command(TARGET genycaster POST_BUILD
             COMMAND "${CMAKE_COMMAND}" -E copy_if_different "$<TARGET_FILE:genycaster_notify>"
                 "$<TARGET_BUNDLE_DIR:genycaster>/Contents/MacOS/GenycasterNotify" VERBATIM)

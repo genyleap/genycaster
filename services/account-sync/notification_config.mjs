@@ -25,8 +25,18 @@ export async function loadNotificationConfiguration(path,accountStore,deployment
     if(new Set(config.enrollment).size!==config.enrollment.length||config.enrollment.some(t=>!['fcm','webpush','linux-session','apns','wns'].includes(t)||!runtime.transports.includes(t)))
         throw Error('invalid_notification_enrollment');
     const enabled=Object.freeze([...config.enrollment]);
+    // Limit a first device trial to explicitly selected, authenticated
+    // principals. Omitted means unrestricted enrollment; [] means nobody.
+    const pilot=config.enrollmentPrincipals;
+    if(pilot!==undefined&&(!Array.isArray(pilot)||pilot.length>1000||
+        new Set(pilot).size!==pilot.length||pilot.some(p=>typeof p!=='string'||
+            !/^(farcaster|hypersnap):[1-9][0-9]{0,19}$/.test(p)||
+            BigInt(p.split(':')[1])>18446744073709551615n)))
+        throw Error('invalid_notification_enrollment_principals');
+    const subjects=pilot===undefined?null:new Set(pilot);
+    const canEnroll=owner=>subjects===null||subjects.has(owner.subject);
     // Enrollment can remain disabled while testing transport credentials.
-    return {runtime,sources,api:Object.freeze({store:runtime.store,
+    return {runtime,sources,api:Object.freeze({store:runtime.store,canEnroll,
         validateEndpoint:(transport,endpoint)=>enabled.includes(transport)&&runtime.validateEndpoint(transport,endpoint),
         sendProof:async(transport,endpoint,wake)=>{
             if(!enabled.includes(transport))return 'terminal';

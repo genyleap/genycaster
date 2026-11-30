@@ -6,14 +6,14 @@ const issuer='https://identity.test',origin='https://genycaster.xyz';
 const id='11111111-2222-4333-8444-555555555555';
 const token='A'.repeat(43),csrf='B'.repeat(43),hash=createHash('sha256').update(token).digest('hex');
 const data={transport:'fcm',endpoint:'test-opaque',kinds:['reply']};
-async function exercise(enabled,run) {
+async function exercise(enabled,run,canEnroll) {
     const calls=[];
     const store={
         cloudDevicesReady:()=>true,
         getSession:async h=>h===hash?{issuer,subject:'farcaster:42',csrf_token:csrf,auth_source:'device',device_key:'c'.repeat(64)}:null
     };
     const secret='C'.repeat(43);let challengeIssued=false;
-    const delivery={store:{
+    const delivery={canEnroll,transports:['fcm'],store:{
         register:async(o,h,v,validate,proof)=>{
             assert.equal(validate(v.transport,v.endpoint),true);
             if(!proof)throw Error('endpoint_proof_required');
@@ -86,4 +86,19 @@ test('local agent capability is isolated from ordinary account APIs and checks l
         assert.deepEqual(await (await request('push/session/poll',{ack:{eventId:'social:1',leaseId:id}})).json(),{subscriptionId:id,wake:null});
         assert.equal(calls.length,3);
     }finally{await new Promise(r=>server.close(r));}
+});
+
+
+test('pilot enrollment is scoped to the authenticated principal and does not block revocation',async()=>{
+    await exercise(true,async(req,calls)=>{
+        assert.deepEqual(await (await req('push/config')).json(),{transports:[],webPushPublicKey:null});
+        assert.equal((await req('push/subscriptions','POST',data)).status,403);
+        assert.equal((await req('push/confirm','POST',{id,secret:'C'.repeat(43),subscription:data})).status,403);
+        assert.deepEqual(await (await req('push/subscriptions?id='+id,'DELETE')).json(),{revoked:true});
+        assert.deepEqual(calls,[['revoke','farcaster:42',hash]]);
+    },owner=>owner.subject==='farcaster:43');
+    await exercise(true,async(req)=>{
+        assert.deepEqual((await (await req('push/config')).json()).transports,['fcm']);
+        assert.equal((await req('push/subscriptions','POST',data)).status,202);
+    },owner=>owner.subject==='farcaster:42');
 });
