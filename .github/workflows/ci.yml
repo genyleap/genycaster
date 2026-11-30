@@ -140,7 +140,7 @@ jobs:
         run: python3 ci/preflight_desktop_qt.py --version "$QT_DESKTOP_WEBENGINE_VERSION" --platform "$PREFLIGHT_PLATFORM"
       - name: Validate secure deployment configuration and URL boundaries
         run: |
-          python3 -m unittest ci/test_deployment_config.py ci/test_audit_windows_stage.py ci/test_native_runtime_audits.py ci/test_nsis_cpack_config.py ci/test_packaging.py ci/test_linux_cpp_runtime.py ci/test_linux_release_parity.py ci/test_linux_distro_assets.py ci/test_macos_otool_headers.py ci/test_release_feature_contract.py ci/test_release_workflow_integrity.py ci/test_bot_release_gate.py ci/test_android_ffmpeg_release_policy.py ci/test_android_release_identity.py ci/test_android_maven_mirror.py ci/test_macos_signing_policy.py ci/test_updates.py ci/test_selfupdate_verification.py ci/test_platform_arm64_dispatch.py ci/test_qt_webengine_windows.py ci/test_wasm_domain_scope.py ci/test_wasm_webgl_shaders.py
+          python3 -m unittest ci/test_deployment_config.py ci/test_audit_windows_stage.py ci/test_native_runtime_audits.py ci/test_nsis_cpack_config.py ci/test_packaging.py ci/test_linux_cpp_runtime.py ci/test_linux_release_parity.py ci/test_linux_distro_assets.py ci/test_macos_otool_headers.py ci/test_release_feature_contract.py ci/test_release_workflow_integrity.py ci/test_bot_release_gate.py ci/test_android_ffmpeg_release_policy.py ci/test_android_release_identity.py ci/test_android_firebase_config.py ci/test_android_maven_mirror.py ci/test_macos_signing_policy.py ci/test_updates.py ci/test_selfupdate_verification.py ci/test_platform_arm64_dispatch.py ci/test_qt_webengine_windows.py ci/test_wasm_domain_scope.py ci/test_wasm_webgl_shaders.py
           python3 ci/check_deployment_boundaries.py
           python3 ci/check_media_upload_contract.py
           # The media gateway imports sharp for sticker preview generation.
@@ -1187,6 +1187,16 @@ jobs:
       - uses: lukka/get-cmake@latest
         with:
           cmakeVersion: ${{ env.CMAKE_VERSION }}
+      - name: Prepare Android Firebase client configuration
+        shell: bash
+        env:
+          FIREBASE_CLIENT_JSON: ${{ secrets.ANDROID_FIREBASE_CLIENT_JSON }}
+        run: |
+          set -euo pipefail
+          test -n "$FIREBASE_CLIENT_JSON" || { echo "::error::Android Firebase client configuration is missing"; exit 1; }
+          umask 077
+          printf '%s' "$FIREBASE_CLIENT_JSON" > google-services.json
+          python3 ci/generate_android_firebase_config.py google-services.json "$RUNNER_TEMP/geny-firebase-validation.xml"
       - name: Verify Android build tools and provision missing SDK packages
         shell: bash
         run: |
@@ -1442,6 +1452,7 @@ jobs:
             -DFARCASTER_ENABLE_BROWSER_WALLET_BRIDGE=ON
             -DGENYCASTER_ANDROID_MINIAPP_SCOPE=native-sdk
             -DGENYCASTER_REQUIRE_ANDROID_FFMPEG=ON
+            -DGENYCASTER_REQUIRE_ANDROID_FCM=ON
             -DQT_ANDROID_DEPLOY_RELEASE=ON
           )
           if [[ "$SIGN_RELEASE" == true ]]; then
@@ -1505,7 +1516,7 @@ jobs:
           cp "$selected" "$artifact"
           python3 ci/verify_platform_package.py android "$artifact"
           python3 ci/audit_android_native_linkage.py "$artifact" --ndk "$ANDROID_NDK_ROOT"
-          python3 ci/audit_android_release_identity.py "$artifact" --version "$VERSION" --official "$SIGN_RELEASE" --build-tools "$ANDROID_HOME/build-tools/35.0.0"
+          python3 ci/audit_android_release_identity.py "$artifact" --version "$VERSION" --official "$SIGN_RELEASE" --build-tools "$ANDROID_HOME/build-tools/35.0.0" --require-fcm
           (cd dist && sha256sum *.apk > SHA256SUMS)
       - uses: actions/upload-artifact@v4
         with:

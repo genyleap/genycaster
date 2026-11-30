@@ -1,0 +1,75 @@
+import json
+from pathlib import Path
+import tempfile
+import unittest
+import xml.etree.ElementTree as ET
+
+from ci.generate_android_firebase_config import generate
+from ci.audit_android_release_identity import validate_fcm
+
+
+class FirebaseConfigurationTest(unittest.TestCase):
+    def setUp(self):
+        self.config = {"project_info": {"project_number": "123456789",
+                                        "project_id": "fixture-push"},
+                       "client": [{"client_info": {
+                           "mobilesdk_app_id": "1:123456789:android:abcdef1234",
+                           "android_client_info": {"package_name": "com.genyleap.genycaster"}},
+                           "api_key": [{"current_key": "AIza" + "x" * 35}]}]}
+
+    def generate_values(self, config):
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "google-services.json"
+            output = Path(directory) / "values.xml"
+            source.write_text(json.dumps(config))
+            generate(source, output)
+            return {element.attrib["name"]: element.text for element in ET.parse(output).getroot()}
+
+    def test_generate_exact_client_resources(self):
+        values = self.generate_values(self.config)
+        self.assertEqual(values, {
+            "google_app_id": "1:123456789:android:abcdef1234",
+            "gcm_defaultSenderId": "123456789", "google_api_key": "AIza" + "x" * 35,
+            "project_id": "fixture-push"})
+
+    def test_reject_credentials_and_wrong_identity(self):
+        for bad in ({"type": "service_account", "private_key": "fixture"},
+                    {"client": [], "project_info": self.config["project_info"]}):
+            with self.assertRaises(ValueError):
+                self.generate_values(bad)
+        self.config["client"][0]["client_info"]["mobilesdk_app_id"] = "1:999:android:abcdef"
+        with self.assertRaises(ValueError):
+            self.generate_values(self.config)
+
+    def test_reject_duplicate_matching_clients(self):
+        self.config["client"] *= 2
+        with self.assertRaises(ValueError):
+            self.generate_values(self.config)
+
+    def test_apk_audit_rejects_missing_receiver_and_manifest(self):
+        manifest = '\n'.join(("com.genyleap.genycaster.GenyPushService",
+            "com.google.firebase.MESSAGING_EVENT", "android.permission.POST_NOTIFICATIONS",
+            "com.genyleap.genycaster.GenyPushPermissionActivity",
+            "com.genyleap.genycaster.GenyPushOpenActivity"))
+        resources = '\n'.join("string/" + key for key in
+            ("google_app_id", "gcm_defaultSenderId", "google_api_key", "project_id"))
+        libs = {"lib/arm64-v8a/libgenycaster_push_receiver.so"}
+        validate_fcm(manifest, resources, libs)
+        for missing in manifest.splitlines():
+            with self.assertRaises(ValueError):
+                validate_fcm(manifest.replace(missing, ""), resources, libs)
+        with self.assertRaises(ValueError):
+            validate_fcm(manifest, resources, set())
+        with self.assertRaises(ValueError):
+            validate_fcm(manifest, "", libs)
+
+    def test_ci_requires_fcm_and_audits_package(self):
+        root = Path(__file__).resolve().parents[1]
+        workflow = (root / ".github/workflows/ci.yml").read_text()
+        self.assertIn("secrets.ANDROID_FIREBASE_CLIENT_JSON", workflow)
+        self.assertIn("-DGENYCASTER_REQUIRE_ANDROID_FCM=ON", workflow)
+        self.assertIn("--require-fcm", workflow)
+        cmake = (root / "properties/Android/Configure.cmake").read_text()
+        self.assertIn('"${CMAKE_SOURCE_DIR}/google-services.json"', cmake)
+        self.assertIn("generate_android_firebase_config.py", cmake)
+        self.assertIn("GENYCASTER_ANDROID_FCM=1", cmake)

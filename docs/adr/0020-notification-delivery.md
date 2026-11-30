@@ -16,7 +16,18 @@ Migrations 019, 020 and 021 remain unapplied to production. Migration 020 delibe
 
 The API and standalone worker read the same operator-owned JSON file using GENYCASTER_PUSH_CONFIG_FILE; the file must not be group/world accessible. Version 1 configuration contains a 64-hex-character encryptionKey, transports (adapter-name to provider options), sources (network, HTTPS indexed origin and optional API key), and explicit enrollment (array of enabled transport names). Keep enrollment empty until qualification. The worker command is npm run notification-worker in services/account-sync, with GENYCASTER_DATABASE_URL and GENYCASTER_PUSH_CONFIG_FILE set by the operator. The file and credentials must never be committed, passed through the client, or printed. Configure the actual indexed v2 source, not an unverified raw Snapchain endpoint. The current schema does not distinguish multiple APNs topics/environments per service instance. No production worker has been started.
 
-Android FCM packaging is opt-in through GENYCASTER_ANDROID_FCM_RESOURCES, pointing at a Firebase client-only values XML containing google_app_id, gcm_defaultSenderId, google_api_key and project_id. Default builds exclude Firebase. Never supply a server private key in Android resources.
+Android FCM packaging automatically discovers the operator-provided
+`google-services.json` in the checkout root (ignored by Git). CMake generates
+the four required Android values in its binary directory and verifies the
+package and sender identity. `GENYCASTER_ANDROID_FCM_CONFIG` selects a different
+client JSON; the legacy `GENYCASTER_ANDROID_FCM_RESOURCES` XML override is still
+accepted. Without configuration, independent source builds exclude Firebase.
+Official Android CI and diagnostic Android CI use the repository secret
+`ANDROID_FIREBASE_CLIENT_JSON`, require FCM at configure time, and audit the
+resulting APK for the manifest, resources and native receiver. Firebase client
+configuration is public app identification, not server authorization. Never
+supply server private keys in Android resources or CI. Server enrollment
+remains independently gated.
 
 ## Platform boundaries and acceptance
 
@@ -59,7 +70,7 @@ Decision: retain Google's small Android FCM transport and the platform lifecycle
 
 When the Qt application is running, the separate AndroidPushBridge uses QJniObject and dynamically registers a native wake callback with QJniEnvironment. Only a reason enum is queued to the Qt event loop; the callback never includes a token or proof. With successful registration the idle timer is stopped; operations in progress retain a bounded polling/timeout path, and foreground polling is the fallback if callback registration fails. Foreground and account session reconciliation remain asynchronous. A monotonic registration generation prevents late completions after cancellation, and a persisted rotation epoch prevents binding an old token from clearing a concurrent rotation.
 
-The JNI library is built and packaged only with GENYCASTER_ANDROID_FCM_RESOURCES. It does not link to the UI or Qt. The C++ policy is host-tested with GCC 16 C++26, and the exact JNI receiver sources were compiled and loaded by a host JDK with JNI checking enabled; the host binary depended only on the standard C/C++ runtime. These checks do not prove Android NDK compilation, Android process-dead FCM delivery, or APK behavior. Device and production qualification remain mandatory. Apple, Windows and Linux independent native receivers remain outstanding.
+The JNI library is built and packaged only when Android FCM client configuration is supplied. It does not link to the UI or Qt. The C++ policy is host-tested with GCC 16 C++26, and the exact JNI receiver sources were compiled and loaded by a host JDK with JNI checking enabled; the host binary depended only on the standard C/C++ runtime. These checks do not prove Android NDK compilation, Android process-dead FCM delivery, or APK behavior. Device and production qualification remain mandatory. Apple, Windows and Linux independent native receivers remain outstanding.
 
 References: [Firebase C++ messaging setup](https://firebase.google.com/docs/cloud-messaging/cpp/get-started), [Firebase Android receive](https://firebase.google.com/docs/cloud-messaging/android/receive-messages), [Qt 6.12 JNI](https://doc.qt.io/qt-6.12/qjnienvironment.html).
 

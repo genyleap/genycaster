@@ -28,6 +28,24 @@ unsigned device build, not an installable public release. Physical Android
 and iOS launch, pairing, signing and lifecycle acceptance are required
 before declaring full mobile parity.
 
+## Android notification configuration
+
+For an operator-provisioned local Android build, place the Firebase Android
+`google-services.json` in the source checkout root once. The file is ignored
+by Git. CMake selects the exact Genycaster client, generates the required
+Android resource XML in the binary directory, and stages the existing FCM
+service and independent JNI receiver. No per-kit XML generation is required.
+Use `GENYCASTER_ANDROID_FCM_CONFIG` only to override the file location;
+clear a previous legacy XML override to use automatic JSON discovery.
+
+The official GitHub Android workflow receives the client-only JSON from
+`ANDROID_FIREBASE_CLIENT_JSON`, validates it before preparing the toolchain,
+requires FCM during configuration and audits the signed APK before uploading
+it. Missing configuration blocks both official and manual Android CI artifacts.
+Independent source builds without a client configuration remain supported.
+Server authorization and enrollment are separate operational concerns;
+service-account keys never belong in the source checkout or CI.
+
 ## Platform CMake ownership
 
 Shared CMake checks remain at `cmake/` while target-specific toolchain,

@@ -18,9 +18,36 @@ set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${_genyAndroidSou
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_genyGradle}")
 file(READ "${_genyGradle}" _genyGradleContents)
 string(APPEND _genyGradleContents "\n dependencies { implementation 'androidx.webkit:webkit:1.12.1' }\n")
-# Opt-in FCM packaging. The external client-only resource file is not a
-# service-account private key and is not committed to the repository.
+# Discover the operator's client-only Firebase config on every configure.
+# Official CI supplies the same input; server credentials never enter builds.
+set(GENYCASTER_ANDROID_FCM_CONFIG "" CACHE FILEPATH "Firebase Android google-services.json override")
+option(GENYCASTER_REQUIRE_ANDROID_FCM "Require Android FCM packaging" OFF)
+file(GLOB _genyLocalFirebase CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/google-services.json")
+set(_genyFirebaseConfig "${GENYCASTER_ANDROID_FCM_CONFIG}")
+
 set(GENYCASTER_ANDROID_FCM_RESOURCES "" CACHE FILEPATH "Firebase client Android values XML")
+if(_genyFirebaseConfig AND GENYCASTER_ANDROID_FCM_RESOURCES)
+    message(FATAL_ERROR "Select either Firebase JSON or legacy Firebase XML, not both")
+endif()
+if(NOT _genyFirebaseConfig AND NOT GENYCASTER_ANDROID_FCM_RESOURCES)
+    set(_genyFirebaseConfig "${_genyLocalFirebase}")
+endif()
+set(_genyFirebaseResources "${GENYCASTER_ANDROID_FCM_RESOURCES}")
+if(_genyFirebaseConfig)
+    set(_genyFirebaseResources "${CMAKE_CURRENT_BINARY_DIR}/geny_firebase_config.xml")
+    set(_genyFirebaseGenerator "${CMAKE_SOURCE_DIR}/ci/generate_android_firebase_config.py")
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+        "${_genyFirebaseConfig}" "${_genyFirebaseGenerator}")
+    execute_process(COMMAND "${Python3_EXECUTABLE}" "${_genyFirebaseGenerator}"
+        "${_genyFirebaseConfig}" "${_genyFirebaseResources}" RESULT_VARIABLE _genyFirebaseResult)
+    if(NOT _genyFirebaseResult STREQUAL "0")
+        message(FATAL_ERROR "Firebase Android client configuration generation failed")
+    endif()
+endif()
+if(GENYCASTER_REQUIRE_ANDROID_FCM AND NOT _genyFirebaseResources)
+    message(FATAL_ERROR "Android FCM required: provide google-services.json")
+endif()
+
 foreach(_pushClass GenyPush GenyPushService GenyPushPermissionActivity GenyPushOpenActivity)
     file(REMOVE "${_genycasterAndroidPackage}/src/com/genyleap/genycaster/${_pushClass}.java")
 endforeach()
@@ -28,24 +55,27 @@ file(REMOVE "${_genycasterAndroidPackage}/res/values/geny_firebase_config.xml"
     "${_genycasterAndroidPackage}/res/values/geny_push_strings.xml"
     "${_genycasterAndroidPackage}/res/values-fa/geny_push_strings.xml"
     "${_genycasterAndroidPackage}/res/drawable/geny_push_status.xml")
-if(GENYCASTER_ANDROID_FCM_RESOURCES)
-    if(NOT EXISTS "${GENYCASTER_ANDROID_FCM_RESOURCES}")
+if(_genyFirebaseResources)
+    if(NOT EXISTS "${_genyFirebaseResources}")
         message(FATAL_ERROR "Firebase client resource file missing")
     endif()
-    file(READ "${GENYCASTER_ANDROID_FCM_RESOURCES}" _firebaseValues)
+    file(READ "${_genyFirebaseResources}" _firebaseValues)
     foreach(_firebaseKey google_app_id gcm_defaultSenderId google_api_key project_id)
         string(FIND "${_firebaseValues}" "name=\"${_firebaseKey}\"" _firebaseKeyOffset)
         if(_firebaseKeyOffset EQUAL -1)
             message(FATAL_ERROR "Firebase client resource file is incomplete")
         endif()
     endforeach()
-    configure_file("${GENYCASTER_ANDROID_FCM_RESOURCES}"
+    configure_file("${_genyFirebaseResources}"
         "${_genycasterAndroidPackage}/res/values/geny_firebase_config.xml" COPYONLY)
     file(COPY "${CMAKE_SOURCE_DIR}/properties/Android/push-src/" DESTINATION "${_genycasterAndroidPackage}/src")
     file(COPY "${CMAKE_SOURCE_DIR}/properties/Android/push-res/" DESTINATION "${_genycasterAndroidPackage}/res")
     file(GLOB_RECURSE _genyPushSources CONFIGURE_DEPENDS
         "${CMAKE_SOURCE_DIR}/properties/Android/push-src/*" "${CMAKE_SOURCE_DIR}/properties/Android/push-res/*")
-    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${_genyPushSources} "${GENYCASTER_ANDROID_FCM_RESOURCES}")
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${_genyPushSources})
+    if(NOT _genyFirebaseConfig)
+        set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_genyFirebaseResources}")
+    endif()
     file(READ "${CMAKE_SOURCE_DIR}/properties/Android/AndroidManifest.xml" _genyManifest)
     string(REPLACE "<!-- %%INSERT_PERMISSIONS -->"
         "<!-- %%INSERT_PERMISSIONS -->

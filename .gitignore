@@ -115,3 +115,6 @@ Desktop.ini
 *.swo
 *.swn
 *~
+
+# Local Firebase client provisioning (official CI supplies its own copy).
+/google-services.json
