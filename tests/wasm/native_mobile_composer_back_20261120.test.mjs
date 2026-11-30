@@ -48,11 +48,16 @@ test('Native handset layout stays mobile regardless high-density display width',
   assert.ok(settings.includes('textSelectionDescription.implicitHeight'));
 });
 
-test('Composer picker position has no y self-dependency or y transition', () => {
+test('Composer picker position has no y self-dependency and animates only paint transforms', () => {
   const composer = read('ui/components/composer/ComposerDrawer.qml');
   const pickers = composer.slice(composer.indexOf('id: channelPicker'), composer.indexOf('id: mediaFileDialog'));
   assert.ok(!pickers.includes('triggerOrigin.y - y'));
-  assert.ok(!pickers.includes('property: "y"'));
+  const verticalAnimations = [...pickers.matchAll(/NumberAnimation\s*\{([^{}]*property:\s*"y"[^{}]*)\}/g)];
+  assert.equal(verticalAnimations.length, 4);
+  for (const [, animation] of verticalAnimations) {
+    assert.match(animation, /targets: \[(?:channelPickerBackgroundOffset, channelPickerContentOffset|topicPickerBackgroundOffset, topicPickerContentOffset)\]/);
+  }
+  assert.ok(!pickers.includes('Behavior on y'));
   assert.ok(pickers.includes('channelPicker.close()'));
 });
 
