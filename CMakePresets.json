@@ -322,6 +322,27 @@
           }
         ]
       }
+    },
+    {
+      "name": "ios-device-local",
+      "displayName": "iOS physical device (automatic local Qt + LLVM)",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/ios-device-local",
+      "toolchainFile": "${sourceDir}/cmake/platform/iOS/local-device-toolchain.cmake",
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Darwin"
+      },
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "CMAKE_OSX_SYSROOT": "iphoneos",
+        "CMAKE_OSX_ARCHITECTURES": "arm64",
+        "CMAKE_OSX_DEPLOYMENT_TARGET": "18.0",
+        "FARCASTER_BUILD_UI": "ON",
+        "FARCASTER_BUILD_TESTS": "OFF",
+        "FARCASTER_REQUIRE_SECURE_SIGNER_VAULT": "ON"
+      }
     }
   ],
   "buildPresets": [
@@ -397,6 +418,13 @@
     {
       "name": "ios-simulator",
       "configurePreset": "ios-simulator",
+      "targets": [
+        "genycaster"
+      ]
+    },
+    {
+      "name": "ios-device-local",
+      "configurePreset": "ios-device-local",
       "targets": [
         "genycaster"
       ]

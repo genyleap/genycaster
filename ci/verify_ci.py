@@ -393,6 +393,14 @@ def main() -> None:
             for env_name in (f"GENYCASTER_QT_IOS_{suffix}_ROOT",):
                 assert {"type": "notEquals", "lhs": f"$env{{{env_name}}}", "rhs": ""} in conditions
     assert configure["ios-device"]["toolchainFile"] != configure["ios-simulator"]["toolchainFile"]
+    local_device = configure["ios-device-local"]
+    assert local_device["generator"] == "Ninja"
+    assert local_device["cacheVariables"]["CMAKE_OSX_SYSROOT"] == "iphoneos"
+    assert local_device["cacheVariables"]["CMAKE_OSX_ARCHITECTURES"] == "arm64"
+    local_toolchain = Path("cmake/platform/iOS/local-device-toolchain.cmake").read_text(encoding="utf-8")
+    assert 'Qt6MultimediaConfig.cmake' in local_toolchain
+    assert 'set(CMAKE_SYSTEM_NAME iOS' in local_toolchain
+    assert 'set(Qt6_DIR' in local_toolchain
     for name in ("ios-device", "ios-simulator"):
         assert "OPENSSL_ROOT_DIR" not in configure[name]["cacheVariables"]
         assert not any("GENYCASTER_OPENSSL_" in c.get("lhs", "") for c in configure[name]["condition"]["conditions"])

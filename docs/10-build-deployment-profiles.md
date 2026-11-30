@@ -108,6 +108,13 @@ cmake --preset ios-simulator
 cmake --build --preset ios-simulator
 ```
 
+For a standard local Qt installation, `cmake --preset ios-device-local` and
+`cmake --build --preset ios-device-local` automatically locate the device SDK,
+matching host tools and Homebrew LLVM. Use a fresh preset build directory;
+setting a development team on a macOS kit does not make it an iOS kit.
+For a nonstandard Qt installation, set `GENYCASTER_QT_IOS_DEVICE_ROOT`.
+The local preset does not select a signing identity or provisioning profile.
+
 The simulator preset defaults to x86_64, as documented for Qt 6.12's official
 simulator SDK. For an arm64 simulator Qt build use
 `cmake --preset ios-simulator -DCMAKE_OSX_ARCHITECTURES=arm64` with a fresh build tree (OpenSSL is selected automatically). Choose the architecture from the actual Qt
