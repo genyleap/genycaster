@@ -5547,6 +5547,30 @@ void connectRuntime(
             if (request) *mentionRequest = std::move(*request);
             else bridge.applyMentionSuggestions(generation, {});
         });
+    QObject::connect(&bridge, &PresentationBridge::castLinkPreviewRequested, &bridge,
+        [&bridge, runtime](const QString& key, const QString& authorHint, const QString& prefix) {
+            auto* gateway = bridge.nativeCustodyAccount() ? runtime->asyncGateway.get()
+                : runtime->farcasterReadGateway.get();
+            if (!gateway) gateway = runtime->asyncGateway.get();
+            if (!gateway) { bridge.completeCastLinkPreview(key, {}); return; }
+            auto request = gateway->castByPermalink(authorHint.toStdString(), prefix.toStdString(),
+                [guard = QPointer<PresentationBridge>(&bridge), key](auto result) {
+                    if (!guard) return;
+                    QVariantMap preview;
+                    if (result) {
+                        application::read::model::CastState state;
+                        state.castId = result->id;
+                        state.author = result->authorProfile;
+                        state.cast = std::move(*result);
+                        preview = castPreviewPresentation(state);
+                        preview.insert(QStringLiteral("kind"), QStringLiteral("cast-reference"));
+                    }
+                    QMetaObject::invokeMethod(guard.data(), [guard, key, preview = std::move(preview)]() mutable {
+                        if (guard) guard->completeCastLinkPreview(key, std::move(preview));
+                    }, Qt::QueuedConnection);
+                });
+            if (!request) bridge.completeCastLinkPreview(key, {});
+        });
     auto permalinkRequest = std::make_shared<std::optional<application::read::async_gateway::Request>>();
     QObject::connect(&bridge, &PresentationBridge::castPermalinkRequested, &bridge,
         [&bridge, runtime, permalinkRequest](const QString& authorHint, const QString& prefix, qulonglong generation) {
@@ -5570,6 +5594,10 @@ void connectRuntime(
 #else
     QObject::connect(&bridge, &PresentationBridge::mentionSuggestionsRequested, &bridge,
         [&bridge](const QString&, qulonglong generation, bool) { bridge.applyMentionSuggestions(generation, {}); });
+    QObject::connect(&bridge, &PresentationBridge::castLinkPreviewRequested, &bridge,
+        [&bridge](const QString& key, const QString&, const QString&) {
+            bridge.completeCastLinkPreview(key, {});
+        });
     QObject::connect(&bridge, &PresentationBridge::castPermalinkRequested, &bridge,
         [&bridge](const QString&, const QString& prefix, qulonglong generation) {
             bridge.completeCastPermalink(generation, prefix, {});

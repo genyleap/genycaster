@@ -36,6 +36,9 @@ Item {
     // asynchronous metadata promotion can create a second token card next to an
     // already-inferred one for the same cast.
     readonly property string explicitTokenLocator: TokenSemantic.locatorFromEmbed(root.embed)
+    property var castLinkPreview: ({})
+    property string castLinkKey: ""
+    property bool castLinkDeferred: false
     property var linkMetadata: ({})
     property var pendingLinkMetadata: ({})
     property string browserMarketplaceRequestedUrl: ""
@@ -137,13 +140,36 @@ Item {
     function requestRemoteMetadataIfNeeded() {
         if (!root.needsRemoteMetadata || root.targetUrl.length === 0 || root.scrollMoving)
             return
+        root.refreshCastLinkPreview()
         if (typeof presentationBridge !== "undefined" && presentationBridge !== null
                 && !presentationBridge.linkPreviewPrefetchEnabled)
             return
-        if (Boolean(root.linkMetadata.resolved))
+        if (Boolean(root.castLinkPreview.resolved) || Boolean(root.linkMetadata.resolved))
             return
         if (typeof linkPreviewResolver !== "undefined" && linkPreviewResolver !== null)
             linkPreviewResolver.requestPreview(root.targetUrl)
+    }
+
+    function refreshCastLinkPreview() {
+        if (root.scrollMoving || !root.needsRemoteMetadata
+                || typeof presentationBridge === "undefined" || !presentationBridge)
+            return
+        if (typeof presentationBridge.requestCastLinkPreview !== "function") return
+        const preview = presentationBridge.requestCastLinkPreview(root.targetUrl) || ({})
+        root.castLinkKey = String(preview.lookupKey || "")
+        root.castLinkDeferred = Boolean(preview.deferred)
+        if (preview && preview.resolved && !root.castLinkPreview.resolved) {
+            root.castLinkPreview = preview
+            root.classify(root.linkMetadata)
+        }
+    }
+    Connections {
+        target: typeof presentationBridge !== "undefined" ? presentationBridge : null
+        ignoreUnknownSignals: true
+        function onCastLinkPreviewChanged(key) {
+            if (key === root.castLinkKey || root.castLinkDeferred)
+                root.refreshCastLinkPreview()
+        }
     }
 
     function computeCollectibleMarketplace(metadata, normalizedUrl) {
@@ -169,7 +195,7 @@ Item {
         const nextToken = root.explicitTokenLocator
 
         let nextKind = "link"
-        if (root.rawKind === "cast-reference")
+        if (root.rawKind === "cast-reference" || Boolean(root.castLinkPreview.resolved))
             nextKind = "cast-reference"
         else if (nextToken.length > 0)
             nextKind = "token-address"
@@ -302,6 +328,9 @@ Item {
         // media state; toggling Loader.active would destroy the entire card.
         root.promotedMediaHeight = 0
         root.browserMarketplaceRequestedUrl = ""
+        root.castLinkPreview = ({})
+        root.castLinkKey = ""
+        root.castLinkDeferred = false
         root.linkMetadata = ({})
         root.pendingLinkMetadata = ({})
         root.metadataUpdatePending = false
@@ -311,6 +340,7 @@ Item {
     }
     onScrollMovingChanged: {
         if (!root.scrollMoving) {
+            if (root.needsRemoteMetadata) root.refreshCastLinkPreview()
             if (root.metadataUpdatePending)
                 root.acceptLinkMetadata(root.pendingLinkMetadata)
             if (root.needsRemoteMetadata && !Boolean(root.linkMetadata.resolved))
@@ -371,7 +401,7 @@ Item {
     Component {
         id: castReferenceComponent
         EmbedCard {
-            embed: root.embed
+            embed: root.castLinkPreview.resolved ? root.castLinkPreview : root.embed
             scrollMoving: root.scrollMoving
             onOpenRequested: url => root.openRequested(url)
             onCastRequested: castId => root.castRequested(castId)

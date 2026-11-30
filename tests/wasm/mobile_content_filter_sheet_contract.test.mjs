@@ -33,7 +33,8 @@ test('Explorer uses the same responsive filter drawer on desktop and mobile',()=
 test('Profile and topic discovery use the same filter action across screen sizes',()=>{
   assert.match(profile, /id: profileFilterSheet/);
   assert.match(profile, /onClicked: profileFilterSheet\.open\(\)/);
-  assert.match(profile, /visible: false\s+Layout\.maximumWidth: 136/);
+  assert.match(profile, /objectName: "profileDesktopFilterTrigger"[\s\S]*?onClicked: profileFilterSheet\.open\(\)/);
+  assert.match(profile, /objectName: "mobileProfileFilterTrigger"[\s\S]*?visible: root\.compact[\s\S]*?onClicked: profileFilterSheet\.open\(\)/);
   assert.match(profile, /root\.profileFeedRequested\(String\(values\.feed/);
   assert.match(topics, /id: topicFilterSheet/);
   assert.match(topics, /onClicked: topicFilterSheet\.open\(\)/);

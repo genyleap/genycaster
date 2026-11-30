@@ -11,6 +11,7 @@ Item {
     // UI-critical channel artwork must not be suppressed by the optional
     // feed-media automatic-download preference.
     property bool forceAutomaticDownload: false
+    property int inactiveRetentionMs: 250
     property real avatarCurveDepth: Math.round(avatarSize * 0.30)
     property real avatarExponent: 3.8
 
@@ -65,6 +66,7 @@ Item {
         source: root.resolvedSource
         mediaCategory: "avatars"
         forceAutomaticDownload: root.forceAutomaticDownload
+        inactiveRetentionMs: root.inactiveRetentionMs
         requestedSourceWidth: Math.max(1, root.avatarSize)
         requestedSourceHeight: Math.max(1, root.avatarSize)
         fillMode: Image.PreserveAspectCrop

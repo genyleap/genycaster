@@ -23,7 +23,7 @@ test('mobile cast share is a lazy bottom drawer, desktop remains a positioned po
 
 test('all GenyDrawer sheets have coordinated eased movement with reduced-motion support', () => {
   const drawer = source('ui/components/controls/GenyDrawer.qml');
-  assert.match(drawer, /readonly property int sheetMotionDuration: Theme\.reduceMotion \? 0 : 275/);
+  assert.match(drawer, /readonly property int sheetMotionDuration: Theme\.reduceMotion \? 0 : Theme\.motionStandard \* 1\.8/);
   assert.match(drawer, /property: "position"\s+from: 0\.0\s+to: 1\.0\s+duration: control\.sheetMotionDuration\s+easing\.type: Easing\.OutQuart/);
   assert.match(drawer, /property: "position"\s+to: 0\.0\s+duration: control\.sheetMotionDuration/);
   assert.match(drawer, /opacity: control\.position/);

@@ -1065,26 +1065,32 @@ foundation::result::Result<AppRequest> AsyncGateway::castByPermalink(
             finish(std::unexpected(makeError(ErrorCode::NotFound, "Cast prefix was not resolved.")));
             return;
         }
-        auto user = m_client.getJson("/v2/farcaster/user/by-username",
-            {{"username", authorHint}},
-            [this, group, authorHint, matches, finish](auto body) {
+        const auto sameName = [authorHint](const domain::profile::Profile& profile) {
+            if (!profile.username || profile.fid.value == 0U) return false;
+            const auto& name = profile.username->value;
+            return name.size() == authorHint.size()
+                && std::equal(name.begin(), name.end(), authorHint.begin(),
+                    [](unsigned char a, unsigned char b) { return std::tolower(a) == std::tolower(b); });
+        };
+        const auto fetchAuthorCasts = [this, group, matches, finish](domain::profile::Profile profile) {
+            // Bound legacy index traversal and reject repeated cursors. The
+            // continuation owns itself only while a request is in flight.
+            constexpr std::size_t maximumPages = 20;
+            using Page = std::function<void(std::optional<std::string>, std::size_t)>;
+            auto nextPage = std::make_shared<Page>();
+            auto visited = std::make_shared<std::unordered_set<std::string>>();
+            *nextPage = [this, group, profile = std::move(profile), matches, finish,
+                         visited, weak = std::weak_ptr<Page>{nextPage}](
+                             std::optional<std::string> cursor, std::size_t number) {
                 if (group->cancelled.load(std::memory_order_acquire)) return;
-                auto profile = body ? codec::decodeUser(*body)
-                    : foundation::result::Result<domain::profile::Profile>{std::unexpected(std::move(body.error()))};
-                const auto sameName = [&authorHint](const std::string& name) {
-                    return name.size() == authorHint.size()
-                        && std::equal(name.begin(), name.end(), authorHint.begin(),
-                            [](unsigned char a, unsigned char b) { return std::tolower(a) == std::tolower(b); });
-                };
-                if (!profile || !profile->username || !sameName(profile->username->value)
-                    || profile->fid.value == 0U) {
-                    finish(std::unexpected(makeError(ErrorCode::NotFound, "Cast author was not resolved.")));
-                    return;
-                }
-                const auto fid = profile->fid.value;
-                auto page = m_client.getJson("/v2/farcaster/feed/user/casts",
-                    {{"fid", std::to_string(fid)}, {"limit", "100"}},
-                    [group, fid, matches, finish](auto response) {
+                auto keep = weak.lock();
+                if (!keep) return;
+                const auto fid = profile.fid.value;
+                std::vector<std::pair<std::string, std::string>> query{
+                    {"fid", std::to_string(fid)}, {"limit", "100"}};
+                if (cursor) query.emplace_back("cursor", *cursor);
+                auto page = m_client.getJson("/v2/farcaster/feed/user/casts", std::move(query),
+                    [group, fid, profile, matches, finish, visited, keep, number](auto response) {
                         if (group->cancelled.load(std::memory_order_acquire)) return;
                         if (!response) { finish(std::unexpected(std::move(response.error()))); return; }
                         auto decoded = codec::decodeFeed(*response);
@@ -1098,16 +1104,63 @@ foundation::result::Result<AppRequest> AsyncGateway::castByPermalink(
                             }
                             found = std::move(cast);
                         }
-                        if (found) finish(std::move(*found));
-                        else finish(std::unexpected(makeError(ErrorCode::NotFound, "Cast was not in the bounded author page.")));
+                        if (found) {
+                            found->authorProfile = profile;
+                            finish(std::move(*found));
+                            return;
+                        }
+                        auto cursor = std::move(decoded->providerCursor);
+                        if (number < maximumPages && cursor && !cursor->empty()
+                            && visited->insert(*cursor).second) {
+                            (*keep)(std::move(cursor), number + 1);
+                            return;
+                        }
+                        finish(std::unexpected(makeError(ErrorCode::NotFound, "Cast was not found in the bounded author history.")));
                     }, request::GetOptions{.timeout = std::chrono::milliseconds{8'000}},
                     transport::async_http::Priority::Interactive);
                 if (page) group->add(std::move(*page));
                 else finish(std::unexpected(std::move(page.error())));
-            }, request::GetOptions{.timeout = std::chrono::milliseconds{8'000}},
+            };
+            (*nextPage)(std::nullopt, 1);
+        };
+        const auto searchAuthor = [this, group, authorHint, sameName, fetchAuthorCasts, finish] {
+            if (group->cancelled.load(std::memory_order_acquire)) return;
+            auto search = m_client.getJson("/v2/farcaster/user/search",
+                {{"q", authorHint}, {"limit", "10"}},
+                [group, sameName, fetchAuthorCasts, finish](auto body) {
+                    if (group->cancelled.load(std::memory_order_acquire)) return;
+                    if (body) {
+                        auto profiles = codec::decodeUsers(*body);
+                        if (profiles) {
+                            const auto exact = std::ranges::find_if(*profiles, sameName);
+                            if (exact != profiles->end()) {
+                                fetchAuthorCasts(std::move(*exact));
+                                return;
+                            }
+                        }
+                    }
+                    finish(std::unexpected(makeError(ErrorCode::NotFound, "Cast author was not resolved.")));
+                }, request::GetOptions{.timeout = std::chrono::milliseconds{4'000}},
+                transport::async_http::Priority::Interactive);
+            if (search) group->add(std::move(*search));
+            else finish(std::unexpected(std::move(search.error())));
+        };
+        auto user = m_client.getJson("/v2/farcaster/user/by-username",
+            {{"username", authorHint}},
+            [group, sameName, fetchAuthorCasts, searchAuthor](auto body) {
+                if (group->cancelled.load(std::memory_order_acquire)) return;
+                if (body) {
+                    auto profile = codec::decodeUser(*body);
+                    if (profile && sameName(*profile)) {
+                        fetchAuthorCasts(std::move(*profile));
+                        return;
+                    }
+                }
+                searchAuthor();
+            }, request::GetOptions{.timeout = std::chrono::milliseconds{4'000}},
             transport::async_http::Priority::Interactive);
         if (user) group->add(std::move(*user));
-        else finish(std::unexpected(std::move(user.error())));
+        else searchAuthor();
     };
     const auto hashFallback = [this, group, prefix, authorHint, matches, finish, authorFallback] {
         if (group->cancelled.load(std::memory_order_acquire)) return;
@@ -1124,6 +1177,7 @@ foundation::result::Result<AppRequest> AsyncGateway::castByPermalink(
                         if (authorHint.empty() || (name && name->value.size() == authorHint.size()
                             && std::equal(name->value.begin(), name->value.end(), authorHint.begin(),
                                 [](unsigned char a, unsigned char b) { return std::tolower(a) == std::tolower(b); }))) {
+                            decoded->cast.authorProfile = decoded->author;
                             finish(std::move(decoded->cast));
                             return;
                         }
@@ -1152,6 +1206,7 @@ foundation::result::Result<AppRequest> AsyncGateway::castByPermalink(
                     if (name && name->value.size() == authorHint.size()
                         && std::equal(name->value.begin(), name->value.end(), authorHint.begin(),
                             [](unsigned char a, unsigned char b) { return std::tolower(a) == std::tolower(b); })) {
+                        decoded->cast.authorProfile = decoded->author;
                         finish(std::move(decoded->cast));
                         return;
                     }

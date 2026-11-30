@@ -16,6 +16,7 @@
 #pragma once
 
 #include <QHash>
+#include <QSet>
 #include <QObject>
 #include <QString>
 #include <QVariantList>
@@ -287,6 +288,7 @@ public:
     [[nodiscard]] QVariantList mentionSuggestions() const { return m_mentionSuggestions; }
     [[nodiscard]] bool mentionSearchBusy() const noexcept { return m_mentionSearchBusy; }
     void applyMentionSuggestions(qulonglong generation, QVariantList results);
+    void completeCastLinkPreview(const QString& key, QVariantMap preview);
     void completeCastPermalink(qulonglong generation, const QString& prefix, const QString& hash);
 
     /** @brief Opens the signed-in viewer's in-app Farcaster notifications. */
@@ -437,6 +439,7 @@ public:
     Q_INVOKABLE void shareUrl(const QString& url);
 
     /** @brief Validates and routes an incoming Genycaster/Farcaster cast/profile link. */
+    Q_INVOKABLE QVariantMap requestCastLinkPreview(const QString& url);
     [[nodiscard]] Q_INVOKABLE bool openSharedLink(const QString& url);
 
     /** @brief Selects the approved contextual glyph for the existing Like action without changing reaction semantics. */
@@ -703,6 +706,8 @@ signals:
     void mentionSuggestionsChanged();
     void mentionSuggestionsRequested(QString query, qulonglong generation, bool nativeAccount);
     void mentionSuggestionsCancelled();
+    void castLinkPreviewRequested(QString key, QString authorHint, QString prefix);
+    void castLinkPreviewChanged(QString key);
     void castPermalinkRequested(QString authorHint, QString prefix, qulonglong generation);
     void notificationsRequested(QString continuation, bool allowRecoveryProbe);
     void notificationBadgeRequested(bool allowRecoveryProbe);
@@ -926,6 +931,8 @@ private:
     // Short-lived context hydrations are shared by Feed and Cast detail.
     // A late cache-first snapshot must never erase an already resolved quote.
     QHash<QString, QVariantMap> m_referencedPreviewCache{};
+    QHash<QString, QVariantMap> m_castLinkPreviews{};
+    QSet<QString> m_castLinkPreviewPending{};
     QVariantList m_searchResults{};
     QVariantList m_mentionSuggestions{};
     bool m_mentionSearchBusy{false};

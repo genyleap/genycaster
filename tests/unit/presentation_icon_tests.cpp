@@ -1164,6 +1164,34 @@ void testPortableCastProfileLinksWithoutLocalModeration()
     assert(!bridge.openSharedLink(QStringLiteral("file:///tmp/0x7dcdae93")));
     assert(!bridge.openSharedLink(QStringLiteral("https://farcaster.xyz.attacker.test/alice")));
 
+    // Preview hydration must never navigate or repeat a lookup for the same
+    // protocol locator merely because the client origin differs.
+    QString previewKey;
+    int previewRequests = 0;
+    QObject::connect(&bridge, &PresentationBridge::castLinkPreviewRequested, &bridge,
+        [&](const QString& key, const QString& author, const QString& prefix) {
+            ++previewRequests;
+            previewKey = key;
+            assert(author == QStringLiteral("alice"));
+            assert(prefix == QStringLiteral("0x11223344"));
+        });
+    const QString previewUrl = QStringLiteral("https://first.test/alice/0x11223344");
+    const QString aliasUrl = QStringLiteral("https://second.test/alice/0x11223344");
+    const QString previousCast = receivedCast;
+    assert(!bridge.requestCastLinkPreview(previewUrl).value(QStringLiteral("resolved")).toBool());
+    assert(!bridge.requestCastLinkPreview(aliasUrl).value(QStringLiteral("resolved")).toBool());
+    assert(previewRequests == 1 && !previewKey.isEmpty());
+    assert(receivedCast == previousCast);
+    const QString previewHash = QStringLiteral("0x11223344") + QString(32, QChar{'b'});
+    bridge.completeCastLinkPreview(previewKey, {
+        {QStringLiteral("castId"), previewHash}, {QStringLiteral("resolved"), true},
+        {QStringLiteral("kind"), QStringLiteral("cast-reference")}});
+    assert(bridge.requestCastLinkPreview(aliasUrl).value(QStringLiteral("castId")).toString() == previewHash);
+    assert(bridge.requestCastLinkPreview(QStringLiteral("https://first.test/ordinary")).isEmpty());
+    assert(previewRequests == 1 && receivedCast == previousCast);
+    assert(bridge.openSharedLink(aliasUrl));
+    assert(receivedCast == previewHash);
+
     // A migration changes share generation and profile authority, not cast recognition.
     settings.setValue(QStringLiteral("sharing/publicBaseUrl"),
                       QStringLiteral("https://caster.future.test/app"));

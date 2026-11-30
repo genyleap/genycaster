@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Window
 import QtQuick.Controls
 import QtQuick.Layouts
 import Farcaster.Client
@@ -531,7 +532,8 @@ Item {
                 : Theme.scaleUi(286)
             contentPadding: Theme.space2
             topPadding: Theme.space5
-            bottomPadding: Theme.space3
+            bottomPadding: Theme.space3 + (parent ? Math.max(parent.SafeArea.margins.bottom,
+                parent.Window.window ? parent.Window.window.SafeArea.margins.bottom : 0) : 0)
             contentItem: ColumnLayout {
                 id: shareSheetContents
                 spacing: Theme.space1

@@ -43,7 +43,7 @@ GenyDrawer {
                      : parent.height) : 620
     closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
     contentPadding: phoneLayout ? Theme.space3 : Theme.space4
-    topPadding: phoneLayout ? Theme.space4 : contentPadding
+    topPadding: contentPadding + sheetTopInset
     onOpened: resetDraft()
 
     contentItem: ColumnLayout {
@@ -54,6 +54,7 @@ GenyDrawer {
             title: root.heading
             subtitle: qsTrId("genycaster.filters.hint")
             sheetPresentation: root.phoneLayout
+            showSheetClose: true
             onCloseRequested: root.close()
         }
 

@@ -32,6 +32,8 @@ Item {
     property bool showFailureIndicator: true
     property bool showManualLoadIndicator: true
     property bool retainPreviousWhileLoading: false
+    // Only a bounded number of persistent header images opt into longer retention.
+    property int inactiveRetentionMs: 250
     property string mediaCategory: "other"
     property bool manualLoadRequested: false
     // Presentation-critical artwork (notably Mini App discovery images/icons)
@@ -114,7 +116,7 @@ Item {
     }
     Timer {
         id: rasterReleaseTimer
-        interval: root.rasterPageVisible ? 1100 : 250
+        interval: root.rasterPageVisible ? 1100 : root.inactiveRetentionMs
         onTriggered: {
             if (!root.rasterRetained) {
                 root.activeSource = ""

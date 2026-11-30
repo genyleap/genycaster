@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Window
 import QtQuick.Controls
 import Farcaster.Client
 
@@ -43,7 +44,8 @@ Drawer {
     rightPadding: contentPadding + (floatingSheet ? Theme.space3 : 0)
     topPadding: contentPadding + sheetTopInset + (fullScreen && parent ? parent.SafeArea.margins.top : 0)
     bottomPadding: contentPadding + (floatingSheet ? Theme.space3 : 0)
-                   + (bottomSheet && parent ? parent.SafeArea.margins.bottom : 0)
+                   + (bottomSheet && parent ? Math.max(parent.SafeArea.margins.bottom,
+                       parent.Window.window ? parent.Window.window.SafeArea.margins.bottom : 0) : 0)
 
     // Qt's Drawer can lose focus to embedded editors, WebAssembly canvases,
     // or an app-wide shortcut handler. Desktop dismissal must remain available
@@ -52,7 +54,8 @@ Drawer {
     Shortcut {
         sequence: "Escape"
         context: Qt.WindowShortcut
-        enabled: control.visible && !control.bottomSheet
+        enabled: control.opened && (!control.bottomSheet || control.activeFocus)
+                 && (control.closePolicy & Popup.CloseOnEscape) !== 0
         onActivated: control.close()
     }
 
@@ -106,7 +109,9 @@ Drawer {
         opacity: control.position
         addScrim: control.dimBackground || control.blurSourceItem !== null
         blockInput: true
-        onBackgroundTapped: control.close()
+        onBackgroundTapped: {
+            if ((control.closePolicy & Popup.CloseOnPressOutside) !== 0) control.close()
+        }
 
         // DrawerBackdrop already owns one outside-press/tap recognizer and
         // deduplicates events. Do not layer another full-screen MouseArea

@@ -85,19 +85,14 @@ Drawer {
     }
 
     parent: Overlay.overlay
-    edge: Qt.TopEdge
+    edge: root.compact ? Qt.BottomEdge : Qt.TopEdge
     readonly property real outerInset: Theme.space3
     // Mobile search is a true edge-attached drawer. The drawer itself spans the
     // viewport; only its content receives the safe horizontal inset.
     width: parent ? (root.compact ? parent.width
                                   : Math.min(720, Math.max(1, parent.width - root.outerInset * 2))) : 720
-    // The mobile panel follows useful content, not a fixed 620px sheet.
-    // With a virtual keyboard open, empty space must not cover half the feed.
-    height: parent ? (root.compact
-        ? Math.min(Math.max(180, parent.height - Theme.space4),
-                   searchField.text.trim().length >= 2
-                   ? (root.filteredCount > 0 ? 470 : 225)
-                   : (root.recentProfiles.length > 0 ? 420 : 300))
+    // Handsets use the full viewport; desktop stays a compact palette.
+    height: parent ? (root.compact ? parent.height
         // Keep an empty command palette compact, not a 560px empty panel.
         // Result lists get extra height only when there are actual rows.
         : Math.min(parent.height * 0.76,
@@ -125,7 +120,8 @@ Drawer {
                    parent && parent.Window.contentItem
                        ? parent.Window.contentItem.SafeArea.margins.top : 0) : 0
     topPadding: (root.compact ? Theme.space3 : Theme.space5) + root.statusInset
-    bottomPadding: root.compact ? Theme.space2 : Theme.space5
+    bottomPadding: root.compact ? Theme.space2 + (parent ? Math.max(parent.SafeArea.margins.bottom,
+        parent.Window.window ? parent.Window.window.SafeArea.margins.bottom : 0) : 0) : Theme.space5
     closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
 
     // Match the common drawer's interruptible edge-motion contract. Animate
@@ -135,7 +131,7 @@ Drawer {
             property: "position"
             from: 0.0
             to: 1.0
-            duration: Theme.motionStandard
+            duration: Theme.reduceMotion ? 0 : Theme.motionStandard
             easing.type: Easing.OutCubic
         }
     }
@@ -143,13 +139,13 @@ Drawer {
         NumberAnimation {
             property: "position"
             to: 0.0
-            duration: Theme.motionStandard
+            duration: Theme.reduceMotion ? 0 : Theme.motionStandard
             easing.type: Easing.InOutCubic
         }
     }
 
     Overlay.modal: DrawerBackdrop {
-        sourceItem: root.blurSourceItem
+        sourceItem: root.compact ? null : root.blurSourceItem
         active: root.position > 0
         opacity: root.position
         snapshotBlurOnBrowser: true
@@ -162,7 +158,7 @@ Drawer {
         // the floating-card look while the lower edge keeps the soft glass shape.
         fillColor: Theme.dark ? Qt.rgba(0.055, 0.065, 0.085, 0.96)
                               : Qt.rgba(0.98, 0.985, 1.0, 0.97)
-        curveDepth: Theme.curveModal
+        curveDepth: root.compact ? 0 : Theme.curveModal
         curveTopLeft: false
         curveTopRight: false
         borderWidth: Theme.strokeHairline

@@ -3334,6 +3334,98 @@ void PresentationBridge::shareUrl(const QString& url)
 #endif
 }
 
+namespace {
+struct CastLinkRoute {
+    QString prefix;
+    QString authorHint;
+    bool ambiguous{false};
+};
+
+[[nodiscard]] CastLinkRoute parseCastLink(const QUrl& url)
+{
+    if (!url.isValid() || !url.userInfo().isEmpty() || url.hasFragment()) return {};
+    const auto host = url.host();
+    const bool webLink = !host.isEmpty()
+        && (url.scheme() == QStringLiteral("https") || url.scheme() == QStringLiteral("http"));
+    const bool quorumLink = url.scheme() == QStringLiteral("quorummobile")
+        && host == QStringLiteral("feed");
+    if (!webLink && !quorumLink) return {};
+    const QStringList parts = url.path().split(QLatin1Char('/'), Qt::SkipEmptyParts);
+    QString prefix;
+    QString authorHint;
+    bool ambiguous = false;
+    const auto acceptCandidate = [&](const QString& candidate) {
+        const auto hash = castHashPrefix(candidate);
+        if (hash.isEmpty()) return;
+        if (!prefix.isEmpty() && prefix != hash) ambiguous = true;
+        else prefix = hash;
+    };
+    if (webLink && !parts.isEmpty()) {
+        // Only a complete path segment is eligible. Never search inside
+        // an unrelated word or a longer hash.
+        for (const auto& part : parts) acceptCandidate(part);
+        if (parts.size() >= 2 && castHashPrefix(parts.last()) == prefix
+            && !prefix.isEmpty()) {
+            const auto previous = parts[parts.size() - 2];
+            const auto lower = previous.toLower();
+            if (lower != QStringLiteral("cast") && lower != QStringLiteral("casts")
+                && lower != QStringLiteral("post") && lower != QStringLiteral("posts")
+                && lower != QStringLiteral("conversations") && lower != QStringLiteral("conversation")
+                && lower != QStringLiteral("thread") && lower != QStringLiteral("threads")
+                && castHashPrefix(previous).isEmpty()) {
+                authorHint = shareUsername(previous);
+            }
+        }
+    }
+    const QUrlQuery query{url};
+    for (const auto& item : query.queryItems()) {
+        if (item.first.compare(QStringLiteral("cast"), Qt::CaseInsensitive) == 0
+            || item.first.compare(QStringLiteral("castHash"), Qt::CaseInsensitive) == 0
+            || item.first.compare(QStringLiteral("castHashPrefix"), Qt::CaseInsensitive) == 0
+            || item.first.compare(QStringLiteral("hash"), Qt::CaseInsensitive) == 0) {
+            acceptCandidate(item.second);
+        }
+    }
+    if (ambiguous) return {{}, {}, true};
+    return {prefix, authorHint, false};
+}
+}
+
+QVariantMap PresentationBridge::requestCastLinkPreview(const QString& input)
+{
+    const auto route = parseCastLink(QUrl{input.trimmed(), QUrl::StrictMode});
+    if (route.prefix.isEmpty()) return {};
+    const QString key = (nativeCustodyAccount() ? QStringLiteral("native:") : QStringLiteral("farcaster:"))
+        + route.authorHint.toLower() + QLatin1Char(':') + route.prefix;
+    if (const auto it = m_castLinkPreviews.constFind(key); it != m_castLinkPreviews.cend()) {
+        const auto failedAt = it.value().value(QStringLiteral("failedAt")).toLongLong();
+        if (!failedAt || QDateTime::currentMSecsSinceEpoch() - failedAt < 60'000) {
+            auto preview = it.value();
+            preview.insert(QStringLiteral("lookupKey"), key);
+            return preview;
+        }
+        m_castLinkPreviews.remove(key);
+    }
+    QVariantMap lookup{{QStringLiteral("lookupKey"), key}};
+    if (m_castLinkPreviewPending.contains(key)) return lookup;
+    if (m_castLinkPreviewPending.size() >= 8) {
+        lookup.insert(QStringLiteral("deferred"), true);
+        return lookup;
+    }
+    m_castLinkPreviewPending.insert(key);
+    emit castLinkPreviewRequested(key, route.authorHint, route.prefix);
+    return lookup;
+}
+
+void PresentationBridge::completeCastLinkPreview(const QString& key, QVariantMap preview)
+{
+    if (!m_castLinkPreviewPending.remove(key)) return;
+    if (m_castLinkPreviews.size() >= 256) m_castLinkPreviews.clear();
+    if (preview.isEmpty()) preview.insert(QStringLiteral("failedAt"), QDateTime::currentMSecsSinceEpoch());
+    m_castLinkPreviews.insert(key, preview);
+    emit castLinkPreviewChanged(key);
+}
+
 bool PresentationBridge::openSharedLink(const QString& input)
 {
     const QUrl url{input.trimmed(), QUrl::StrictMode};
@@ -3387,43 +3479,19 @@ bool PresentationBridge::openSharedLink(const QString& input)
         && host == QStringLiteral("feed");
     if (webLink || quorumLink) {
         const QStringList parts = url.path().split(QLatin1Char('/'), Qt::SkipEmptyParts);
-        QString prefix;
-        QString authorHint;
-        bool ambiguous = false;
-        const auto acceptCandidate = [&](const QString& candidate) {
-            const auto hash = castHashPrefix(candidate);
-            if (hash.isEmpty()) return;
-            if (!prefix.isEmpty() && prefix != hash) ambiguous = true;
-            else prefix = hash;
-        };
-        if (webLink && !parts.isEmpty()) {
-            // Only a complete path segment is eligible. Never search inside
-            // an unrelated word or a longer hash.
-            for (const auto& part : parts) acceptCandidate(part);
-            if (parts.size() >= 2 && castHashPrefix(parts.last()) == prefix
-                && !prefix.isEmpty()) {
-                const auto previous = parts[parts.size() - 2];
-                const auto lower = previous.toLower();
-                if (lower != QStringLiteral("cast") && lower != QStringLiteral("casts")
-                    && lower != QStringLiteral("post") && lower != QStringLiteral("posts")
-                    && lower != QStringLiteral("conversations") && lower != QStringLiteral("conversation")
-                    && lower != QStringLiteral("thread") && lower != QStringLiteral("threads")
-                    && castHashPrefix(previous).isEmpty()) {
-                    authorHint = shareUsername(previous);
-                }
-            }
-        }
         const QUrlQuery query{url};
-        for (const auto& item : query.queryItems()) {
-            if (item.first.compare(QStringLiteral("cast"), Qt::CaseInsensitive) == 0
-                || item.first.compare(QStringLiteral("castHash"), Qt::CaseInsensitive) == 0
-                || item.first.compare(QStringLiteral("castHashPrefix"), Qt::CaseInsensitive) == 0
-                || item.first.compare(QStringLiteral("hash"), Qt::CaseInsensitive) == 0) {
-                acceptCandidate(item.second);
-            }
-        }
-        if (ambiguous) return false;
+        const auto route = parseCastLink(url);
+        if (route.ambiguous) return false;
+        const auto& prefix = route.prefix;
+        const auto& authorHint = route.authorHint;
         if (!prefix.isEmpty()) {
+            const QString key = (nativeCustodyAccount() ? QStringLiteral("native:") : QStringLiteral("farcaster:"))
+                + authorHint.toLower() + QLatin1Char(':') + prefix;
+            const auto cachedHash = shareHash(m_castLinkPreviews.value(key).value(QStringLiteral("castId")).toString());
+            if (!cachedHash.isEmpty() && cachedHash.startsWith(prefix)) {
+                openCast(cachedHash);
+                return true;
+            }
             if (prefix.size() == 42) {
                 openCast(prefix);
                 return true;

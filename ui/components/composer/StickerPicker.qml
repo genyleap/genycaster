@@ -15,6 +15,11 @@ Popup {
     signal proRequested()
 
     property Item anchorItem: null
+    property bool sheetPresentation: false
+    property real sheetViewportHeight: parent ? parent.height : 0
+    property real sheetBottomPadding: Theme.space3
+    topPadding: sheetPresentation ? Theme.space4 : Theme.space3
+    bottomPadding: sheetPresentation ? sheetBottomPadding : Theme.space3
     property bool canAdd: true
     property string page: "discover"
     property string selectedPackId: "njal"
@@ -22,7 +27,7 @@ Popup {
     property string searchQuery: ""
     property string pendingInstallId: ""
 
-    readonly property bool compact: parent !== null
+    readonly property bool compact: sheetPresentation || parent !== null
         && parent.width < Theme.breakpointMobile
     readonly property bool needsPreviewCompatibility: Qt.platform.os === "wasm"
         || Qt.platform.os === "android"
@@ -73,11 +78,16 @@ Popup {
     dim: root.compact
     padding: Theme.space3
     closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
-    width: parent ? Math.max(1, Math.min(root.compact ? 500 : 460,
+    width: root.sheetPresentation && parent ? parent.width : parent ? Math.max(1, Math.min(root.compact ? 500 : 460,
         parent.width - root.safeMargin * 2)) : 460
-    height: parent ? Math.max(1, Math.min(root.compact ? 665 : 600,
+    height: root.sheetPresentation ? Math.min(root.sheetViewportHeight * 0.85, 665) : parent ? Math.max(1, Math.min(root.compact ? 665 : 600,
         parent.height - root.safeMargin * 2)) : 600
-    background: PopupSurface {}
+    background: PopupSurface {
+        transform: Translate { id: sheetBackgroundOffset }
+        curveDepth: root.sheetPresentation ? Theme.curveSheet : Theme.curveModal
+        curveBottomLeft: !root.sheetPresentation
+        curveBottomRight: !root.sheetPresentation
+    }
 
     Overlay.modal: DrawerBackdrop {
         sourceItem: root.parent && root.parent !== Overlay.overlay ? root.parent : null
@@ -89,6 +99,11 @@ Popup {
     }
 
     function reposition() {
+        if (root.sheetPresentation && root.parent) {
+            root.x = 0
+            root.y = Math.max(0, root.sheetViewportHeight - root.height)
+            return
+        }
         if (!root.parent || root.parent.width <= 0 || root.parent.height <= 0)
             return
         const outerWidth = root.parent.width
@@ -196,6 +211,7 @@ Popup {
     }
 
     onAboutToShow: {
+        if (root.sheetPresentation) Qt.inputMethod.hide()
         root.pendingInstallId = ""
         root.category = "all"
         root.searchQuery = ""
@@ -246,7 +262,35 @@ Popup {
         // to a verified cloud session, without retrying on every state event.
     }
 
+    enter: Transition {
+        ParallelAnimation {
+            NumberAnimation {
+                targets: [sheetBackgroundOffset, sheetContentOffset]
+                property: "y"
+                from: root.sheetPresentation ? root.height : 0
+                to: 0
+                duration: root.sheetPresentation && !Theme.reduceMotion ? Theme.motionStandard : 0
+                easing.type: Easing.OutCubic
+            }
+            NumberAnimation { property: "opacity"; from: root.sheetPresentation ? 1 : 0; to: 1; duration: Theme.reduceMotion ? 0 : Theme.motionFast }
+        }
+    }
+    exit: Transition {
+        ParallelAnimation {
+            NumberAnimation {
+                targets: [sheetBackgroundOffset, sheetContentOffset]
+                property: "y"
+                to: root.sheetPresentation ? root.height : 0
+                duration: root.sheetPresentation && !Theme.reduceMotion ? Theme.motionFast : 0
+                easing.type: Easing.InCubic
+            }
+            NumberAnimation { property: "opacity"; to: root.sheetPresentation ? 1 : 0; duration: Theme.reduceMotion ? 0 : Theme.motionFast }
+        }
+    }
+    onSheetViewportHeightChanged: if (opened && sheetPresentation) reposition()
+
     contentItem: ColumnLayout {
+        transform: Translate { id: sheetContentOffset }
         spacing: Theme.space2
 
         RowLayout {

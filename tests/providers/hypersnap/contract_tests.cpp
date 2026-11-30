@@ -388,11 +388,12 @@ public:
     explicit RecentAsyncTransport(
         const bool probeParallelShards = false, const bool corruptSecondShard = false,
         const bool partialReactionPages = false,
-        const bool channelFeedUnavailable = false)
+        const bool channelFeedUnavailable = false, const bool paginatePermalink = false)
         : m_probeParallelShards{probeParallelShards},
           m_corruptSecondShard{corruptSecondShard},
           m_partialReactionPages{partialReactionPages},
           m_channelFeedUnavailable{channelFeedUnavailable},
+          m_paginatePermalink{paginatePermalink},
           m_worker{[this] { drain(); }} {}
     ~RecentAsyncTransport() override {
         {
@@ -485,7 +486,7 @@ private:
         }
     }
 
-    static std::string responseFor(const std::string& url) {
+    std::string responseFor(const std::string& url) const {
         constexpr std::string_view hashA{
             "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"};
         constexpr std::string_view hashB{
@@ -526,9 +527,17 @@ private:
             }
             return cast;
         }
-        if (url.find("/v2/farcaster/user/by-username") != std::string::npos)
+        if (url.find("/v2/farcaster/user/by-username") != std::string::npos) {
+            if (url.find("alice.eth") != std::string::npos) return "{}";
             return test::hypersnap::fixtures::userResponse();
+        }
+        if (url.find("/v2/farcaster/user/search") != std::string::npos
+            && url.find("alice.eth") != std::string::npos) {
+            return R"json({"users":[{"fid":99,"username":"alice.eth.fake"},{"fid":42,"username":"alice.eth","display_name":"Alice"}]})json";
+        }
         if (url.find("/v2/farcaster/feed/user/casts") != std::string::npos) {
+            if (m_paginatePermalink && url.find("cursor=permalink-next") == std::string::npos)
+                return R"json({"casts":[],"next":{"cursor":"permalink-next"}})json";
             auto body = test::hypersnap::fixtures::rootPostFeedResponse();
             body.replace(body.find("0xabc123"), std::string_view{"0xabc123"}.size(), hashA.substr(2));
             return body;
@@ -573,6 +582,7 @@ private:
     bool m_corruptSecondShard{};
     bool m_partialReactionPages{};
     bool m_channelFeedUnavailable{};
+    bool m_paginatePermalink{};
     bool m_firstShardScheduled{};
     bool m_firstShardCompleted{};
     bool m_parallelShardsObserved{};
@@ -586,27 +596,36 @@ void testShortCastPermalinkRecovery()
             std::chrono::steady_clock::now().time_since_epoch().count()) + ".sqlite3");
     auto continuation = storage::continuation::openContinuationStore(path);
     assert(continuation);
-    RecentAsyncTransport transport{};
+    RecentAsyncTransport transport{false, false, false, false, true};
     execution::weighted_thread_pool::WeightedThreadPoolExecutor decode{1, 32, 4U * 1024U * 1024U};
     execution::serial::SerialExecutor serial{32};
     provider::hypersnap::async_gateway::AsyncGateway gateway{
         transport, decode, serial, *continuation, testConfig()};
     using Result = foundation::result::Result<domain::cast::Cast>;
-    auto promised = std::make_shared<std::promise<Result>>();
-    auto future = promised->get_future();
-    auto request = gateway.castByPermalink("alice", "0xaaaaaaaa",
-        [promised](Result result) { promised->set_value(std::move(result)); });
-    assert(request);
-    assert(future.wait_for(std::chrono::seconds{5}) == std::future_status::ready);
-    auto result = future.get();
-    assert(result && result->id.value == "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
-    assert(result->author.value == 42U);
+    for (const std::string author : {"alice", "alice.eth"}) {
+        auto promised = std::make_shared<std::promise<Result>>();
+        auto future = promised->get_future();
+        auto request = gateway.castByPermalink(author, "0xaaaaaaaa",
+            [promised](Result result) { promised->set_value(std::move(result)); });
+        assert(request);
+        assert(future.wait_for(std::chrono::seconds{5}) == std::future_status::ready);
+        auto result = future.get();
+        assert(result && result->id.value == "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
+        assert(result->author.value == 42U);
+        assert(result->authorProfile && result->authorProfile->username
+            && result->authorProfile->username->value == author);
+    }
     const auto urls = transport.requestedUrls();
-    assert(urls.size() == 4U);
+    assert(urls.size() == 11U);
     assert(urls[0].find("type=url") != std::string::npos);
     assert(urls[1].find("type=hash") != std::string::npos);
     assert(urls[2].find("/user/by-username") != std::string::npos);
     assert(urls[3].find("/feed/user/casts") != std::string::npos);
+    assert(urls[4].find("cursor=permalink-next") != std::string::npos);
+    assert(urls[7].find("/user/by-username") != std::string::npos);
+    assert(urls[8].find("/user/search") != std::string::npos);
+    assert(urls[9].find("/feed/user/casts") != std::string::npos);
+    assert(urls[10].find("cursor=permalink-next") != std::string::npos);
     std::error_code ignored{};
     std::filesystem::remove(path, ignored);
 }

@@ -66,7 +66,7 @@ test('mobile footer has tightly grouped reactions and always-visible trailing bo
   assert.match(bar, /castShareUrl\(root\.normalizedCastId\)/);
   assert.match(bar, /openQuorumCast\(root\.normalizedCastId\)/);
   assert.match(bar, /Layout\.minimumWidth: 0/);
-  assert.match(bar, /id: utilityActions[\s\S]*?x: root\.layoutDirection === Qt\.RightToLeft \? 0 : root\.width - width/);
+  assert.match(bar, /id: utilityActions[\s\S]*?x: root\.layoutDirection === Qt\.RightToLeft \? 0\s*: root\.compact \? actionViewport\.contentWidth - width\s*: root\.width - width/);
   assert.match(bar, /readonly property bool stackedActions: width < reactionRowWidth/);
 });
 
@@ -115,11 +115,11 @@ test('incoming cast classification is domain-independent and never forwards a pa
   const bridge = read('src/presentation/qt/presentation_bridge.cpp');
   const parser = bridge.split('bool PresentationBridge::openSharedLink(')[1]
       .split('void PresentationBridge::completeCastPermalink(')[0];
-  const candidate = parser.split('const bool webLink')[1].split('// A bare username path')[0];
+  const candidate = bridge.split('CastLinkRoute parseCastLink(')[1].split('QVariantMap PresentationBridge::requestCastLinkPreview')[0];
   assert.doesNotMatch(candidate, /farcaster\.xyz|warpcast\.com/);
   assert.match(candidate, /castHashPrefix\(candidate\)/);
-  assert.match(candidate, /castPermalinkRequested\(authorHint, prefix/);
-  assert.match(candidate, /if \(ambiguous\) return false/);
+  assert.match(parser, /castPermalinkRequested\(authorHint, prefix/);
+  assert.match(candidate, /if \(ambiguous\) return/);
   assert.match(bridge, /canonical\.startsWith\(prefix, Qt::CaseInsensitive\)/);
   const adapter = read('src/providers/hypersnap/async_gateway.cpp');
   assert.match(adapter, /AsyncGateway::castByPermalink\([\s\S]*?std::string authorHint, std::string prefix/);

@@ -60,7 +60,7 @@ test('profile editors, app details, account and settings inherit the shared edge
 test('mobile bottom sheets remain bottom, updates open as centered popups',()=>{
   const drawer=qml('components/controls/GenyDrawer.qml');
   assert.match(drawer,/edge:\s*bottomSheet\s*\?\s*Qt\.BottomEdge/);
-  assert.match(qml('components/navigation/SearchPalette.qml'),/edge:\s*Qt\.TopEdge/);
+  assert.match(qml('components/navigation/SearchPalette.qml'),/edge:\s*root\.compact\s*\?\s*Qt\.BottomEdge\s*:\s*Qt\.TopEdge/);
   assert.match(qml('components/settings/UpdateNoticeDrawer.qml'),/Popup \{/);
   assert.doesNotMatch(qml('components/settings/UpdateNoticeDrawer.qml'),/edge:\s*Qt\.TopEdge/);
   for (const name of ['MobileCreateMenu','ComposerDrawer','GenyAdaptiveDialog'])

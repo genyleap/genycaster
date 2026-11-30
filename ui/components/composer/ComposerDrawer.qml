@@ -1009,7 +1009,10 @@ GenyDrawer {
 
     EmojiPicker {
         id: emojiPicker
-        parent: Overlay.overlay
+        parent: root.compact ? root.taxonomySheetHost : Overlay.overlay
+        sheetPresentation: root.compact
+        sheetViewportHeight: root.taxonomyViewportHeight
+        sheetBottomPadding: root.taxonomyBottomPadding
         anchorItem: formattingToolbar
         onEmojiSelected: emoji => root.insertEmoji(emoji)
     }
@@ -1018,7 +1021,10 @@ GenyDrawer {
         id: stickerPicker
         // Position and size relative to the active composer, never the app
         // viewport. Desktop keeps the entire library inside this editor.
-        parent: root.contentItem
+        parent: root.compact ? root.taxonomySheetHost : root.contentItem
+        sheetPresentation: root.compact
+        sheetViewportHeight: root.taxonomyViewportHeight
+        sheetBottomPadding: root.taxonomyBottomPadding
         popupType: Popup.Item
         anchorItem: formattingToolbar
         canAdd: root.canUploadMedia && !mediaUpload.busy

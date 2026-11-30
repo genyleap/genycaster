@@ -27,14 +27,39 @@ ActionButton {
     enabled: visible
     opacity: visible ? 1 : 0
 
+    readonly property real topPosition: flickable
+        ? Math.min(Number(flickable.originY || 0), flickable.headerItem ? flickable.headerItem.y : Number(flickable.originY || 0)) : 0
+
+    function finishAtTop() {
+        if (!control.flickable) return
+        control.flickable.positionViewAtBeginning()
+        if (control.flickable.headerItem) control.flickable.contentY = control.topPosition
+    }
+
+    NumberAnimation {
+        id: scrollMotion
+        target: control.flickable
+        property: "contentY"
+        easing.type: Easing.InOutCubic
+        onFinished: control.finishAtTop()
+    }
+    Connections {
+        target: control.flickable
+        ignoreUnknownSignals: true
+        function onMovementStarted() { scrollMotion.stop() }
+    }
+    onFlickableChanged: scrollMotion.stop()
     onClicked: {
         if (!flickable) return
+        scrollMotion.stop()
         flickable.cancelFlick()
-        // A ListView only instantiates delegates near its viewport. Animating
-        // contentY through an entire long feed outruns that incubation and
-        // displays an empty screen for several seconds. Its indexed positioning
-        // API jumps directly to the real header without traversing unloaded
-        // rows or temporarily restoring an obsolete contentY.
-        flickable.positionViewAtBeginning()
+        if (Theme.reduceMotion) {
+            control.finishAtTop()
+            return
+        }
+        scrollMotion.from = flickable.contentY
+        scrollMotion.to = control.topPosition
+        scrollMotion.duration = Math.min(850, Math.max(300, Math.round(control.distanceFromTop / 5)))
+        scrollMotion.start()
     }
 }

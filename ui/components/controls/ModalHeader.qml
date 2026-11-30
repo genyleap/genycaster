@@ -9,6 +9,7 @@ RowLayout {
     property string title: ""
     property string subtitle: ""
     property bool showClose: true
+    property bool showSheetClose: false
     // Compact bottom sheets own a drag handle. Their title is centered
     // beneath it and the redundant corner close action is omitted.
     property bool sheetPresentation: false
@@ -55,7 +56,7 @@ RowLayout {
     }
 
     ActionButton {
-        visible: root.showClose && !root.sheetPresentation
+        visible: root.showClose && (!root.sheetPresentation || root.showSheetClose)
         Layout.alignment: Qt.AlignVCenter
         compact: true
         quiet: true

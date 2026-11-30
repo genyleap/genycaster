@@ -83,7 +83,20 @@ Item {
         const requestedFid = root.resolveProfileFidText()
         if (root.profileFidText !== requestedFid)
             root.profileFidText = requestedFid
-        const next = root.resolveActiveDetail()
+        let next = root.resolveActiveDetail()
+        // Keep only the same protocol identity's media during provisional reads.
+        // A completed snapshot (including an intentionally removed banner) wins.
+        if (root.busy && root.activeDetailNetwork === root.profileNetwork
+                && requestedFid.length > 0
+                && String(next.fidString || next.fid || "") === requestedFid
+                && String(root.activeDetail.fidString || root.activeDetail.fid || "") === requestedFid) {
+            if ((!next.bannerUrl && root.activeDetail.bannerUrl)
+                    || (!next.avatarUrl && root.activeDetail.avatarUrl)) {
+                next = Object.assign({}, next)
+                if (!next.bannerUrl) next.bannerUrl = root.activeDetail.bannerUrl || ""
+                if (!next.avatarUrl) next.avatarUrl = root.activeDetail.avatarUrl || ""
+            }
+        }
         const signature = JSON.stringify(next)
         // A general bridge stateChanged() can fire for a feed or pending
         // operation unrelated to profile metadata. Avoid restarting the
@@ -1009,6 +1022,7 @@ Item {
         root.positionedProfileFid = Number(root.profileFidText)
         profileRowsModel.clear()
         root.stablePayloads = ({})
+        root.scrollToBeginning()
         stableModelSyncTimer.restart()
     }
     onProfileFidTextChanged: profileIdentitySyncTimer.restart()
@@ -1771,13 +1785,14 @@ Item {
             // Browser wheel and scrollbar writes do not set Flickable.moving.
             // Cancel queued anchors immediately, including a restore scheduled
             // before this tick. Only a synchronous write owned here is exempt.
-            if (!profileList.moving && !root.applyingViewportPosition) {
+            if (!profileList.moving && !root.applyingViewportPosition && !root.profileEntryResetActive) {
                 root.cancelViewportCorrections()
                 scrollWorkThrottle.restart()
             }
         }
         onContentHeightChanged: {
             if (root.profileEntryResetActive) {
+                root.resetPositionPasses = 2
                 resetPositionTimer.restart()
                 return
             }
@@ -1791,8 +1806,10 @@ Item {
             target: profileList.headerItem
             ignoreUnknownSignals: true
             function onHeightChanged() {
-                if (root.profileEntryResetActive)
+                if (root.profileEntryResetActive) {
+                    root.resetPositionPasses = 2
                     resetPositionTimer.restart()
+                }
             }
         }
 
@@ -2079,6 +2096,7 @@ Item {
 
                     SuperellipseImage {
                         id: bannerImage
+                        inactiveRetentionMs: 15000
                         anchors.fill: parent
                         visible: Boolean(root.activeDetail.bannerUrl)
                         source: root.activeDetail.bannerUrl || ""
@@ -2254,6 +2272,7 @@ Item {
 
                     Avatar {
                         id: profileAvatar
+                        inactiveRetentionMs: 15000
                         x: root.profileAvatarX
                         y: -Math.round(root.profileAvatarSize * 0.50)
                         avatarSize: root.profileAvatarSize
@@ -3563,7 +3582,7 @@ Item {
         }
         onContentYChanged: {
             if (!profileMagazineView.moving && !root.applyingViewportPosition
-                    && !root.applyingMagazineLayout) {
+                    && !root.applyingMagazineLayout && !root.profileEntryResetActive) {
                 root.cancelViewportCorrections()
                 scrollWorkThrottle.restart()
             }

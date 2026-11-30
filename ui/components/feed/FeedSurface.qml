@@ -1143,7 +1143,10 @@ Item {
         root.synchronizeStableModel()
     }
 
+    property bool entryTopPending: false
     function cancelViewportCorrections() {
+        root.entryTopPending = false
+        entryTopSettleTimer.stop()
         geometryAnchorDebounce.stop()
         geometryRestoreTimer.stop()
         stableViewportRestoreTimer.stop()
@@ -1156,6 +1159,16 @@ Item {
 
     // Explicit primary navigation only. Detail -> Back never calls this,
     // so reading position remains continuous during conversations.
+    function positionReaderAtHeaderTop() {
+        root.applyingViewportRestore = true
+        readList.cancelFlick()
+        readList.positionViewAtBeginning()
+        const origin = Number(readList.originY)
+        if (!root.magazineEnabled && readList.headerItem && isFinite(Number(readList.headerItem.y)))
+            readList.contentY = Math.min(isFinite(origin) ? origin : 0, Number(readList.headerItem.y))
+        root.applyingViewportRestore = false
+    }
+
     function scrollToBeginning() {
         root.returnCastPending = false
         castReturnRestoreTimer.stop()
@@ -1165,8 +1178,9 @@ Item {
         stableViewportRestoreTimer.stop()
         root.pendingViewportKey = ""
         root.pendingViewportScope = ""
-        readList.cancelFlick()
-        readList.positionViewAtBeginning()
+        root.entryTopPending = true
+        entryTopSettleTimer.restart()
+        root.positionReaderAtHeaderTop()
         positionAtTopTimer.restart()
     }
 
@@ -1492,10 +1506,15 @@ Item {
     }
 
     Timer {
+        id: entryTopSettleTimer
+        interval: 480
+        onTriggered: root.entryTopPending = false
+    }
+    Timer {
         id: positionAtTopTimer
         interval: 0
         repeat: false
-        onTriggered: readList.positionViewAtBeginning()
+        onTriggered: root.positionReaderAtHeaderTop()
     }
 
     Timer {
@@ -1663,6 +1682,7 @@ Item {
         // While flicking, only the chronological Magazine may request a
         // continuation, at most once per scroll-work throttle interval.
         function onContentHeightChanged() {
+            if (root.entryTopPending && !readList.moving) positionAtTopTimer.restart()
             if (!readList.moving) {
                 if (!scrollWorkThrottle.running)
                     scrollWorkThrottle.start()
@@ -1677,7 +1697,7 @@ Item {
             // Wheel/browser fallback/scrollbar input can change contentY without
             // moving. It must cancel corrections even while their timer is queued.
             if (!readList.moving && !root.applyingGeometryAnchor
-                    && !root.applyingViewportRestore) {
+                    && !root.applyingViewportRestore && !root.entryTopPending) {
                 root.cancelViewportCorrections()
                 geometryAnchorDebounce.restart()
             }

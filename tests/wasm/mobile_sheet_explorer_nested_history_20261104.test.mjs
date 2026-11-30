@@ -70,7 +70,9 @@ test('short mobile sheets center titles beneath their grabber without duplicate 
  const pro=read('ui/components/profile/GenyProDetailsDrawer.qml');
  assert.match(header,/property bool sheetPresentation: false/);
  assert.match(header,/root\.sheetPresentation\s*\? Text\.AlignHCenter/);
- assert.match(header,/visible: root\.showClose && !root\.sheetPresentation/);
+ assert.match(header,/property bool showSheetClose: false/);
+ assert.match(header,/visible: root\.showClose && \(!root\.sheetPresentation \|\| root\.showSheetClose\)/);
+ assert.match(read('ui/components/feed/ContentFilterSheet.qml'),/showSheetClose: true/);
  assert.match(share,/objectName: "castShareMobileDrawer"[\s\S]*?showHandle: true[\s\S]*?interactive: true/);
  assert.match(share,/sheetPresentation: true/);
  assert.match(share,/contentPadding: Theme\.space2/);

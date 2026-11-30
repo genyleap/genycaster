@@ -14,6 +14,11 @@ Popup {
     signal emojiSelected(string emoji)
 
     property Item anchorItem: null
+    property bool sheetPresentation: false
+    property real sheetViewportHeight: parent ? parent.height : 0
+    property real sheetBottomPadding: Theme.space3
+    topPadding: sheetPresentation ? Theme.space4 : Theme.space3
+    bottomPadding: sheetPresentation ? sheetBottomPadding : Theme.space3
     property int categoryIndex: 0
     property int classicCategoryIndex: 0
     property int animatedCategoryIndex: 0
@@ -51,15 +56,21 @@ Popup {
         id: animatedGridModel
     }
 
+    popupType: Popup.Item
     modal: true
     dim: true
     focus: true
     padding: Theme.space3
     closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
-    width: Math.min(root.preferredPopupWidth,
+    width: root.sheetPresentation && parent ? parent.width : Math.min(root.preferredPopupWidth,
                     parent ? Math.max(316, parent.width - root.safeMargin * 2) : root.preferredPopupWidth)
-    height: Math.min(parent ? Math.max(360, parent.height - root.safeMargin * 2) : 520, 520)
-    background: PopupSurface {}
+    height: root.sheetPresentation ? Math.min(root.sheetViewportHeight * 0.85, 520) : Math.min(parent ? Math.max(360, parent.height - root.safeMargin * 2) : 520, 520)
+    background: PopupSurface {
+        transform: Translate { id: sheetBackgroundOffset }
+        curveDepth: root.sheetPresentation ? Theme.curveSheet : Theme.curveModal
+        curveBottomLeft: !root.sheetPresentation
+        curveBottomRight: !root.sheetPresentation
+    }
 
     Overlay.modal: DrawerBackdrop {
         // This anchored picker blurs only its owning workspace. The overlay
@@ -73,6 +84,11 @@ Popup {
     }
 
     function reposition() {
+        if (root.sheetPresentation && root.parent) {
+            root.x = 0
+            root.y = Math.max(0, root.sheetViewportHeight - root.height)
+            return
+        }
         if (!root.parent)
             return
         if (!root.anchorItem) {
@@ -194,6 +210,7 @@ Popup {
         root.resetPreview()
     }
     onAboutToShow: {
+        if (root.sheetPresentation) Qt.inputMethod.hide()
         root.searchQuery = ""
         root.committedSearchQuery = ""
         root.searchResults = []
@@ -237,15 +254,33 @@ Popup {
 
     enter: Transition {
         ParallelAnimation {
-            NumberAnimation { property: "opacity"; from: 0; to: 1; duration: Theme.reduceMotion ? 0 : Theme.motionFast }
-            NumberAnimation { property: "scale"; from: 0.985; to: 1; duration: Theme.reduceMotion ? 0 : Theme.motionFast; easing.type: Easing.OutCubic }
+            NumberAnimation {
+                targets: [sheetBackgroundOffset, sheetContentOffset]
+                property: "y"
+                from: root.sheetPresentation ? root.height : 0
+                to: 0
+                duration: root.sheetPresentation && !Theme.reduceMotion ? Theme.motionStandard : 0
+                easing.type: Easing.OutCubic
+            }
+            NumberAnimation { property: "opacity"; from: root.sheetPresentation ? 1 : 0; to: 1; duration: Theme.reduceMotion ? 0 : Theme.motionFast }
         }
     }
     exit: Transition {
-        NumberAnimation { property: "opacity"; from: 1; to: 0; duration: Theme.reduceMotion ? 0 : Theme.motionFast }
+        ParallelAnimation {
+            NumberAnimation {
+                targets: [sheetBackgroundOffset, sheetContentOffset]
+                property: "y"
+                to: root.sheetPresentation ? root.height : 0
+                duration: root.sheetPresentation && !Theme.reduceMotion ? Theme.motionFast : 0
+                easing.type: Easing.InCubic
+            }
+            NumberAnimation { property: "opacity"; to: root.sheetPresentation ? 1 : 0; duration: Theme.reduceMotion ? 0 : Theme.motionFast }
+        }
     }
+    onSheetViewportHeightChanged: if (opened && sheetPresentation) reposition()
 
     contentItem: ColumnLayout {
+        transform: Translate { id: sheetContentOffset }
         spacing: Theme.space2
         Accessible.role: Accessible.Dialog
         Accessible.name: qsTrId("genycaster.composer.emoji")
