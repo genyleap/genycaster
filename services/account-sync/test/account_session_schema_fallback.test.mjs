@@ -63,3 +63,15 @@ test('missing v3 never silently serves partial account data',async()=>{
   );
   assert.equal(pool.closed,true);
 });
+
+
+test('source selection is gated by migration 22 and startup actually queries it',async()=>{
+  for(const sourceReady of [false,true]){
+    const versions=[3,4,17,18,19,20,21,...(sourceReady?[22]:[])];
+    const pool=fakePool(versions);
+    const store=await createPgStore('postgres://not-used',{poolFactory:()=>pool});
+    assert.match(pool.statements[0].sql,/\b22\b/);
+    assert.equal(store.createNotificationDelivery(Buffer.alloc(32,7)).sourceReady,sourceReady);
+    await store.close();
+  }
+});
