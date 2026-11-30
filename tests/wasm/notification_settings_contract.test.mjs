@@ -13,7 +13,7 @@ test('notification controls live only in the responsive settings section',()=>{
  assert.match(settings,/setPushEnabled\(value\)/);
  for(const file of readdirSync('ui/i18n').filter(f=>/^qml_.*\.ts$/.test(f))){
   const xml=read('ui/i18n/'+file);
-  for(const id of ['notifications','push_description','push_connecting','push_off','push_active','push_permission_needed','local_alerts','push_sources','push_sources_hint'])
+  for(const id of ['notifications','push_description','push_connecting','push_off','push_active','push_permission_needed','local_alerts','push_sources','push_sources_hint','push_delivery','push_source_unconfigured'])
    assert.ok(xml.includes('id="genycaster.settings.'+id+'"'),file+': '+id);
  }
 });
@@ -43,4 +43,13 @@ test('notification settings fill available width and reflow without duplicate co
  assert.match(page,/id: notificationSettingsGrid[\s\S]*?columns: !root.mobilePresentation[\s\S]*?\? 2 : 1/);
  assert.match(page,/uniformCellWidths: columns === 2/);
  assert.equal((page.match(/objectName: "settingsPushToggle"/g)||[]).length,1);
+});
+
+
+test('delivery and categories share heading metrics and disabled sources explain availability',()=>{
+ const page=read('ui/components/settings/SettingsPopup.qml').split('id: notificationSettingsPage')[1];
+ assert.match(page,/NotificationSettingsHeading\s*\{\s*objectName: "notificationDeliveryHeading"[\s\S]*?NotificationSettingsGroup\s*\{\s*objectName: "notificationDeliveryGroup"/);
+ assert.match(page,/NotificationSettingsHeading\s*\{\s*objectName: "notificationCategoriesHeading"[\s\S]*?NotificationSettingsGroup\s*\{\s*objectName: "notificationCategoriesGroup"/);
+ assert.match(page,/enabled: notificationPrefsContent.editable && sourceConfigured/);
+ assert.match(page,/genycaster.settings.push_source_unconfigured/);
 });

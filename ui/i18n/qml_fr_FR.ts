@@ -1,6 +1,14 @@
 <?xml version='1.0' encoding='utf-8'?>
 <TS version="2.1" language="fr_FR" sourcelanguage="en_US">
     <context>
+        <message id="genycaster.settings.push_delivery">
+            <source>Delivery</source>
+            <translation>Distribution</translation>
+        </message>
+        <message id="genycaster.settings.push_source_unconfigured">
+            <source>Source not configured</source>
+            <translation>Source non configurée</translation>
+        </message>
         <message id="genycaster.settings.push_sources">
             <source>Notification sources</source>
             <translation>Sources des notifications</translation>

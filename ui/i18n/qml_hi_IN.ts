@@ -1,6 +1,14 @@
 <?xml version='1.0' encoding='utf-8'?>
 <TS version="2.1" language="hi_IN" sourcelanguage="en_US">
     <context>
+        <message id="genycaster.settings.push_delivery">
+            <source>Delivery</source>
+            <translation>डिलीवरी</translation>
+        </message>
+        <message id="genycaster.settings.push_source_unconfigured">
+            <source>Source not configured</source>
+            <translation>स्रोत कॉन्फ़िगर नहीं है</translation>
+        </message>
         <message id="genycaster.settings.push_sources">
             <source>Notification sources</source>
             <translation>सूचना स्रोत</translation>

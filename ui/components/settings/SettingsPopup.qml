@@ -438,6 +438,14 @@ GenyAdaptiveDialog {
     }
 
     // Neutral grouped settings rows: only the switch carries selection color.
+    component NotificationSettingsHeading: DirectionAwareLabel {
+        Layout.fillWidth: true
+        color: Theme.ink
+        font.pixelSize: Theme.typeLabelSize
+        font.weight: Theme.weightDemiBold
+        wrapMode: Text.Wrap
+    }
+
     component NotificationSettingsGroup: Superellipse {
         id: parentGroup
         Layout.fillWidth: true
@@ -3575,7 +3583,12 @@ GenyAdaptiveDialog {
                                         Layout.preferredWidth: 1
                                         Layout.alignment: Qt.AlignTop
                                         spacing: Theme.space3
+                                        NotificationSettingsHeading {
+                                            objectName: "notificationDeliveryHeading"
+                                            text: qsTrId("genycaster.settings.push_delivery")
+                                        }
                                         NotificationSettingsGroup {
+                                            objectName: "notificationDeliveryGroup"
                                             NotificationSettingsSwitch {
                                                 objectName: "settingsPushToggle"
                                                 text: qsTrId("genycaster.notifications.push_title")
@@ -3590,6 +3603,7 @@ GenyAdaptiveDialog {
                                                 Layout.rightMargin: Theme.space2
                                                 Layout.bottomMargin: Theme.space2
                                                 spacing: Theme.space2
+                                                layoutDirection: Theme.uiDirection
                                                 Rectangle {
                                                     width: Theme.scaleUi(7)
                                                     height: width
@@ -3635,13 +3649,9 @@ GenyAdaptiveDialog {
                                                 onChangeRequested: value => presentationBridge.setDesktopNotificationEnabled(value)
                                             }
                                         }
-                                        DirectionAwareLabel {
-                                            Layout.fillWidth: true
-                                            Layout.topMargin: Theme.space2
+                                        NotificationSettingsHeading {
+                                            objectName: "notificationSourcesHeading"
                                             text: qsTrId("genycaster.settings.push_sources")
-                                            color: Theme.ink
-                                            font.pixelSize: Theme.typeLabelSize
-                                            font.weight: Theme.weightDemiBold
                                         }
                                         NotificationSettingsGroup {
                                             Repeater {
@@ -3656,10 +3666,13 @@ GenyAdaptiveDialog {
                                                     NotificationSettingsDivider { visible: index > 0 }
                                                     RadioButton {
                                                         id: sourceChoice
+                                                        readonly property bool sourceConfigured: modelData.key === "all"
+                                                            ? (notificationPrefsContent.prefs.sources || []).length > 0
+                                                            : (notificationPrefsContent.prefs.sources || []).indexOf(modelData.key) >= 0
                                                         Layout.fillWidth: true
                                                         Layout.leftMargin: Theme.space2
                                                         Layout.rightMargin: Theme.space2
-                                                        implicitHeight: Theme.touchTarget
+                                                        implicitHeight: Math.max(Theme.touchTarget, contentItem.implicitHeight + topPadding + bottomPadding)
                                                         text: modelData.label
                                                         autoExclusive: false
                                                         hoverEnabled: true
@@ -3667,11 +3680,25 @@ GenyAdaptiveDialog {
                                                         contentItem: RowLayout {
                                                             layoutDirection: Theme.uiDirection
                                                             spacing: Theme.space2
-                                                            DirectionAwareLabel {
+                                                            ColumnLayout {
                                                                 Layout.fillWidth: true
-                                                                text: sourceChoice.text
-                                                                color: sourceChoice.enabled ? Theme.ink : Theme.inkDisabled
-                                                                font.pixelSize: Theme.typeLabelSize
+                                                                spacing: 1
+                                                                DirectionAwareLabel {
+                                                                    Layout.fillWidth: true
+                                                                    text: sourceChoice.text
+                                                                    color: sourceChoice.enabled ? Theme.ink : Theme.inkDisabled
+                                                                    font.pixelSize: Theme.typeLabelSize
+                                                                    wrapMode: Text.Wrap
+                                                                }
+                                                                DirectionAwareLabel {
+                                                                    Layout.fillWidth: true
+                                                                    visible: !sourceChoice.sourceConfigured && notificationPrefsContent.activePush
+                                                                        && notificationPrefsContent.prefs.busy !== true
+                                                                    text: qsTrId("genycaster.settings.push_source_unconfigured")
+                                                                    color: Theme.inkMuted
+                                                                    font.pixelSize: Theme.typeCaptionSize
+                                                                    wrapMode: Text.Wrap
+                                                                }
                                                             }
                                                             GenyRadioIndicator { checked: sourceChoice.checked }
                                                         }
@@ -3682,9 +3709,7 @@ GenyAdaptiveDialog {
                                                             curveDepth: Theme.curveControl
                                                         }
                                                         checked: (notificationPrefsContent.prefs.source || "all") === modelData.key
-                                                        enabled: notificationPrefsContent.editable && (modelData.key === "all"
-                                                            ? (notificationPrefsContent.prefs.sources || []).length > 0
-                                                            : (notificationPrefsContent.prefs.sources || []).indexOf(modelData.key) >= 0)
+                                                        enabled: notificationPrefsContent.editable && sourceConfigured
                                                         onClicked: {
                                                             openProofConnections.setPushSource(modelData.key)
                                                             checked = Qt.binding(() => (notificationPrefsContent.prefs.source || "all") === modelData.key)
@@ -3707,14 +3732,12 @@ GenyAdaptiveDialog {
                                         Layout.preferredWidth: 1
                                         Layout.alignment: Qt.AlignTop
                                         spacing: Theme.space3
-                                        DirectionAwareLabel {
-                                            Layout.fillWidth: true
+                                        NotificationSettingsHeading {
+                                            objectName: "notificationCategoriesHeading"
                                             text: qsTrId("genycaster.notifications.push_categories")
-                                            color: Theme.ink
-                                            font.pixelSize: Theme.typeLabelSize
-                                            font.weight: Theme.weightDemiBold
                                         }
                                         NotificationSettingsGroup {
+                                            objectName: "notificationCategoriesGroup"
                                             Repeater {
                                                 model: [
                                                     {key:"reply",label:qsTrId("genycaster.stats.replies")},
