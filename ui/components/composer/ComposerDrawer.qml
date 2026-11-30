@@ -1065,8 +1065,9 @@ GenyDrawer {
     // Publishing a draft which cannot fit a canonical Farcaster CAST_ADD
     // requires a deliberate second tap: each independent Cast becomes visible
     // on the network and cannot be made atomic by the editor.
-    Popup {
+    GenyModal {
         id: threadPublicationConfirmation
+        slideFromBottom: root.compact
         objectName: "genyProExplicitThreadConfirmation"
         parent: Overlay.overlay
         modal: true
@@ -1150,8 +1151,9 @@ GenyDrawer {
         }
     }
 
-    Popup {
+    GenyModal {
         id: clearContentConfirmation
+        slideFromBottom: root.compact
         objectName: "composerClearContentConfirmation"
         parent: Overlay.overlay
         modal: true

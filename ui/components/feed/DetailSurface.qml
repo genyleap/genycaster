@@ -11,6 +11,7 @@ ListView {
     property bool compact: false
     property real bottomOverlayInset: 0
     property bool busy: false
+    property string errorText: ""
     property bool interactionsAvailable: false
     property double accountFid: 0
     property bool accountIsNativeCustody: false
@@ -622,6 +623,15 @@ ListView {
                 enabled: !root.busy
                 onClicked: root.refreshRequested()
             }
+        }
+
+        DirectionAwareLabel {
+            objectName: "castDetailReadError"
+            Layout.fillWidth: true
+            visible: !root.busy && root.errorText.length > 0
+            text: root.errorText
+            color: Theme.danger
+            wrapMode: Text.WordWrap
         }
 
         Superellipse {

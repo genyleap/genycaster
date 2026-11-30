@@ -12,9 +12,11 @@ Popup {
     // Full-viewport inspectors use a flat, edge-to-edge modal surface.
     // Ordinary confirmation dialogs retain their inset rounded geometry.
     property bool fullScreen: false
-    // Opt-in full-viewport sheet motion for narrow layouts. Ordinary
-    // desktop dialogs retain their centered fade transition.
-    property bool slideFromBottom: false
+    // Native handset dialogs arrive from the bottom; desktop dialogs keep
+    // their centered fade unless a caller explicitly requests sheet motion.
+    property bool slideFromBottom: Qt.platform.os === "android"
+        || (Qt.platform.os === "ios" && (typeof nativeIosTablet === "undefined" || !nativeIosTablet))
+    readonly property real hiddenSheetY: parent ? Math.max(parent.height, y + height) : y + height
 
     modal: true
     focus: true
@@ -60,17 +62,15 @@ Popup {
                 property: "opacity"
                 from: control.slideFromBottom ? 1.0 : 0.0
                 to: 1.0
-                duration: control.slideFromBottom ? 0
-                          : control.fullScreen ? 0 : Theme.motionStandard
+                duration: Theme.reduceMotion || control.slideFromBottom || control.fullScreen
+                          ? 0 : Theme.motionStandard
                 easing.type: Easing.OutCubic
             }
             NumberAnimation {
                 property: "y"
-                from: control.slideFromBottom && control.fullScreen
-                      ? control.height : control.y
-                to: control.slideFromBottom && control.fullScreen
-                    ? 0 : control.y
-                duration: control.slideFromBottom && control.fullScreen
+                from: control.slideFromBottom ? control.hiddenSheetY : control.y
+                to: control.y
+                duration: control.slideFromBottom && !Theme.reduceMotion
                           ? Theme.motionStandard : 0
                 easing.type: Easing.OutCubic
             }
@@ -83,17 +83,16 @@ Popup {
                 property: "opacity"
                 from: 1.0
                 to: control.slideFromBottom ? 1.0 : 0.0
-                duration: control.slideFromBottom ? 0
-                          : control.fullScreen ? 0 : Theme.motionFast
+                duration: Theme.reduceMotion || control.slideFromBottom || control.fullScreen
+                          ? 0 : Theme.motionFast
                 easing.type: Easing.InCubic
             }
             NumberAnimation {
                 property: "y"
                 from: control.y
-                to: control.slideFromBottom && control.fullScreen
-                    ? control.height : control.y
-                duration: control.slideFromBottom && control.fullScreen
-                          ? Theme.motionStandard : 0
+                to: control.slideFromBottom ? control.hiddenSheetY : control.y
+                duration: control.slideFromBottom && !Theme.reduceMotion
+                          ? Theme.motionFast : 0
                 easing.type: Easing.InCubic
             }
         }

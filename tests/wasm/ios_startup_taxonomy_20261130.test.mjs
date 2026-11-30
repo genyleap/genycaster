@@ -66,3 +66,20 @@ test("indexed short cast resolver has hash and author fallbacks and validates co
     assert.match(cpp,/cast.author.value != fid/);
     assert.match(cpp,/Ambiguous cast prefix/);
 });
+
+test("native handset modal uses shared bottom entrance including composer confirmations",()=>{
+    const modal=read("ui/components/controls/GenyModal.qml");
+    assert.match(modal,/property bool slideFromBottom: Qt.platform.os === "android"/);
+    assert.match(modal,/from: control.slideFromBottom \? control.hiddenSheetY : control.y/);
+    assert.match(modal,/duration: control.slideFromBottom && !Theme.reduceMotion/);
+    const qml=read("ui/components/composer/ComposerDrawer.qml");
+    for(const id of ["threadPublicationConfirmation","clearContentConfirmation"])
+        assert.match(qml,new RegExp("GenyModal \\{\\s*id: "+id+"\\s*slideFromBottom: root.compact"));
+});
+test("unresolved links expose read errors on the cast surface",()=>{
+    const detail=read("ui/components/feed/DetailSurface.qml");
+    assert.match(detail,/objectName: "castDetailReadError"/);
+    assert.match(detail,/visible: !root.busy && root.errorText.length > 0/);
+    const shell=read("ui/components/shell/AppShell.qml").split("DetailSurface {")[1];
+    assert.match(shell,/errorText: presentationBridge.errorText/);
+});

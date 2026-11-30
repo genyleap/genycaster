@@ -3140,6 +3140,7 @@ Item {
                                                 compact: root.compact
                                                 bottomOverlayInset: root.readingOverlayInset(castSurfaceLoader)
                                                 busy: presentationBridge.isBusy
+                                                errorText: presentationBridge.errorText
                                                 interactionsAvailable: presentationBridge.isAuthenticated
                                                                        && presentationBridge.writeReady
                                                 accountFid: presentationBridge.accountFid

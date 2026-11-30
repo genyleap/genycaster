@@ -32,7 +32,7 @@ test('mobile and narrow desktop signer recovery is a full-height bottom entrance
   assert.match(dialog,/slideFromBottom: fullScreen/);
   assert.match(dialog,/height: fullScreen \? \(parent \? parent.height : root.height\)/);
   assert.match(dialog,/readonly property bool mobileRecoveryInput: Qt\.platform\.os === "android"/);
-  assert.match(modal,/property bool slideFromBottom: false/);
+  assert.match(modal,/property bool slideFromBottom: Qt\.platform\.os === "android"[\s\S]*?Qt\.platform\.os === "ios"/);
   assert.match(modal,/property: "y"[\s\S]*?Theme\.motionStandard/);
   assert.match(modal,/curveDepth: control\.fullScreen \? 0 : Theme\.curveModal/);
 });
