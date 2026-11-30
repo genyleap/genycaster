@@ -3,15 +3,25 @@
 from __future__ import annotations
 
 import unittest
+from tempfile import TemporaryDirectory
 from pathlib import Path
 
 try:
-    from ci.audit_macos_bundle import otool_dependencies
+    from ci.audit_macos_bundle import audit, otool_dependencies
 except ModuleNotFoundError:
-    from audit_macos_bundle import otool_dependencies
+    from audit_macos_bundle import audit, otool_dependencies
 
 
 class OtoolHeaderTest(unittest.TestCase):
+    def test_missing_notification_receiver_fails_bundle_audit(self) -> None:
+        with TemporaryDirectory() as directory:
+            app = Path(directory) / "Genycaster.app"
+            binary = app / "Contents/MacOS/Genycaster"
+            binary.parent.mkdir(parents=True)
+            binary.write_bytes(b"x" * 8192)
+            with self.assertRaisesRegex(ValueError, "notification receiver"):
+                audit(app, "arm64", inspect_macho=False)
+
     def test_mounted_dmg_arm64_header_is_not_a_library(self) -> None:
         binary = Path("/Users/runner/work/_temp/genycaster-dmg-arm64/"
                       "Genycaster.app/Contents/Frameworks/libswresample.7.dylib")

@@ -24,7 +24,7 @@ account to diagnose this local step.
 ## 2. Isolated server qualification
 
 Use an isolated account-sync database and an administrative migration role;
-apply the normal ordered migrations through 021, including 017–021. The API
+apply the normal ordered migrations through 022, including 017–022. The API
 role must have the documented restricted grants, not database-owner authority.
 Run the notification HTTP, worker, transport and PostgreSQL lifecycle suites.
 Create a private operator-owned config file (mode 0600). Generate a new 32-byte
@@ -53,6 +53,7 @@ No fake social-event injection is exposed.
 - Quit the main application (not the companion). Send a real activity event
   from a second account; check the generic alert, then click it and verify
   authenticated Cast/Profile/inbox navigation.
+- Quit from the status-item menu and verify both processes exit; reopen the app and verify delivery resumes.
 - Disable Push notifications in Settings and repeat; check that the companion exits and no
   further local alert is presented. Repeat with account sign-out/revocation.
 - Check idle CPU, resident memory, and network traffic. The current desktop

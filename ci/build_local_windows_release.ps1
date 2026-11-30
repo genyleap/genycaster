@@ -96,7 +96,7 @@ CheckExit 'Genycaster build'
 $stage = Join-Path $repo 'dist/app'
 if (Test-Path $stage) { Remove-Item -Recurse -Force $stage }
 New-Item -ItemType Directory -Force $stage | Out-Null
-Copy-Item (Join-Path $build 'bin/Genycaster.exe') $stage
+Copy-Item (Join-Path $build 'bin/Genycaster.exe'),(Join-Path $build 'bin/GenycasterNotify.exe') $stage
 $deployArgs = @('--release','--skip-plugin-types','sqldrivers,qmltooling',
     '--qmldir','ui','--dir',$stage,(Join-Path $stage 'Genycaster.exe'))
 & (Join-Path $env:QT_ROOT_DIR 'bin/windeployqt.exe') @deployArgs

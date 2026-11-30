@@ -58,9 +58,12 @@ def audit(app: Path, architecture: str, *, inspect_macho: bool = True) -> None:
     executable = contents / "MacOS/Genycaster"
     require(executable.is_file() and executable.stat().st_size > 4096,
             "Missing bundled macOS executable")
+    receiver = contents / "MacOS/GenycasterNotify"
+    require(receiver.is_file() and receiver.stat().st_size > 4096 and os.access(receiver, os.X_OK),
+            "Missing executable macOS notification receiver")
     require((contents / "Info.plist").is_file(), "Missing Info.plist")
     frameworks = contents / "Frameworks"
-    for framework in ("QtCore", "QtGui", "QtQml", "QtQuick", "QtQuickControls2", "QtMultimedia"):
+    for framework in ("QtCore", "QtGui", "QtQml", "QtQuick", "QtQuickControls2", "QtMultimedia", "QtWidgets", "QtNetwork"):
         require((frameworks / f"{framework}.framework").is_dir(),
                 f"Missing bundled {framework} framework")
     files = [path for path in contents.rglob("*") if path.is_file()]
@@ -98,7 +101,7 @@ def audit(app: Path, architecture: str, *, inspect_macho: bool = True) -> None:
         framework / "Versions" / "A" / framework.stem
         for framework in frameworks.glob("Qt*.framework")
     ]
-    dynamic = [executable] + [
+    dynamic = [executable, receiver] + [
         path for path in files if path.suffix == ".dylib" and path != executable
     ] + [binary for binary in framework_binaries if binary.is_file()]
     for binary in dynamic:

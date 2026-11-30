@@ -196,4 +196,20 @@ transport is enrolled in the restricted pilot. Independent Farcaster
 source enrollment is deferred. No new transport, credential, enrollment
 scope, service rollout or platform guarantee follows from this freeze.
 Correctness, security, privacy and platform/release verification remain
-in scope. The next product feature is evaluated separately under #41.
+in scope. Other product features remain deferred until notification release qualification.
+
+
+### Release hardening — admission and receiver packaging
+
+The desktop pull endpoint has process-local aggregate and per-capability
+token budgets plus a concurrent request ceiling. Endpoint proof delivery
+has a separate aggregate/per-principal budget. Raw credentials are not
+retained; admission maps are bounded and idle entries expire only after
+their full refill interval. This protects the single-process pilot from
+unbounded parallel database work and outbound verification traffic. It is
+not a distributed rate limiter or a capacity certification; edge limits
+and multi-instance qualification remain required. A rate-limited receiver
+uses its existing bounded retry backoff. DEB and Windows staging reject
+missing companion binaries; Windows checks target PE architecture and
+Qt Widgets presence. Local Windows packaging also stages the companion.
+AppImage mount lifetime after main-process exit remains a release test.

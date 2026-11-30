@@ -115,3 +115,23 @@ test('source mode is verified-device scoped, validated and limited to configured
         assert.deepEqual(calls,[['source','farcaster:42',hash,'fcm','hypersnap']]);
     },undefined,true);
 });
+
+test('desktop poll is throttled before invoking the ledger',async()=>{
+    let calls=0;
+    const capability=randomBytes(32).toString('base64url');
+    const server=createAccountApi({catalogUrl:issuer+'/catalog',issuer,store:{getSession:async()=>null},publicOrigin:origin,
+        notificationDelivery:{transports:['linux-session'],store:{sessionPoll:async()=>{calls++;return {subscriptionId:id,wake:null};}}},
+        fetchImpl:async()=>new Response('{}',{status:401})});
+    await new Promise(r=>server.listen(0,'127.0.0.1',r));
+    try{
+        const url='http://127.0.0.1:'+server.address().port+'/api/v1/cloud/push/session/poll';
+        const results=await Promise.all(Array.from({length:16},()=>fetch(url,{method:'POST',
+            headers:{authorization:'GenycasterSession '+capability,'content-type':'application/json'},body:'{}'})));
+        assert.ok(results.some(r=>r.status===429));
+        assert.ok(results.every(r=>r.status===200||r.status===429));
+        assert.equal(calls,results.filter(r=>r.status===200).length);
+        assert.ok(calls<=10);
+        assert.equal(results.find(r=>r.status===429).headers.get('retry-after'),'15');
+        await Promise.all(results.map(r=>r.arrayBuffer()));
+    }finally{await new Promise(r=>server.close(r));}
+});

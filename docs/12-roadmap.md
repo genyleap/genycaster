@@ -106,7 +106,7 @@ advertised v1 host matches its declared capability scope.
 
 **Complete (core source scope); feature freeze, qualification open.** See [ADR 0020](adr/0020-notification-delivery.md) and [#40](https://github.com/genyleap/genycaster/issues/40). The shared delivery ledger, scoped subscriptions, retry/deduplication, receiver policy, independent desktop companion, indexed ingestion, notification settings, category/source filters and desktop unread reconciliation form the implemented baseline. Migration 022 and the worker/API are deployed in a restricted, single-account desktop pilot using HyperSnap as the indexed source. Actual local banner delivery on macOS has been observed. This desktop transport is an HTTPS pull receiver in the logged-in session, not APNs/WNS remote push. No general enrollment or public push release is claimed.
 
-The core feature set is frozen; correctness and qualification changes remain in scope. The release gate stays open:
+The core feature set is frozen; correctness and qualification changes remain in scope. Release hardening adds process-local notification admission limits and explicit DEB/Windows receiver packaging gates. The release gate stays open:
 
 - [ ] Validate the current macOS build, including cold/warm reopen, explicit tray Quit, sign-out, account switching, notification-click routing, and unread reconciliation.
 - [ ] Validate packaged Linux and Windows receivers on both supported architectures, desktop permissions, suspend/resume, offline recovery and helper termination.
@@ -118,9 +118,9 @@ The core feature set is frozen; correctness and qualification changes remain in 
 
 Do not treat a core source freeze as fulfillment of all #40 acceptance criteria.
 
-### Private conversations — subsequent feature discovery
+### Private conversations — deferred
 
-**Planned; protocol and threat-model qualification first.** See [#41](https://github.com/genyleap/genycaster/issues/41). Private messaging is an optional extension with its own verified messaging identity, peer/device trust, encrypted local state and transport capability. No direct-message transport is assumed to be part of public Farcaster or HyperSnap reads. Evaluate existing interoperable mechanisms and established end-to-end encrypted transports before selecting one. The first milestone is a documented capability and identity matrix with cross-platform SDK evidence, threat model, local encrypted cache and offline behavior design; implementation must not expose account custody or protocol signing keys to a messaging relay. Groups and attachments follow the secure one-to-one baseline. No release date or transport interoperability is asserted at this stage.
+**Planned; deferred until notification release qualification is complete.** See [#41](https://github.com/genyleap/genycaster/issues/41). Private messaging is an optional extension with its own verified messaging identity, peer/device trust, encrypted local state and transport capability. No direct-message transport is assumed to be part of public Farcaster or HyperSnap reads. Evaluate existing interoperable mechanisms and established end-to-end encrypted transports before selecting one. The first milestone is a documented capability and identity matrix with cross-platform SDK evidence, threat model, local encrypted cache and offline behavior design; implementation must not expose account custody or protocol signing keys to a messaging relay. Groups and attachments follow the secure one-to-one baseline. No release date or transport interoperability is asserted at this stage.
 
 ### Phase 11 — Optional future capabilities
 

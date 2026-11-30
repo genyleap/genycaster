@@ -15,7 +15,7 @@ import struct
 
 DEVELOPMENT_DIRECTORIES = ("bin", "include", "lib", "mkspecs", "qmltooling")
 RUNTIME_DLLS = ("Qt6Core.dll", "Qt6Gui.dll", "Qt6Qml.dll", "Qt6Quick.dll",
-                "Qt6Multimedia.dll", "Qt6Network.dll", "qt6keychain.dll")
+                "Qt6Multimedia.dll", "Qt6Network.dll", "Qt6Widgets.dll", "qt6keychain.dll")
 PE_MACHINES = {"arm64": 0xAA64, "x86_64": 0x8664}
 
 
@@ -69,7 +69,7 @@ def audit(stage: Path, arch: str, *, clean: bool = True) -> int:
                                 f"Unstaged runtime executable or DLL in SDK directory: {candidate}")
                 shutil.rmtree(directory)
 
-    for name in ("Genycaster.exe", *RUNTIME_DLLS, "platforms/qwindows.dll"):
+    for name in ("Genycaster.exe", "GenycasterNotify.exe", *RUNTIME_DLLS, "platforms/qwindows.dll"):
         if not (stage / name).is_file():
             raise ValueError(f"Runtime dependency missing: {name}")
     if (stage / "sqldrivers").exists() or (stage / "Qt6Sql.dll").exists():
@@ -105,7 +105,7 @@ def audit(stage: Path, arch: str, *, clean: bool = True) -> int:
 
     binaries = sorted(path for path in stage.rglob("*")
                       if path.is_file() and path.suffix.lower() == ".dll")
-    binaries.insert(0, stage / "Genycaster.exe")
+    binaries[:0] = [stage / "Genycaster.exe", stage / "GenycasterNotify.exe"]
     for path in binaries:
         machine = pe_machine(path)
         if machine != PE_MACHINES[arch]:

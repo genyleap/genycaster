@@ -20,7 +20,7 @@ def fake_pe(path: Path, arch: str) -> None:
 
 
 def stage_dir(root: Path, arch: str) -> None:
-    for rel in ("Genycaster.exe", "sqlite3.dll", "Qt6Core.dll", "Qt6Gui.dll",
+    for rel in ("Genycaster.exe", "GenycasterNotify.exe", "Qt6Widgets.dll", "sqlite3.dll", "Qt6Core.dll", "Qt6Gui.dll",
                 "Qt6Qml.dll", "Qt6Quick.dll", "Qt6Multimedia.dll",
                 "multimedia/ffmpegmediaplugin.dll", "Qt6Network.dll",
                 "qt6keychain.dll", "platforms/qwindows.dll"):
@@ -55,6 +55,17 @@ class AuditWindowsStageTests(unittest.TestCase):
             fake_pe(root / "qmltooling/other.dll", "x86_64")
             with self.assertRaisesRegex(ValueError, "Unstaged runtime"):
                 audit(root, "x86_64")
+
+    def test_refuses_missing_or_wrong_architecture_notification_receiver(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            stage_dir(root, "arm64")
+            (root / "GenycasterNotify.exe").unlink()
+            with self.assertRaisesRegex(ValueError, "GenycasterNotify.exe"):
+                audit(root, "arm64")
+            fake_pe(root / "GenycasterNotify.exe", "x86_64")
+            with self.assertRaisesRegex(ValueError, "Wrong Windows PE architecture"):
+                audit(root, "arm64")
 
     def test_refuses_missing_native_sqlite_runtime(self):
         with tempfile.TemporaryDirectory() as d:

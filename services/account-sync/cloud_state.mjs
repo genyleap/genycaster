@@ -1,4 +1,5 @@
 import {normalizeSubscription,wakeEnvelope} from './notification_delivery.mjs';
+import {createNotificationAdmission} from './notification_admission.mjs';
 // Genycaster-owned cloud state. OpenProof authorizes the principal, but never
 // stores these app-specific preferences, drafts, bookmarks or schedules.
 import {createHash, randomBytes, timingSafeEqual} from 'node:crypto';
@@ -459,6 +460,9 @@ export function createCloudHandler({store, issuer, fetchImpl=globalThis.fetch,
   // Bounded per-account reconciliation cache; failed network fetches never
   // block a valid historical streak already persisted in PostgreSQL.
   const recentlyCheckedStreaks=new Map();
+  const pollAdmission=createNotificationAdmission();
+  const proofAdmission=createNotificationAdmission({maxKeys:4096,burst:20,perSecond:1,
+    keyBurst:2,keyPerSecond:1/90,maxInFlight:8});
   // Per-verified-account quote budget: no user-provided API keys or anonymous
   // quotes, even when the upstream aggregator is not configured.
   const recentSwapQuotes=new Map();
@@ -645,6 +649,8 @@ export function createCloudHandler({store, issuer, fetchImpl=globalThis.fetch,
       }
       const match=/^GenycasterSession ([A-Za-z0-9_-]{43})$/.exec(request.headers.authorization||'');
       if(!match){respond(response,401,{error:'invalid_session_capability'});return true;}
+      const release=pollAdmission.acquire(match[1]);
+      if(!release){response.setHeader('Retry-After','15');respond(response,429,{error:'notification_rate_limit'});return true;}
       try {
         if(!String(request.headers['content-type']||'').startsWith('application/json')){
           respond(response,415,{error:'unsupported_media_type'});return true;
@@ -662,7 +668,7 @@ export function createCloudHandler({store, issuer, fetchImpl=globalThis.fetch,
         }
         const result=await notificationDelivery.store.sessionPoll(match[1],ack);
         respond(response,result?200:401,result||{error:'invalid_session_capability'});
-      }catch{respond(response,503,{error:'push_unavailable'});}
+      }catch{respond(response,503,{error:'push_unavailable'});}finally{release();}
       return true;
     }
     // Internal signed, read-only entitlement check for the separate Media
@@ -910,6 +916,10 @@ export function createCloudHandler({store, issuer, fetchImpl=globalThis.fetch,
             respond(response,200,{id});
           } catch(error) {
             if(error?.message==='endpoint_proof_required'&&entity==='push/subscriptions') {
+              // Bound outbound challenge traffic across destination changes and
+                // session rotation. The durable ledger also limits live proofs.
+              const release=proofAdmission.acquire(JSON.stringify([owner.issuer,owner.subject]));
+              if(!release){response.setHeader('Retry-After','90');respond(response,429,{error:'endpoint_proof_limit'});return true;}
               try {
                 if(typeof notificationDelivery.sendProof!=='function')throw Error('transport_unavailable');
                 const challenge=await ledger.beginProof(owner,sessionHash,subscription,notificationDelivery.validateEndpoint);
@@ -920,7 +930,7 @@ export function createCloudHandler({store, issuer, fetchImpl=globalThis.fetch,
               }catch(proofError){
                 respond(response,proofError?.message==='endpoint_proof_limit'?429:503,
                     {error:proofError?.message==='endpoint_proof_limit'?'endpoint_proof_limit':'push_unavailable'});
-              }
+              }finally{release();}
             }else if(error?.message==='invalid_endpoint_proof'||error?.message==='endpoint_proof_required')
               respond(response,403,{error:'invalid_endpoint_proof'});
             else if(error?.code==='23505') respond(response,409,{error:'subscription_conflict'});
