@@ -82,6 +82,15 @@ export async function exerciseNotificationLifecycle(pool) {
         assert.deepEqual(await ledger.sessionPoll(capability,{eventId:'reply:local',leaseId:delivery.leaseId}),{subscriptionId:localId,wake:null});
         const delivered=await pool.query('SELECT delivered_at FROM notification_deliveries WHERE subscription_id=$1 AND event_id=$2',[localId,'reply:local']);
         assert.ok(delivered.rows[0].delivered_at);
+        for(const native of [{transport:'apns',endpoint:'ab'.repeat(32),kinds:['reply']},
+            {transport:'wns',endpoint:'https://db5.notify.windows.com/?token=example',kinds:['reply']}]) {
+            const valid=(t,e)=>t===native.transport&&e===native.endpoint;
+            await assert.rejects(ledger.register(owner,fresh,native,valid),/endpoint_proof_required/);
+            const challenge=await ledger.beginProof(owner,fresh,native,valid);
+            const nativeId=await ledger.register(owner,fresh,native,valid,challenge);
+            assert.equal(await ledger.active(owner,fresh,nativeId),true);
+            await assert.rejects(ledger.register(owner,fresh,native,valid,challenge),/invalid_endpoint_proof/);
+        }
         await account.revokeCloudDevice(owner,deviceKey);
         assert.equal(await ledger.sessionPoll(capability),null);
         assert.equal(await ledger.active(owner,fresh,rotated),false);

@@ -174,7 +174,7 @@ jobs:
         run: |
           set -euo pipefail
           psql -v ON_ERROR_STOP=1 -c "CREATE ROLE genycaster_api LOGIN PASSWORD 'fixture_api_only'"
-          for migration in 001_bookmarks 002_cloud_state 003_profile_extras 004_account_sessions 014_genybuzz 017_cloud_device_credentials 018_cloud_device_revocation 019_notification_delivery 020_notification_endpoint_proof; do
+          for migration in 001_bookmarks 002_cloud_state 003_profile_extras 004_account_sessions 014_genybuzz 017_cloud_device_credentials 018_cloud_device_revocation 019_notification_delivery 020_notification_endpoint_proof 021_native_notification_proof; do
             psql -v ON_ERROR_STOP=1 -f "services/account-sync/migrations/${migration}.sql"
           done
           psql -v ON_ERROR_STOP=1 -c "GRANT SELECT ON schema_migrations, notifications TO genycaster_api"

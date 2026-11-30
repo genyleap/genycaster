@@ -89,8 +89,8 @@ export function createApnsAdapter({teamId,keyId,privateKey,topic,sandbox=false,r
         const hint=wakeEnvelope(wake.subscriptionId,wake.eventId),time=Math.floor(now()/1000);
         if(!cached||time-issued>=2700){issued=time;cached=jwt({alg:'ES256',kid:keyId},{iss:teamId,iat:time},key,'sha256',{dsaEncoding:'ieee-p1363'});}
         const result=await request(origin,{':method':'POST',':path':'/3/device/'+token,authorization:'bearer '+cached,
-            'apns-topic':topic,'apns-push-type':'alert','apns-priority':'10','apns-expiration':String(time+300),
-            'apns-collapse-id':hint.subscriptionId},JSON.stringify({aps:{alert:{title:'Genycaster',body:'You have new activity.'}},...hint}),deadline(signal));
+            'apns-topic':topic,'apns-push-type':'alert','apns-priority':'10','apns-expiration':String(time+(hint.eventId?.startsWith('prove:')?90:300)),
+            'apns-collapse-id':hint.subscriptionId},JSON.stringify({aps:{alert:{title:'Genycaster',body:hint.eventId?.startsWith('prove:')?'Verifying notification setup.':'You have new activity.'}},...hint}),deadline(signal));
         if(result.status===200)return 'delivered';
         if(result.status===410&&result.reason==='Unregistered')return 'expired';
         if(result.status===403&&result.reason==='ExpiredProviderToken')cached='';
@@ -136,7 +136,7 @@ function wnsChannel(raw) {
     if(typeof raw!=='string'||raw.length>4096)throw Error('invalid_wns_channel');
     const url=new URL(raw);
     if(url.protocol!=='https:'||url.username||url.password||url.port||url.hash||
-        !/^(?:[a-z0-9-]+\.)+notify\.windows\.com$/.test(url.hostname)||url.pathname==='/'||url.href!==raw)
+        !/^(?:[a-z0-9-]+\.)+notify\.windows\.com$/.test(url.hostname)||(url.pathname==='/'&&!url.searchParams.get('token'))||url.href!==raw)
         throw Error('invalid_wns_channel');
     return url.href;
 }
@@ -148,9 +148,9 @@ export function createWnsAdapter({tenantId,clientId,clientSecret,fetchImpl=fetch
     async function access(signal) {
         if(cached&&cached.expires>now()+60000)return cached.value;
         if(!pending)pending=(async()=>{
-            const r=await fetchImpl('https://login.microsoftonline.com/'+tenantId+'/oauth2/token',
+            const r=await fetchImpl('https://login.microsoftonline.com/'+tenantId+'/oauth2/v2.0/token',
                 {method:'POST',redirect:'error',signal,body:new URLSearchParams({
-                    grant_type:'client_credentials',client_id:clientId,client_secret:clientSecret,resource:'https://wns.windows.com/'})});
+                    grant_type:'client_credentials',client_id:clientId,client_secret:clientSecret,scope:'https://wns.windows.com/.default'})});
             const v=await json(r),seconds=Number(v.expires_in);
             if(!r.ok||typeof v.access_token!=='string'||!/^[A-Za-z0-9._~+\/-]{20,8192}={0,2}$/.test(v.access_token)
                 ||!Number.isFinite(seconds)||seconds<60)throw Error('wns_auth_failed');

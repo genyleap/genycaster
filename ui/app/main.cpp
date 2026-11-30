@@ -9,6 +9,12 @@
 #include <QDebug>
 #include <QFont>
 #include <QGuiApplication>
+#if defined(GENYCASTER_APPLE_PUSH)
+#include "platform/push/apple_push_bridge.hpp"
+#endif
+#if defined(GENYCASTER_WINDOWS_PUSH)
+#include "platform/push/windows_push_bridge.hpp"
+#endif
 #if !defined(Q_OS_ANDROID) && !defined(Q_OS_IOS) && !defined(Q_OS_WASM)
 #include <QApplication>
 #include "platform/desktop_background.hpp"
@@ -333,6 +339,9 @@ private:
 
 int main(int argc, char* argv[])
 {
+#if defined(GENYCASTER_WINDOWS_PUSH)
+    if(const auto result=genycaster::push::WindowsPushBridge::dispatchColdPush(argc,argv))return *result;
+#endif
 #if defined(Q_OS_IOS)
     const auto startupClock = std::chrono::steady_clock::now();
     const auto startupElapsedMs = [startupClock] {
@@ -416,6 +425,9 @@ int main(int argc, char* argv[])
     genycaster::ui::diagnostics::GuiEventTraceApplication<
         QGuiApplication, &RenderingController::traceClockMs> application(argc, argv);
 #endif
+#if defined(GENYCASTER_APPLE_PUSH)
+    genycaster::push::ApplePushBridge::install();
+#endif
 #if defined(Q_OS_ANDROID)
     // Qt 6.12 private API: unlike QT_MEDIA_BACKEND, setBackend() does NOT
     // silently fall back to the Android native plugin if FFmpeg cannot load.
@@ -484,6 +496,9 @@ int main(int argc, char* argv[])
             return 4; // Never start a second copy with shared writable state.
         }
     }
+#endif
+#if defined(GENYCASTER_WINDOWS_PUSH)
+    if(!isSmokeTest&&!isVisualTest&&!isRuntimeSmokeTest)genycaster::push::WindowsPushBridge::install();
 #endif
     const bool openExploreForTest = arguments.contains(QStringLiteral("--open-explore"));
     const qsizetype snapshotIndex = arguments.indexOf(QStringLiteral("--snapshot"));
@@ -1712,6 +1727,12 @@ int main(int argc, char* argv[])
                             presentationBridge.activateNotificationInbox();
                     });
             });
+#if defined(GENYCASTER_WINDOWS_PUSH)
+        genycaster::push::WindowsPushBridge::setForegroundHandler(
+            [controller = QPointer<genycaster::ui::DesktopBackgroundController>{desktopBackground.get()}] {
+                if(controller)controller->showMainWindow();
+            });
+#endif
         desktopInstance.setActivationHandler(
             [controller = QPointer<genycaster::ui::DesktopBackgroundController>{desktopBackground.get()}] {
                 if (controller) controller->showMainWindow();

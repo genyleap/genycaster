@@ -20,6 +20,7 @@ class SigningProfile:
     expires: datetime
     exact: bool
     keychain_group: str
+    aps_environment: str = ""
 
 
 def utc(value: datetime) -> datetime:
@@ -61,7 +62,7 @@ def eligible_profile(path: Path, profile: dict, identities: set[str], bundle_id:
     if not fingerprints:
         return None
     return SigningProfile(path, actual_team, app_id, fingerprints[0], utc(expires),
-                          pattern == app_id, group)
+                          pattern == app_id, group, entitlements.get("aps-environment", ""))
 
 
 def identity_hashes() -> set[str]:
@@ -86,7 +87,7 @@ def profiles(explicit: Path | None) -> list[Path]:
 
 
 def choose_profile(paths: list[Path], identities: set[str], bundle_id: str,
-                   team: str = "", device: str = "") -> SigningProfile:
+                   team: str = "", device: str = "", push: bool = False) -> SigningProfile:
     if not identities:
         raise ValueError("No valid Apple Development signing identity in Keychain. "
                          "Add your Apple Account in Xcode and create a development certificate.")
@@ -99,7 +100,7 @@ def choose_profile(paths: list[Path], identities: set[str], bundle_id: str,
             )
             candidate = eligible_profile(path, plistlib.loads(data), identities,
                                          bundle_id, team, device, now)
-            if candidate:
+            if candidate and (not push or (candidate.exact and candidate.aps_environment == "development")):
                 matches.append(candidate)
         except (subprocess.CalledProcessError, plistlib.InvalidFileException, ValueError, TypeError):
             continue
@@ -113,13 +114,18 @@ def choose_profile(paths: list[Path], identities: set[str], bundle_id: str,
     return max(matches, key=lambda p: (p.exact, p.expires, str(p.path)))
 
 
-def entitlements(profile: SigningProfile) -> dict:
+def entitlements(profile: SigningProfile, push: bool = False) -> dict:
     # Only request the application's required base entitlements; never
     # blindly copy the profile's complete capability allowlist.
-    return {"application-identifier": profile.application_id,
+    result = {"application-identifier": profile.application_id,
             "com.apple.developer.team-identifier": profile.team,
             "keychain-access-groups": [profile.keychain_group],
             "get-task-allow": True}
+    if push:
+        if not profile.exact or profile.aps_environment != "development":
+            raise ValueError("APNs requires an explicit Push-enabled development profile")
+        result["aps-environment"] = "development"
+    return result
 
 
 def nested_code(bundle: Path) -> list[Path]:
@@ -134,7 +140,7 @@ def nested_code(bundle: Path) -> list[Path]:
     return sorted(result, key=lambda p: (-len(p.parts), str(p)))
 
 
-def verify(bundle: Path, profile: SigningProfile) -> None:
+def verify(bundle: Path, profile: SigningProfile, push: bool = False) -> None:
     subprocess.run(["/usr/bin/codesign", "--verify", "--deep", "--strict",
                     "--verbose=2", str(bundle)], check=True)
     # Verify the actual leaf certificate, not just that a signature exists.
@@ -144,17 +150,19 @@ def verify(bundle: Path, profile: SigningProfile) -> None:
     signed = subprocess.check_output(["/usr/bin/codesign", "-d", "--entitlements",
                                       ":-", str(bundle)], stderr=subprocess.DEVNULL)
     actual = plistlib.loads(signed)
-    if any(actual.get(k) != v for k, v in entitlements(profile).items()):
+    expected = entitlements(profile, push)
+    if (any(actual.get(k) != v for k, v in expected.items())
+            or actual.get("aps-environment") != expected.get("aps-environment")):
         raise ValueError("Signed entitlements do not match the development profile")
 
 
-def sign_bundle(bundle: Path, profile: SigningProfile, ensure: bool = False) -> None:
+def sign_bundle(bundle: Path, profile: SigningProfile, ensure: bool = False, push: bool = False) -> None:
     embedded = bundle / "embedded.mobileprovision"
     if embedded.is_symlink():
         raise ValueError("Refusing a symlink provisioning destination")
     if ensure and embedded.is_file() and embedded.read_bytes() == profile.path.read_bytes():
         try:
-            verify(bundle, profile)
+            verify(bundle, profile, push)
             return
         except (subprocess.CalledProcessError, ValueError, plistlib.InvalidFileException):
             pass
@@ -165,10 +173,10 @@ def sign_bundle(bundle: Path, profile: SigningProfile, ensure: bool = False) -> 
         subprocess.run([*command, str(item)], check=True)
     with tempfile.TemporaryDirectory(prefix="genycaster-sign-") as tmp:
         entitlement_file = Path(tmp) / "development.plist"
-        entitlement_file.write_bytes(plistlib.dumps(entitlements(profile)))
+        entitlement_file.write_bytes(plistlib.dumps(entitlements(profile, push)))
         subprocess.run([*command, "--generate-entitlement-der", "--entitlements",
                         str(entitlement_file), str(bundle)], check=True)
-    verify(bundle, profile)
+    verify(bundle, profile, push)
 
 
 def main() -> None:
@@ -179,6 +187,7 @@ def main() -> None:
     parser.add_argument("--device", default="")
     parser.add_argument("--profile", type=Path)
     parser.add_argument("--ensure", action="store_true")
+    parser.add_argument("--push", action="store_true")
     args = parser.parse_args()
     try:
         if args.bundle.suffix != ".app" or not args.bundle.is_dir():
@@ -188,8 +197,8 @@ def main() -> None:
             raise ValueError("Only physical iPhoneOS bundles may use development signing")
         bundle_id = info["CFBundleIdentifier"]
         profile = choose_profile(profiles(args.profile), identity_hashes(), bundle_id,
-                                 args.team, args.device)
-        sign_bundle(args.bundle, profile, args.ensure)
+                                 args.team, args.device, args.push)
+        sign_bundle(args.bundle, profile, args.ensure, args.push)
         print("Genycaster iOS: development signature verified")
     except (OSError, ValueError, KeyError, subprocess.CalledProcessError) as error:
         parser.exit(1, f"Genycaster iOS signing: {error}\n")

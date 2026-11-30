@@ -61,4 +61,8 @@ include("${CMAKE_CURRENT_LIST_DIR}/LaunchScreen.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/AppIcon.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/FFmpeg.cmake")
 
+include("${CMAKE_CURRENT_LIST_DIR}/../ApplePush.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/DeviceSigning.cmake")
+if(GENYCASTER_ENABLE_APPLE_PUSH AND CMAKE_GENERATOR MATCHES "^Ninja( Multi-Config)?$" AND NOT GENYCASTER_IOS_SIGN_DEVICE)
+    message(FATAL_ERROR "Enable physical iOS signing to use APNs")
+endif()

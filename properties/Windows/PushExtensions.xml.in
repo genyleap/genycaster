@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Merge these extensions into the signed package's Application/Extensions.
+     This fragment is not a standalone package manifest. -->
+<Extensions xmlns:com="http://schemas.microsoft.com/appx/manifest/com/windows10"
+            xmlns:desktop="http://schemas.microsoft.com/appx/manifest/desktop/windows10">
+  <com:Extension Category="windows.comServer">
+    <com:ComServer>
+      <com:ExeServer Executable="Genycaster.exe" DisplayName="Genycaster push" Arguments="----WindowsAppRuntimePushServer:">
+        <com:Class Id="@GENYCASTER_WNS_APP_ID@" DisplayName="Genycaster WNS"/>
+      </com:ExeServer>
+      <com:ExeServer Executable="Genycaster.exe" DisplayName="Genycaster alerts" Arguments="----AppNotificationActivated:">
+        <com:Class Id="@GENYCASTER_WNS_TOAST_CLSID@" DisplayName="Genycaster alerts"/>
+      </com:ExeServer>
+    </com:ComServer>
+  </com:Extension>
+  <desktop:Extension Category="windows.toastNotificationActivation">
+    <desktop:ToastNotificationActivation ToastActivatorCLSID="@GENYCASTER_WNS_TOAST_CLSID@"/>
+  </desktop:Extension>
+</Extensions>

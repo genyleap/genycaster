@@ -50,6 +50,14 @@ namespace genycaster::push {
 
 enum class Disposition : int { ignore, proof, notify };
 enum class TokenStatus { success, denied, failed };
+enum class TokenFormat { opaque, wnsUri };
+[[nodiscard]] constexpr bool jsonSafeWnsUri(std::string_view token) noexcept
+{
+    return token.starts_with("https://") && token.size() <= 4096 &&
+        std::ranges::all_of(token, [](char c) {
+            return c >= '!' && c <= '~' && c != '"' && c != '\\';
+        });
+}
 
 class ReceiverPolicy final {
 public:
@@ -80,15 +88,15 @@ public:
         return m_active && generation == m_generation;
     }
     void complete(Generation generation, TokenStatus status, std::string_view token,
-                  std::int64_t rotation, Time now)
+                  std::int64_t rotation, Time now, TokenFormat format = TokenFormat::opaque)
     {
         if (!isCurrent(generation) || m_completed) return;
         m_completed = true;
         if (status == TokenStatus::denied) m_result = R"({"permission":"denied"})";
-        else if (status != TokenStatus::success || !endpointToken(token) || rotation < 0)
+        else if (status != TokenStatus::success || !(format == TokenFormat::wnsUri ? jsonSafeWnsUri(token) : endpointToken(token)) || rotation < 0)
             m_result = R"({"error":"registration_failed"})";
         else {
-            // endpointToken admits ASCII only, so this JSON needs no escaping.
+            // Both accepted formats admit JSON-safe ASCII only; the WNS adapter also checks the host.
             m_result = R"({"endpoint":")" + std::string(token) + R"(","permission":"granted"})";
             m_tokenReady = true;
             m_rotation = rotation;

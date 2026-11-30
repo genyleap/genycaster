@@ -35,6 +35,14 @@ namespace genycaster::push { using NativePushBridge = AndroidPushBridge; }
 #include "../platform/push/linux_push_bridge.hpp"
 #define GENYCASTER_NATIVE_PUSH 1
 namespace genycaster::push { using NativePushBridge = LinuxPushBridge; }
+#elif defined(Q_OS_DARWIN) && defined(GENYCASTER_APPLE_PUSH)
+#include "../platform/push/apple_push_bridge.hpp"
+#define GENYCASTER_NATIVE_PUSH 1
+namespace genycaster::push { using NativePushBridge = ApplePushBridge; }
+#elif defined(Q_OS_WIN) && defined(GENYCASTER_WINDOWS_PUSH)
+#include "../platform/push/windows_push_bridge.hpp"
+#define GENYCASTER_NATIVE_PUSH 1
+namespace genycaster::push { using NativePushBridge = WindowsPushBridge; }
 #endif
 
 #include "browser_auth.hpp"

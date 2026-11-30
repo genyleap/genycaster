@@ -72,8 +72,11 @@ bool LinuxPushBridge::bind(const QString& id)
     if(pendingCapability.isEmpty()||!subscriptionId(id.toStdString()))return false;
     const QJsonObject state{{QStringLiteral("id"),id},{QStringLiteral("origin"),configuredOrigin.toString()},
         {QStringLiteral("capability"),pendingCapability},{QStringLiteral("launcher"),launcher()}};
+    const auto previous=session::read(QStringLiteral("binding"));
     if(!session::valid(state)||!session::write(QStringLiteral("binding"),state))return false;
-    if(ensureReceiver())return true;
+    // A replaced binding must launch a successor even while the old agent
+    // is still releasing the singleton lock.
+    if(previous!=state ? QProcess::startDetached(helperPath(),{}) : ensureReceiver())return true;
     session::remove(QStringLiteral("binding"));
     return false;
 }

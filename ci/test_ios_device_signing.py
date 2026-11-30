@@ -48,6 +48,18 @@ class DeviceSigningTest(unittest.TestCase):
             "get-task-allow": True})
         self.assertFalse(profile.exact)
 
+    def test_push_requires_explicit_development_profile(self):
+        with self.assertRaises(ValueError):
+            module.entitlements(self.select(), True)
+        self.data["Entitlements"]["application-identifier"] = "PREFIX." + self.bundle
+        self.data["Entitlements"]["aps-environment"] = "development"
+        profile = self.select()
+        self.assertNotIn("aps-environment", module.entitlements(profile))
+        self.assertEqual(module.entitlements(profile, True)["aps-environment"], "development")
+        self.data["Entitlements"]["aps-environment"] = "production"
+        with self.assertRaises(ValueError):
+            module.entitlements(self.select(), True)
+
     def test_rejects_wrong_team_device_and_identity(self):
         self.assertIsNone(self.select(team="OTHER"))
         self.assertIsNone(self.select(device="OTHER"))
@@ -79,7 +91,7 @@ class DeviceSigningTest(unittest.TestCase):
                 self.assertEqual(run.call_args_list[1].args[0][-1], str(bundle))
                 self.assertIn("--generate-entitlement-der", run.call_args_list[1].args[0])
                 self.assertNotIn("--deep", run.call_args_list[1].args[0])
-                verify.assert_called_once_with(bundle, profile)
+                verify.assert_called_once_with(bundle, profile, False)
             self.assertEqual((bundle / "embedded.mobileprovision").read_bytes(), b"profile")
 
     def test_identity_selection_excludes_distribution(self):

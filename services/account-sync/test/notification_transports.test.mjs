@@ -39,7 +39,7 @@ test('FCM signs OAuth assertion, caches access token, uses data-only payload and
 });
 test('APNs signs ES256, sends generic alert only to configured topic and classifies invalidation',async()=>{
     const pair=generateKeyPairSync('ec',{namedCurve:'prime256v1'});
-    let status=200,reason,firstJwt;
+    let status=200,reason,firstJwt,expectedWake=wake;
     const adapter=createApnsAdapter({teamId:'TEAM123456',keyId:'KEY1234567',topic:'com.genyleap.genycaster',privateKey:pem(pair.privateKey),
         sandbox:true,request:async(origin,headers,body)=>{
             assert.equal(origin,'https://api.sandbox.push.apple.com');
@@ -49,13 +49,15 @@ test('APNs signs ES256, sends generic alert only to configured topic and classif
             assert.equal(decode(h).alg,'ES256');assert.equal(decode(p).iss,'TEAM123456');
             assert.ok(verify('sha256',Buffer.from(h+'.'+p),{key:pair.publicKey,dsaEncoding:'ieee-p1363'},Buffer.from(s,'base64url')));
             if(!firstJwt)firstJwt=raw;else assert.equal(raw,firstJwt);
-            assert.deepEqual(JSON.parse(body),{aps:{alert:{title:'Genycaster',body:'You have new activity.'}},...wake});
+            assert.deepEqual(JSON.parse(body),{aps:{alert:{title:'Genycaster',body:expectedWake.eventId?.startsWith('prove:')?'Verifying notification setup.':'You have new activity.'}},...expectedWake});
             return {status,reason};
         }});
     assert.equal(await adapter.send('ab'.repeat(32),wake),'delivered');
     status=410;reason='Unregistered';assert.equal(await adapter.send('ab'.repeat(32),wake),'expired');
     status=400;reason='BadDeviceToken';assert.equal(await adapter.send('ab'.repeat(32),wake),'terminal');
     status=503;assert.equal(await adapter.send('ab'.repeat(32),wake),'retry');
+    status=200;expectedWake={...wake,version:2,eventId:'prove:'+'A'.repeat(43)};
+    assert.equal(await adapter.send('ab'.repeat(32),expectedWake),'delivered');
 });
 test('Web Push validates actual EC keys, encrypts payload, rejects arbitrary origins and redirects',async()=>{
     const vapid=createECDH('prime256v1');vapid.generateKeys();
@@ -90,8 +92,8 @@ test('WNS uses configured Entra tenant, raw receipt and allowlisted channel only
         fetchImpl:async(url,opts)=>{
             assert.equal(opts.redirect,'error');
             if(url.startsWith('https://login.microsoftonline.com/')){
-                auth++;assert.equal(url,'https://login.microsoftonline.com/'+tenant+'/oauth2/token');
-                assert.equal(opts.body.get('resource'),'https://wns.windows.com/');
+                auth++;assert.equal(url,'https://login.microsoftonline.com/'+tenant+'/oauth2/v2.0/token');
+                assert.equal(opts.body.get('scope'),'https://wns.windows.com/.default');
                 return Response.json({access_token:'fixture-bearer-1234567890',expires_in:'3600'});
             }
             sends++;assert.equal(url,'https://db5.notify.windows.com/channel/example');
@@ -103,5 +105,6 @@ test('WNS uses configured Entra tenant, raw receipt and allowlisted channel only
     status=410;assert.equal(await adapter.send(endpoint,wake),'expired');
     status=503;assert.equal(await adapter.send(endpoint,wake),'retry');
     assert.equal(await adapter.send('https://db5.notify.windows.com.evil.test/a',wake),'terminal');
+    assert.equal(adapter.validate('https://db5.notify.windows.com/?token=example'),true);
     assert.equal(auth,1);assert.equal(sends,3);
 });

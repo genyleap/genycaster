@@ -21,6 +21,8 @@ add_custom_command(TARGET genycaster POST_BUILD
         -P "${CMAKE_SOURCE_DIR}/cmake/platform/macOS/configure.cmake"
     VERBATIM)
 
+include("${CMAKE_CURRENT_LIST_DIR}/../ApplePush.cmake")
+
 # For repeated local Ninja builds, use the same real signing identity.
 # CI signs its finalized bundle separately after macdeployqt.
 set(GENYCASTER_MACOS_LOCAL_SIGNING_IDENTITY "" CACHE STRING
@@ -64,10 +66,26 @@ if(GENYCASTER_MACOS_LOCAL_SIGNING_IDENTITY)
         message(FATAL_ERROR "Local stable Keychain identity requires a real signing certificate, not ad-hoc")
     endif()
     find_program(_genycasterCodesign codesign REQUIRED)
+    set(_genycasterSigningEntitlements "")
+    if(GENYCASTER_ENABLE_APPLE_PUSH)
+        set(GENYCASTER_MACOS_PUSH_PROFILE "" CACHE FILEPATH "APNs-enabled macOS provisioning profile")
+        if(NOT EXISTS "${GENYCASTER_MACOS_PUSH_PROFILE}")
+            message(FATAL_ERROR "APNs requires an explicit macOS provisioning profile")
+        endif()
+        add_custom_command(TARGET genycaster POST_BUILD
+            COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+                "${GENYCASTER_MACOS_PUSH_PROFILE}"
+                "$<TARGET_BUNDLE_DIR:genycaster>/Contents/embedded.provisionprofile" VERBATIM)
+        list(APPEND _genycasterSigningEntitlements --entitlements "${GENYCASTER_APPLE_PUSH_ENTITLEMENTS}")
+    endif()
     add_custom_command(TARGET genycaster POST_BUILD
-        COMMAND "${_genycasterCodesign}" --force
+        COMMAND "${_genycasterCodesign}" --force ${_genycasterSigningEntitlements}
             --sign "${GENYCASTER_MACOS_LOCAL_SIGNING_IDENTITY}"
             "$<TARGET_BUNDLE_DIR:genycaster>"
         COMMAND "${_genycasterCodesign}" --verify --strict "$<TARGET_BUNDLE_DIR:genycaster>"
         VERBATIM)
+endif()
+
+if(GENYCASTER_ENABLE_APPLE_PUSH AND NOT GENYCASTER_MACOS_LOCAL_SIGNING_IDENTITY AND NOT CMAKE_GENERATOR STREQUAL "Xcode")
+    message(FATAL_ERROR "APNs requires a real macOS signing identity")
 endif()

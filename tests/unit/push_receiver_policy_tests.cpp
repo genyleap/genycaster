@@ -30,6 +30,8 @@ int main()
     static_assert(!eventId("https://malicious.example/a"));
     static_assert(!endpointToken("abc"));
     static_assert(endpointToken(token));
+    static_assert(jsonSafeWnsUri("https://db5.notify.windows.com/?token=example"));
+    static_assert(!jsonSafeWnsUri(R"(https://db5.notify.windows.com/?token=bad")"));
     static_assert(activationAllowed(id, "social:123", id));
     static_assert(activationAllowed(id, "", id));
     static_assert(!activationAllowed(id, "prove:secret", id));
@@ -54,6 +56,15 @@ int main()
         "unknown notification kinds are rejected");
     require(cold.receive("2","inbox-wake",id,"prove:"+secret,id,"",true,now)==Disposition::ignore,
         "unsolicited challenge does not surface");
+
+    ReceiverPolicy windows;
+    const auto wnsAttempt=windows.begin();
+    constexpr auto wns="https://db5.notify.windows.com/?token=example";
+    windows.complete(wnsAttempt,TokenStatus::success,wns,0,now,TokenFormat::wnsUri);
+    require(windows.takeToken().find(wns)!=std::string::npos,"WNS channel can enter common registration");
+    require(windows.receive("2","inbox-wake",other,"prove:"+secret,"","",true,now)==Disposition::proof,
+        "WNS uses the same endpoint proof gate");
+    windows.cancel();
 
     ReceiverPolicy state;
     const auto old=state.begin();

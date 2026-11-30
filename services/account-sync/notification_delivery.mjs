@@ -72,7 +72,7 @@ export function createDeliveryStore(pool,cipher,{buzzReady=false,proofReady=fals
     return {
         async beginProof(owner,sessionHash,input,validateEndpoint) {
             const sub=normalizeSubscription(input);
-            if(!proofReady||!validOwner(owner)||!['fcm','webpush'].includes(sub.transport)
+            if(!proofReady||!validOwner(owner)||!['fcm','webpush','apns','wns'].includes(sub.transport)
                 ||validateEndpoint(sub.transport,sub.endpoint)!==true)
                 throw Error('transport_unavailable');
             const id=randomUUID(),secret=randomBytes(32).toString('base64url');
