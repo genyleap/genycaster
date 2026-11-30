@@ -27,6 +27,30 @@ test('source is fixed to configured protocol and paginates only a bounded fresh 
     assert.equal(result.events.length,1);assert.deepEqual(result.badgeTimes,[time*1000]);assert.equal(result.covered,true);assert.equal(calls.length,2);
     assert.match(calls[1],/cursor=next/);
 });
+test('HyperSnap previews are bound to the native issuer and cannot read an equal Farcaster FID',async()=>{
+    const native={...owner,issuer:'hypersnap:native-registry',subject:'hypersnap:42'};
+    let reads=0;
+    const source=createIndexedNotificationSource({network:'hypersnap',issuer:native.issuer,
+        origin:'https://hypersnap.example.test',now:()=>now,fetchImpl:async(url,options)=>{
+            reads++;
+            assert.equal(url.origin,'https://hypersnap.example.test');
+            assert.equal(url.searchParams.get('fid'),'42');
+            assert.equal(options.redirect,'error');
+            return Response.json({notifications:[
+                {type:'reply',timestamp:time,user:{fid:7,display_name:'Alice'},cast:{hash,author:{fid:7},text:'Hello'}},
+                {type:'like',timestamp:time,cast:{hash,author:{fid:42},text:'Original post'},reactions:[{user:{fid:8}},{user:{fid:7}}]}
+            ]});
+        }});
+    await assert.rejects(source.read(owner),/principal/);
+    await assert.rejects(source.read({...native,subject:owner.subject}),/principal/);
+    await assert.rejects(source.read({...native,issuer:owner.issuer}),/principal/);
+    assert.equal(reads,0);
+    const result=await source.read(native);
+    assert.equal(reads,1);
+    assert.equal(result.covered,true);
+    assert.deepEqual(result.events.find(e=>e.kind==='reply').preview,{actor:'Alice',text:'Hello'});
+    assert.equal(result.events.find(e=>e.kind==='reaction').preview,undefined);
+});
 test('ingestion scopes enrollment and respects cancellation',async()=>{
     const controller=new AbortController(),events=[];
     const store={sourceOwners:async()=>[owner],ingest:async(o,source,cursor,next,rows)=>{
