@@ -5511,6 +5511,70 @@ void connectRuntime(
     });
 #endif
 
+#if FARCASTER_HAS_HYPERSNAP_PROVIDER
+    auto mentionRequest = std::make_shared<std::optional<application::read::async_gateway::Request>>();
+    QObject::connect(&bridge, &PresentationBridge::mentionSuggestionsCancelled, &bridge,
+        [mentionRequest] {
+            if (*mentionRequest) (*mentionRequest)->cancel();
+            mentionRequest->reset();
+        });
+    QObject::connect(&bridge, &PresentationBridge::mentionSuggestionsRequested, &bridge,
+        [&bridge, runtime, mentionRequest](const QString& query, qulonglong generation, bool nativeAccount) {
+            auto* gateway = nativeAccount ? runtime->asyncGateway.get() : runtime->farcasterReadGateway.get();
+            if (!gateway) gateway = runtime->asyncGateway.get();
+            if (!gateway) { bridge.applyMentionSuggestions(generation, {}); return; }
+            auto request = gateway->search({.text = query.toStdString(), .limit = 8},
+                [guard = QPointer<PresentationBridge>(&bridge), generation, nativeAccount](auto result) {
+                    if (!guard) return;
+                    QMetaObject::invokeMethod(guard.data(), [guard, generation, nativeAccount, result = std::move(result)]() mutable {
+                        if (!guard || guard->nativeCustodyAccount() != nativeAccount) return;
+                        QVariantList rows;
+                        if (result) {
+                            for (const auto& profile : result->profiles) {
+                                const auto fid = profile.fid.value;
+                                if (!fid || (fid >= (1ULL << 32)) != nativeAccount) continue;
+                                auto row = profilePresentation(&profile);
+                                if (row.value(QStringLiteral("username")).toString().isEmpty()) {
+                                    if (!nativeAccount) continue;
+                                    row.insert(QStringLiteral("username"), QString::number(fid));
+                                }
+                                rows.push_back(std::move(row));
+                            }
+                        }
+                        guard->applyMentionSuggestions(generation, std::move(rows));
+                    }, Qt::QueuedConnection);
+                });
+            if (request) *mentionRequest = std::move(*request);
+            else bridge.applyMentionSuggestions(generation, {});
+        });
+    auto permalinkRequest = std::make_shared<std::optional<application::read::async_gateway::Request>>();
+    QObject::connect(&bridge, &PresentationBridge::castPermalinkRequested, &bridge,
+        [&bridge, runtime, permalinkRequest](const QString& url, const QString& prefix, qulonglong generation) {
+            if (*permalinkRequest) (*permalinkRequest)->cancel();
+            permalinkRequest->reset();
+            auto* gateway = runtime->farcasterReadGateway.get();
+            if (!gateway) gateway = runtime->asyncGateway.get();
+            if (!gateway) { bridge.completeCastPermalink(generation, prefix, {}); return; }
+            auto request = gateway->castByPermalink(url.toStdString(),
+                [guard = QPointer<PresentationBridge>(&bridge), prefix, generation](auto result) {
+                    if (!guard) return;
+                    const auto hash = result && result->author.value < (1ULL << 32) ? QString::fromStdString(result->id.value) : QString{};
+                    QMetaObject::invokeMethod(guard.data(), [guard, generation, prefix, hash] {
+                        if (guard) guard->completeCastPermalink(generation, prefix, hash);
+                    }, Qt::QueuedConnection);
+                });
+            if (request) *permalinkRequest = std::move(*request);
+            else bridge.completeCastPermalink(generation, prefix, {});
+        });
+#else
+    QObject::connect(&bridge, &PresentationBridge::mentionSuggestionsRequested, &bridge,
+        [&bridge](const QString&, qulonglong generation, bool) { bridge.applyMentionSuggestions(generation, {}); });
+    QObject::connect(&bridge, &PresentationBridge::castPermalinkRequested, &bridge,
+        [&bridge](const QString&, const QString& prefix, qulonglong generation) {
+            bridge.completeCastPermalink(generation, prefix, {});
+        });
+#endif
+
     QObject::connect(&bridge, &PresentationBridge::searchSuggestionsCancelled, &bridge,
         [runtime] { runtime->cancelSearchRequest(); });
     QObject::connect(&bridge, &PresentationBridge::searchSuggestionsRequested, &bridge,

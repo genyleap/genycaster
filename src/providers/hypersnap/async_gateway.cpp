@@ -1020,6 +1020,25 @@ foundation::result::Result<AppRequest> AsyncGateway::cast(
     return applicationRequest(group);
 }
 
+foundation::result::Result<AppRequest> AsyncGateway::castByPermalink(
+    std::string url, application::read::async_gateway::CastCompletion completion)
+{
+    if (url.empty() || !completion)
+        return std::unexpected(makeError(ErrorCode::InvalidArgument, "Permalink and completion are required."));
+    auto group = std::make_shared<Group>();
+    auto operation = m_client.getJson(
+        "/v2/farcaster/cast", {{"identifier", std::move(url)}, {"type", "url"}},
+        [group, completion = std::move(completion)](foundation::result::Result<std::string> body) mutable {
+            if (group->cancelled.load(std::memory_order_acquire)) return;
+            if (!body) completion(std::unexpected(std::move(body.error())));
+            else completion(codec::decodeCast(*body));
+        }, request::GetOptions{.timeout = std::chrono::milliseconds{8'000}},
+        transport::async_http::Priority::Interactive);
+    if (!operation) return std::unexpected(std::move(operation.error()));
+    group->add(std::move(*operation));
+    return applicationRequest(group);
+}
+
 foundation::result::Result<AppRequest> AsyncGateway::recentFeed(
     application::read::model::FeedQuery query,
     application::read::async_gateway::FeedCompletion completion,

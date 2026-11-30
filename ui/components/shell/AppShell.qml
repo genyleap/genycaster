@@ -1740,6 +1740,10 @@ Item {
                 root.pendingReturnShellRoute === "notifications")
             return
         }
+        if (presentationBridge.openSharedLink(target)) {
+            root.shellRoute = ""
+            return
+        }
         presentationBridge.openExternalUrl(target)
     }
 

@@ -218,6 +218,35 @@ QString inlinesPlainText(const std::vector<RichInline>& inlines)
     return QString::fromUtf8(farcaster::domain::rich::inlinePlainText(inlines));
 }
 
+// Preserve complete semantic spans outside a UTF-16 editing range.
+void appendInlineRange(std::vector<RichInline>& output,
+                       const std::vector<RichInline>& source,
+                       qsizetype first, qsizetype last)
+{
+    qsizetype offset = 0;
+    for (const auto& span : source) {
+        const auto visible = inlinesPlainText({span});
+        const auto end = offset + visible.size();
+        const auto lo = std::max(first, offset);
+        const auto hi = std::min(last, end);
+        if (lo < hi) {
+            if (lo == offset && hi == end) {
+                output.push_back(span);
+            } else {
+                const auto text = visible.mid(lo - offset, hi - lo).toUtf8().toStdString();
+                if (span.kind == InlineKind::Mention) {
+                    output.push_back(RichInline{.kind = InlineKind::Text, .text = text});
+                } else {
+                    auto copy = span;
+                    copy.text = text;
+                    output.push_back(std::move(copy));
+                }
+            }
+        }
+        offset = end;
+    }
+}
+
 QJsonObject blockToJson(const RichBlock& block)
 {
     QJsonObject object{
@@ -1128,6 +1157,32 @@ bool RichComposerController::setBlockText(const int index, const QString& text)
     return true;
 }
 
+bool RichComposerController::setBlockPlainEditorText(const int index, const QString& text)
+{
+    if (index < 0 || static_cast<std::size_t>(index) >= m_impl->document.blocks.size()) return false;
+    auto* inlines = editableInlines(m_impl->document.blocks[static_cast<std::size_t>(index)]);
+    if (!inlines) return setBlockText(index, text);
+    const auto previous = inlinesPlainText(*inlines);
+    if (previous == text) return true;
+    qsizetype prefix = 0;
+    while (prefix < previous.size() && prefix < text.size() && previous[prefix] == text[prefix]) ++prefix;
+    if (prefix > 0 && previous[prefix - 1].isHighSurrogate()) --prefix;
+    qsizetype suffix = 0;
+    while (suffix < previous.size() - prefix && suffix < text.size() - prefix
+           && previous[previous.size() - suffix - 1] == text[text.size() - suffix - 1]) ++suffix;
+    if (suffix > 0 && previous[previous.size() - suffix].isLowSurrogate()) --suffix;
+    std::vector<RichInline> next;
+    appendInlineRange(next, *inlines, 0, prefix);
+    const auto middle = text.mid(prefix, text.size() - prefix - suffix);
+    if (!middle.isEmpty()) next.push_back(RichInline{.kind = InlineKind::Text, .text = middle.toUtf8().toStdString()});
+    appendInlineRange(next, *inlines, previous.size() - suffix, previous.size());
+    if (next.empty()) next.push_back(RichInline{.kind = InlineKind::Text, .text = {}});
+    m_impl->pushHistory();
+    *inlines = std::move(next);
+    m_impl->syncMarkdownFromDocument(); m_impl->rebuild(); m_impl->markDirty();
+    return true;
+}
+
 bool RichComposerController::setBlockFormattedText(const int index, const QString& formattedText)
 {
     if (index < 0 || static_cast<std::size_t>(index) >= m_impl->document.blocks.size()) return false;
@@ -1157,18 +1212,26 @@ bool RichComposerController::setBlockFormattedText(const int index, const QStrin
                 const QUrl href{format.anchorHref()};
                 if (href.scheme() == QStringLiteral("genycaster-mention")) {
                     bool ok = false;
-                    const auto fidValue = href.host().toULongLong(&ok);
-                    const QString username = QUrl::fromPercentEncoding(
-                        href.path().mid(1).toUtf8()).remove(QChar{'@'});
-                    if (ok && fidValue > 0U && !username.isEmpty()) {
+                    QString raw = format.anchorHref().mid(QStringLiteral("genycaster-mention://").size());
+                    if (raw.startsWith(QStringLiteral("fid/"))) raw.remove(0, 4);
+                    const auto slash = raw.indexOf(QChar{'/'});
+                    const auto fidValue = slash > 0 ? raw.left(slash).toULongLong(&ok) : 0U;
+                    const QString username = QUrl::fromPercentEncoding(raw.mid(slash + 1).toUtf8());
+                    const QString label = QStringLiteral("@") + username;
+                    if (ok && fidValue > 0U && !username.isEmpty()
+                        && (visible == label || (visible.startsWith(label)
+                            && visible.size() > label.size() && visible[label.size()].isSpace()))) {
                         next.push_back(RichInline{
                             .kind = InlineKind::Mention,
-                            .text = utf8,
+                            .text = label.toUtf8().toStdString(),
                             .fid = farcaster::domain::identity::Fid{static_cast<std::uint64_t>(fidValue)},
                             .username = username.toUtf8().toStdString(),
                         });
+                        appendPlain(visible.mid(label.size()).toUtf8().toStdString());
                         continue;
                     }
+                    appendPlain(utf8);
+                    continue;
                 }
                 const auto target = farcaster::application::rich::safeLinkTarget(
                     format.anchorHref().toUtf8().toStdString());
@@ -1584,9 +1647,9 @@ bool RichComposerController::insertManagedMedia(
 
 bool RichComposerController::resolveMention(
     const int blockIndex, const int selectionStart, const int selectionLength, const qulonglong fid,
-    const QString& username, const QString& displayName)
+    const QString& username, const QString& displayName, const bool appendSeparator)
 {
-    if (fid == 0U || blockIndex < 0 || static_cast<std::size_t>(blockIndex) >= m_impl->document.blocks.size() || selectionLength <= 0) return false;
+    if (username.isEmpty() || fid == 0U || blockIndex < 0 || static_cast<std::size_t>(blockIndex) >= m_impl->document.blocks.size() || selectionLength <= 0) return false;
     auto& block = m_impl->document.blocks[static_cast<std::size_t>(blockIndex)];
     auto* inlines = editableInlines(block);
     if (!inlines) return false;
@@ -1596,10 +1659,9 @@ bool RichComposerController::resolveMention(
     const auto selectionLengthValue = static_cast<qsizetype>(selectionLength);
     if (selectionStartIndex > plain.size() || selectionLengthValue > plain.size() - selectionStartIndex) return false;
     m_impl->pushHistory();
-    const auto before = plain.left(selectionStartIndex);
-    const auto after = plain.mid(selectionStartIndex + selectionLengthValue);
+    const auto end = selectionStartIndex + selectionLengthValue;
     std::vector<RichInline> next{};
-    if (!before.isEmpty()) next.push_back(RichInline{.kind = InlineKind::Text, .text = before.toUtf8().toStdString()});
+    appendInlineRange(next, *inlines, 0, selectionStartIndex);
     next.push_back(RichInline{
         .kind = InlineKind::Mention,
         .text = QStringLiteral("@%1").arg(username).toUtf8().toStdString(),
@@ -1607,7 +1669,9 @@ bool RichComposerController::resolveMention(
         .username = username.toUtf8().toStdString(),
         .displayName = displayName.toUtf8().toStdString(),
     });
-    if (!after.isEmpty()) next.push_back(RichInline{.kind = InlineKind::Text, .text = after.toUtf8().toStdString()});
+    if (appendSeparator && (end == plain.size() || !plain[end].isSpace()))
+        next.push_back(RichInline{.kind = InlineKind::Text, .text = " "});
+    appendInlineRange(next, *inlines, end, plain.size());
     *inlines = std::move(next);
     m_impl->syncMarkdownFromDocument(); m_impl->rebuild(); m_impl->markDirty();
     return true;

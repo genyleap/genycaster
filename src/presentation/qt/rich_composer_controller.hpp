@@ -129,6 +129,7 @@ public:
 
     /** @brief Replaces one editable text/list/code block while keeping AST as source of truth. */
     Q_INVOKABLE bool setBlockText(int index, const QString& text);
+    Q_INVOKABLE bool setBlockPlainEditorText(int index, const QString& text);
 
     /** @brief Reconstructs a bounded semantic inline AST from Qt RichText editor output. */
     Q_INVOKABLE bool setBlockFormattedText(int index, const QString& formattedText);
@@ -170,7 +171,7 @@ public:
     /** @brief Converts a textual @mention selection into a resolved semantic mention node. */
     Q_INVOKABLE bool resolveMention(
         int blockIndex, int selectionStart, int selectionLength, qulonglong fid,
-        const QString& username, const QString& displayName = {});
+        const QString& username, const QString& displayName = {}, bool appendSeparator = false);
 
     /** @brief Returns native semantic syntax tokens; QML supplies only presentation colors. */
     Q_INVOKABLE QVariantList highlightTokens(const QString& source, const QString& language) const;

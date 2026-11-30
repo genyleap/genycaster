@@ -100,5 +100,22 @@ int main(int argc, char** argv)
         return 18;
     editor.clearCurrentContent(false);
     if (editor.pendingManagedAssetCleanup().contains(publishedToken)) return 19;
+    // Mention positions are UTF-8 byte offsets, not QTextDocument indices.
+    editor.newDocument();
+    const QString first = QStringLiteral("سلام @alice");
+    if (!editor.setBlockText(0, first)
+        || !editor.resolveMention(0, first.indexOf(QChar{'@'}), 6, 77, QStringLiteral("alice"), {}, true)) return 20;
+    if (editor.mentionFids().size() != 1 || editor.mentionFids().first().toULongLong() != 77
+        || editor.mentionPositions().first().toInt() != QStringLiteral("سلام ").toUtf8().size()) return 21;
+    const QString second = QStringLiteral("سلام @alice @bob");
+    if (!editor.setBlockPlainEditorText(0, second)
+        || !editor.resolveMention(0, second.lastIndexOf(QChar{'@'}), 4, 88, QStringLiteral("bob"), {}, true)) return 22;
+    if (editor.mentionFids().size() != 2 || editor.mentionFids().last().toULongLong() != 88) return 23;
+    if (!editor.setBlockPlainEditorText(0, QStringLiteral("سلام @alic @bob "))
+        || editor.mentionFids().size() != 1 || editor.mentionFids().first().toULongLong() != 88) return 24;
+    if (!editor.setBlockFormattedText(0, QStringLiteral("<a href='genycaster-mention://77/alice'>@alice</a>"))
+        || editor.mentionFids().size() != 1 || editor.mentionFids().first().toULongLong() != 77) return 25;
+    if (!editor.setBlockFormattedText(0, QStringLiteral("<a href='genycaster-mention://77/alice'>@alic</a>"))
+        || !editor.mentionFids().isEmpty()) return 26;
     return 0;
 }

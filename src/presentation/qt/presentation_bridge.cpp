@@ -1581,6 +1581,7 @@ int PresentationBridge::pendingNewPostCount() const noexcept { return static_cas
 
 void PresentationBridge::beginIntent(QString status)
 {
+    ++m_permalinkGeneration;
     m_hasReadActivity = true;
     m_isBusy = true;
     // Starting a cache read/recovery attempt is not evidence of recovery.
@@ -1684,6 +1685,7 @@ void PresentationBridge::openSearchQuery(const QString& query)
         return;
     }
 
+    if (openSharedLink(canonical)) return;
     if (canonical.startsWith(QStringLiteral("http://"), Qt::CaseInsensitive) ||
         canonical.startsWith(QStringLiteral("https://"), Qt::CaseInsensitive)) {
         const QUrl url{canonical};
@@ -1695,11 +1697,9 @@ void PresentationBridge::openSearchQuery(const QString& query)
             openChannel(segments[2]);
             return;
         }
-        if ((host == QStringLiteral("farcaster.xyz") || host.endsWith(QStringLiteral(".farcaster.xyz"))) &&
-            !segments.isEmpty() && !segments[0].startsWith(QLatin1Char('~'))) {
-            openProfileUsername(segments[0]);
-            return;
-        }
+        m_errorText = tr("This link is not a supported content address.");
+        emit stateChanged();
+        return;
     }
 
     if (canonical.startsWith(QLatin1Char('@'))) {
@@ -1726,6 +1726,33 @@ void PresentationBridge::openSearchQuery(const QString& query)
     }
 
     openProfileUsername(canonical);
+}
+
+void PresentationBridge::requestMentionSuggestions(const QString& query)
+{
+    clearMentionSuggestions();
+    const auto text = query.trimmed();
+    if (text.isEmpty() || text.size() > 64 || !m_isAuthenticated) return;
+    m_mentionSearchBusy = true;
+    emit mentionSuggestionsChanged();
+    emit mentionSuggestionsRequested(text, m_mentionGeneration, nativeCustodyAccount());
+}
+
+void PresentationBridge::clearMentionSuggestions()
+{
+    ++m_mentionGeneration;
+    m_mentionSuggestions.clear();
+    m_mentionSearchBusy = false;
+    emit mentionSuggestionsCancelled();
+    emit mentionSuggestionsChanged();
+}
+
+void PresentationBridge::applyMentionSuggestions(qulonglong generation, QVariantList results)
+{
+    if (generation != m_mentionGeneration || !m_isAuthenticated) return;
+    m_mentionSuggestions = std::move(results);
+    m_mentionSearchBusy = false;
+    emit mentionSuggestionsChanged();
 }
 
 void PresentationBridge::requestSearchSuggestions(const QString& query)
@@ -1865,6 +1892,7 @@ void PresentationBridge::rememberDetailLocation()
 
 void PresentationBridge::clearDetailHistory()
 {
+    ++m_permalinkGeneration;
     m_detailHistory.clear();
     m_discardNextDetailOrigin = true;
 }
@@ -3330,21 +3358,67 @@ bool PresentationBridge::openSharedLink(const QString& input)
         openCast(hash);
         return true;
     }
-    if (url.scheme() == QStringLiteral("https")
-        && url.host() == QStringLiteral("farcaster.xyz")) {
+    const auto host = url.host();
+    const bool farcasterWeb = host == QStringLiteral("farcaster.xyz")
+        || host == QStringLiteral("www.farcaster.xyz")
+        || host == QStringLiteral("warpcast.com")
+        || host == QStringLiteral("www.warpcast.com");
+    if (url.scheme() == QStringLiteral("https") && url.port(443) == 443 && farcasterWeb) {
         const QStringList parts = url.path().split(QLatin1Char('/'), Qt::SkipEmptyParts);
         if (parts.size() == 1 && !shareUsername(parts.first()).isEmpty()) {
             openProfileUsername(parts.first());
             return true;
         }
-        if (parts.size() == 2 && !shareUsername(parts.first()).isEmpty()) {
-            const QString hash = shareHash(parts.last());
+        if (parts.size() == 3 && parts[0] == QStringLiteral("~")
+            && parts[1] == QStringLiteral("conversations")) {
+            const auto hash = shareHash(parts.last());
             if (hash.isEmpty()) return false;
             openCast(hash);
             return true;
         }
+        if (parts.size() == 2 && !shareUsername(parts.first()).isEmpty()) {
+            const QString hash = shareHash(parts.last());
+            if (!hash.isEmpty()) {
+                openCast(hash);
+                return true;
+            }
+            static const QRegularExpression shortHash{QStringLiteral("^0x[0-9a-fA-F]{8,39}$")};
+            if (!shortHash.match(parts.last()).hasMatch()) return false;
+            beginIntent(tr("Resolving cast link…"));
+            const auto permalink = QStringLiteral("https://warpcast.com/") + parts.first()
+                + QLatin1Char('/') + parts.last().toLower();
+            emit castPermalinkRequested(permalink, parts.last().toLower(), m_permalinkGeneration);
+            return true;
+        }
+    }
+    if (url.scheme() == QStringLiteral("quorummobile") && host == QStringLiteral("feed")) {
+        const auto hash = shareHash(QUrlQuery{url}.queryItemValue(QStringLiteral("castHashPrefix")));
+        if (hash.isEmpty()) return false;
+        openCast(hash);
+        return true;
     }
     return false;
+}
+
+void PresentationBridge::completeCastPermalink(qulonglong generation, const QString& prefix, const QString& hash)
+{
+    if (generation != m_permalinkGeneration) return;
+    const auto canonical = shareHash(hash);
+    if (canonical.isEmpty() || !canonical.startsWith(prefix, Qt::CaseInsensitive)) {
+        m_isBusy = false;
+        m_errorText = tr("Unable to resolve this cast link.");
+        m_statusText.clear();
+        emit stateChanged();
+        return;
+    }
+    if (m_activeView == QStringLiteral("cast")
+        && m_currentCastId.compare(canonical, Qt::CaseInsensitive) == 0) {
+        m_isBusy = false;
+        m_statusText.clear();
+        emit stateChanged();
+        return;
+    }
+    openCast(canonical);
 }
 
 QString PresentationBridge::contextualReactionIcon(const QString& text) const

@@ -106,6 +106,8 @@ class PresentationBridge final : public QObject {
     Q_PROPERTY(QVariantList bookmarkedCasts READ bookmarkedCasts NOTIFY bookmarksChanged)
     Q_PROPERTY(QVariantList topicPreviewCasts READ topicPreviewCasts NOTIFY topicPreviewCastsChanged)
     Q_PROPERTY(QVariantList searchResults READ searchResults NOTIFY searchChanged)
+    Q_PROPERTY(QVariantList mentionSuggestions READ mentionSuggestions NOTIFY mentionSuggestionsChanged)
+    Q_PROPERTY(bool mentionSearchBusy READ mentionSearchBusy NOTIFY mentionSuggestionsChanged)
     Q_PROPERTY(bool searchBusy READ searchBusy NOTIFY searchChanged)
     Q_PROPERTY(QString searchErrorText READ searchErrorText NOTIFY searchChanged)
     Q_PROPERTY(QVariantList notificationRows READ notificationRows NOTIFY notificationsChanged)
@@ -280,6 +282,12 @@ public:
 
     /** @brief Clears suggestions and cancels the active interactive search request. */
     Q_INVOKABLE void clearSearchSuggestions();
+    Q_INVOKABLE void requestMentionSuggestions(const QString& query);
+    Q_INVOKABLE void clearMentionSuggestions();
+    [[nodiscard]] QVariantList mentionSuggestions() const { return m_mentionSuggestions; }
+    [[nodiscard]] bool mentionSearchBusy() const noexcept { return m_mentionSearchBusy; }
+    void applyMentionSuggestions(qulonglong generation, QVariantList results);
+    void completeCastPermalink(qulonglong generation, const QString& prefix, const QString& hash);
 
     /** @brief Opens the signed-in viewer's in-app Farcaster notifications. */
     Q_INVOKABLE void openNotifications();
@@ -692,6 +700,10 @@ signals:
     void profileUsernameRequested(QString username, bool allowRecoveryProbe);
     void searchSuggestionsRequested(QString query);
     void searchSuggestionsCancelled();
+    void mentionSuggestionsChanged();
+    void mentionSuggestionsRequested(QString query, qulonglong generation, bool nativeAccount);
+    void mentionSuggestionsCancelled();
+    void castPermalinkRequested(QString url, QString prefix, qulonglong generation);
     void notificationsRequested(QString continuation, bool allowRecoveryProbe);
     void notificationBadgeRequested(bool allowRecoveryProbe);
     void notificationSeenAtChanged(qulonglong accountFid, qlonglong observedAtMs);
@@ -915,6 +927,10 @@ private:
     // A late cache-first snapshot must never erase an already resolved quote.
     QHash<QString, QVariantMap> m_referencedPreviewCache{};
     QVariantList m_searchResults{};
+    QVariantList m_mentionSuggestions{};
+    bool m_mentionSearchBusy{false};
+    qulonglong m_mentionGeneration{0};
+    qulonglong m_permalinkGeneration{0};
     QString m_searchQuery{};
     QString m_searchErrorText{};
     bool m_searchBusy{false};

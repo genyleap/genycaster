@@ -6,6 +6,7 @@ import "StickerCatalog.js" as StickerCatalog
 
 Item {
     id: root
+    property var mentionKeyHandler: null
     property int activeBlockIndex: -1
     property var activeEditor: null
     property string activeEditorKind: "formatted"
@@ -54,11 +55,11 @@ Item {
             else if (span.kind === "link" && span.target) html += "<a href='" + root.escapeHtml(span.target) + "' style='color:" + Theme.accent + ";text-decoration:none'>" + body + "</a>"
             else if (span.kind === "mention" && Number(span.fid || 0) > 0) {
                 const username = encodeURIComponent(String(span.username || ""))
-                html += "<a href='genycaster-mention://" + Number(span.fid) + "/" + username + "' style='color:" + Theme.accent + ";text-decoration:none'>" + body + "</a>"
+                html += "<a href='genycaster-mention://fid/" + Number(span.fid) + "/" + username + "' style='color:" + Theme.accent + ";text-decoration:none'>" + body + "</a>"
             } else if (span.kind === "mention") html += "<span style='color:" + Theme.accent + "'>" + body + "</span>"
             else html += body
         }
-        return html
+        return html.replace(/ $/, "&nbsp;")
     }
 
     function insertTextAtCursor(value) {
@@ -513,6 +514,10 @@ Item {
                     }
                 }
                 Keys.onPressed: event => {
+                    if (root.mentionKeyHandler && root.mentionKeyHandler(event)) {
+                        event.accepted = true
+                        return
+                    }
                     const modifier = (event.modifiers & Qt.ControlModifier) || (event.modifiers & Qt.MetaModifier)
                     if (!modifier) return
                     if (event.key === Qt.Key_B && selectionStart !== selectionEnd) {

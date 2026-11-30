@@ -17,6 +17,111 @@ GenyDrawer {
         onUpgradeRequested: root.proRequested()
     }
 
+    readonly property var mentionEditor: root.editorMode !== "visual" ? null
+        : (root.compact ? mobilePlainEditor : visualEditor.formattingEditor)
+    property string mentionQuery: ""
+    property bool mentionApplying: false
+    property int mentionIndex: 0
+
+    function mobileDocumentText() {
+        const blocks = richComposer.blocks
+        return blocks.length && blocks[0].text !== undefined
+            ? String(blocks[0].text) : richComposer.safeText
+    }
+    function currentMentionToken() {
+        const editor = root.mentionEditor
+        if (!root.opened || !editor || !editor.editingFocus || editor.preeditText.length
+                || editor.selectionStart !== editor.selectionEnd) return null
+        const cursor = editor.cursorPosition
+        const before = editor.getText(0, cursor)
+        const match = /(^|[\s(\[{])@([A-Za-z0-9_.-]{0,64})$/.exec(before)
+        if (!match) return null
+        const after = editor.getText(cursor, editor.length)
+        const suffix = /^[A-Za-z0-9_.-]*/.exec(after)[0]
+        return { start: cursor - match[2].length - 1,
+                 length: match[2].length + 1 + suffix.length, query: match[2] }
+    }
+    function clearMentionLookup() {
+        if (mentionDebounce) mentionDebounce.stop()
+        root.mentionQuery = ""
+        if (mentionPopup) mentionPopup.close()
+        presentationBridge.clearMentionSuggestions()
+    }
+    function updateMentionLookup() {
+        if (root.mentionApplying) return
+        const token = root.currentMentionToken()
+        if (!token || !token.query.length) {
+            if (root.mentionQuery.length || mentionPopup.opened) root.clearMentionLookup()
+            return
+        }
+        if (token.query === root.mentionQuery) return
+        root.mentionQuery = token.query
+        root.mentionIndex = 0
+        presentationBridge.clearMentionSuggestions()
+        mentionPopup.open()
+        mentionDebounce.restart()
+    }
+    function chooseMention(row) {
+        const token = root.currentMentionToken()
+        const editor = root.mentionEditor
+        if (!token || token.query !== root.mentionQuery || !row || !row.username) return
+        root.mentionApplying = true
+        const block = root.compact ? 0 : visualEditor.activeBlockIndex
+        const committed = root.compact
+            ? richComposer.setBlockPlainEditorText(0, editor.text)
+            : visualEditor.commitActiveEditor()
+        if (committed && richComposer.resolveMention(block, token.start, token.length,
+                Number(row.fid), String(row.username), String(row.displayName || ""), true)) {
+            const updated = richComposer.blocks[block]
+            editor.text = root.compact ? String(updated.text) : visualEditor.formattedMarkup(updated)
+            editor.cursorPosition = Math.min(editor.length, token.start + String(row.username).length + 2)
+            editor.focusEditing()
+        }
+        root.clearMentionLookup()
+        root.mentionApplying = false
+    }
+    function handleMentionKey(event) {
+        if (!mentionPopup.opened) return false
+        const count = presentationBridge.mentionSuggestions.length
+        if (event.key === Qt.Key_Escape) { root.clearMentionLookup(); return true }
+        if (event.key === Qt.Key_Down && count) {
+            root.mentionIndex = (root.mentionIndex + 1) % count
+            return true
+        }
+        if (event.key === Qt.Key_Up && count) {
+            root.mentionIndex = (root.mentionIndex + count - 1) % count
+            return true
+        }
+        if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter || event.key === Qt.Key_Tab) && count) {
+            root.chooseMention(presentationBridge.mentionSuggestions[root.mentionIndex])
+            return true
+        }
+        return false
+    }
+    onMentionEditorChanged: root.clearMentionLookup()
+    Connections {
+        target: presentationBridge
+        function onAuthenticationStateChanged() { root.clearMentionLookup() }
+    }
+    Connections {
+        target: root.mentionEditor
+        function onTextChanged() { root.updateMentionLookup() }
+        function onCursorPositionChanged() { root.updateMentionLookup() }
+        function onEditingFocusChanged() {
+            if (root.mentionEditor && root.mentionEditor.editingFocus) root.updateMentionLookup()
+            else if (!root.mentionApplying) root.clearMentionLookup()
+        }
+        function onPreeditTextChanged() { root.updateMentionLookup() }
+    }
+    Timer {
+        id: mentionDebounce
+        interval: 220
+        onTriggered: {
+            const token = root.currentMentionToken()
+            if (token && token.query === root.mentionQuery)
+                presentationBridge.requestMentionSuggestions(token.query)
+        }
+    }
     property var parentCast: null
     property var quotedCast: null
     // One canonical intent for each composition. A quote is a new top-level
@@ -486,6 +591,7 @@ GenyDrawer {
     }
 
     function closeComposerPopups() {
+        root.clearMentionLookup()
         if (emojiPicker.opened)
             emojiPicker.close()
         if (stickerPicker.opened)
@@ -499,7 +605,7 @@ GenyDrawer {
     function synchronizeEditorState() {
         if (root.editorMode === "visual") {
             if (root.compact) {
-                richComposer.setBlockText(0, mobilePlainEditor.text)
+                richComposer.setBlockPlainEditorText(0, mobilePlainEditor.text)
                 return
             }
             visualEditor.commitActiveEditor()
@@ -678,8 +784,8 @@ GenyDrawer {
         onTriggered: {
             if (root.opened && root.compact && root.editorMode === "visual"
                     && mobilePlainEditor.preeditText.length === 0
-                    && richComposer.safeText !== mobilePlainEditor.text)
-                richComposer.setBlockText(0, mobilePlainEditor.text)
+                    && root.mobileDocumentText() !== mobilePlainEditor.text)
+                richComposer.setBlockPlainEditorText(0, mobilePlainEditor.text)
         }
     }
 
@@ -689,7 +795,7 @@ GenyDrawer {
             // The native adapter applies remote content only to a pristine
             // editor; update the manually-backed mobile text field as well.
             if (root.opened && root.compact && root.editorMode === "visual")
-                mobilePlainEditor.text = richComposer.safeText
+                mobilePlainEditor.text = root.mobileDocumentText()
         }
     }
 
@@ -775,7 +881,7 @@ GenyDrawer {
                                              Number(root.quotedCast.authorFid || 0))
         }
         if (root.compact) {
-            mobilePlainEditor.text = richComposer.safeText
+            mobilePlainEditor.text = root.mobileDocumentText()
             if (root.initialAction !== "media" && Qt.platform.os !== "wasm")
                 initialComposerFocus.restart()
         }
@@ -2179,6 +2285,7 @@ GenyDrawer {
 
                     DirectionAwareTextArea {
                         id: mobilePlainEditor
+                        Keys.onPressed: event => { if (root.handleMentionKey(event)) event.accepted = true }
 
                         objectName: "composerPrimaryMobileEditor"
                         visible: root.compact && root.editorMode === "visual"
@@ -2217,6 +2324,7 @@ GenyDrawer {
 
                     RichTextEditor {
                         id: visualEditor
+                        mentionKeyHandler: root.handleMentionKey
                         visible: !root.compact && root.editorMode === "visual"
                         onActiveEditorChangedExternally: (blockIndex, editor) =>
                             root.ensureEditorVisible(editor)
@@ -2819,4 +2927,87 @@ GenyDrawer {
             }
         }
     }
+    Popup {
+        id: mentionPopup
+        objectName: "composerMentionSuggestions"
+        parent: Overlay.overlay
+        focus: false
+        modal: false
+        closePolicy: Popup.NoAutoClose
+        padding: 4
+        width: Math.min(420, Math.max(160, parent.width - 24),
+                        root.mentionEditor ? root.mentionEditor.width : 420)
+        x: root.mentionEditor ? Math.max(12, Math.min(parent.width - width - 12,
+            root.mentionEditor.mapToItem(parent, 0, 0).x)) : 12
+        y: {
+            if (!root.mentionEditor) return 0
+            const rect = root.mentionEditor.cursorRectangle
+            const at = root.mentionEditor.mapToItem(parent, 0, rect.y)
+            return at.y >= height + 8 ? at.y - height - 6
+                : Math.max(8, Math.min(parent.height - height - 8, at.y + rect.height + 6))
+        }
+        height: Math.min(contentItem.implicitHeight + topPadding + bottomPadding,
+                         Math.max(64, parent.height - 16))
+        background: Rectangle {
+            radius: 12
+            color: Theme.surfaceRaised
+            border.color: Theme.borderSubtle
+        }
+        contentItem: Column {
+            spacing: 2
+            Label {
+                visible: !presentationBridge.mentionSuggestions.length
+                width: parent.width
+                padding: 10
+                color: Theme.inkMuted
+                text: presentationBridge.mentionSearchBusy || mentionDebounce.running
+                    ? qsTr("Searching…") : qsTr("No matching accounts")
+                font.pixelSize: Theme.typeCaptionSize
+            }
+            Repeater {
+                model: presentationBridge.mentionSuggestions
+                delegate: ItemDelegate {
+                    required property var modelData
+                    required property int index
+                    width: parent.width
+                    height: 48
+                    hoverEnabled: true
+                    highlighted: root.mentionIndex === index
+                    focusPolicy: Qt.NoFocus
+                    onClicked: root.chooseMention(modelData)
+                    background: Rectangle {
+                        radius: 8
+                        color: parent.highlighted || parent.hovered ? Theme.surfaceHover : "transparent"
+                    }
+                    contentItem: RowLayout {
+                        spacing: 9
+                        Avatar {
+                            avatarSize: 34
+                            sourceUrl: String(modelData.avatarUrl || "")
+                            displayName: String(modelData.displayName || modelData.username)
+                        }
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            spacing: 1
+                            Label {
+                                Layout.fillWidth: true
+                                text: String(modelData.displayName || modelData.username)
+                                color: Theme.ink
+                                font.pixelSize: Theme.typeBodySize
+                                elide: Text.ElideRight
+                            }
+                            Label {
+                                Layout.fillWidth: true
+                                text: "@" + String(modelData.username)
+                                color: Theme.inkMuted
+                                font.pixelSize: Theme.typeCaptionSize
+                                elide: Text.ElideRight
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
 }

@@ -1119,6 +1119,24 @@ void testPortableCastProfileLinksWithoutLocalModeration()
     assert(!bridge.openSharedLink(QStringLiteral("https://social.example.test/?profile=0")));
     assert(!bridge.openSharedLink(QStringLiteral("farcaster://77/not-a-hash")));
 
+    QString resolvedUrl;
+    QString resolvedPrefix;
+    qulonglong generation = 0;
+    QObject::connect(&bridge, &PresentationBridge::castPermalinkRequested, &bridge,
+        [&](const QString& url, const QString& prefix, qulonglong serial) {
+            resolvedUrl = url; resolvedPrefix = prefix; generation = serial;
+        });
+    assert(bridge.openSharedLink(QStringLiteral("https://farcaster.xyz/compez.eth/0x7dcdae93")));
+    assert(resolvedUrl == QStringLiteral("https://warpcast.com/compez.eth/0x7dcdae93"));
+    assert(resolvedPrefix == QStringLiteral("0x7dcdae93"));
+    const QString resolvedHash = resolvedPrefix + QString(32, QChar{'a'});
+    bridge.completeCastPermalink(generation, resolvedPrefix, resolvedHash);
+    assert(receivedCast == resolvedHash);
+    assert(bridge.openSharedLink(QStringLiteral("https://warpcast.com/alice/") + castHash));
+    assert(receivedCast == castHash);
+    assert(bridge.openSharedLink(bridge.quorumCastUri(castHash)));
+    assert(!bridge.openSharedLink(QStringLiteral("https://farcaster.xyz.attacker.test/alice/0x7dcdae93")));
+
     // A migration changes the share and incoming link authority immediately.
     settings.setValue(QStringLiteral("sharing/publicBaseUrl"),
                       QStringLiteral("https://caster.future.test/app"));

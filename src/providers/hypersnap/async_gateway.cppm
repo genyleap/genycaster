@@ -19,6 +19,7 @@ module;
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -72,6 +73,9 @@ public:
         domain::cast::CastId castId,
         application::read::async_gateway::CastCompletion completion,
         application::read::model::ReadOptions options = {}) override;
+
+    [[nodiscard]] foundation::result::Result<application::read::async_gateway::Request>
+    castByPermalink(std::string url, application::read::async_gateway::CastCompletion completion);
 
     [[nodiscard]] foundation::result::Result<application::read::async_gateway::Request>
     feed(

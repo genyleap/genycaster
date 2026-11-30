@@ -1257,7 +1257,7 @@ Item {
                             compact: true
                             embeddedInCard: true
                             suppressArtwork: true
-                            onOpenRequested: url => Qt.openUrlExternally(url)
+                            onOpenRequested: url => { if (!presentationBridge.openSharedLink(url)) Qt.openUrlExternally(url) }
                         }
 
                         Superellipse {
