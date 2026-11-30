@@ -19,10 +19,11 @@ if(TARGET Qt6::QFFmpegMediaPlugin)
         add_custom_command(TARGET genycaster POST_BUILD
             COMMAND "${Python3_EXECUTABLE}" "${_genyFFmpegEmbedScript}"
                 --bundle "$<TARGET_BUNDLE_DIR:genycaster>"
+                --executable "$<TARGET_FILE:genycaster>"
                 --sdk "${CMAKE_OSX_SYSROOT}"
                 --arch "${CMAKE_OSX_ARCHITECTURES}"
                 --frameworks ${_genyFFmpegFrameworks}
-            COMMENT "Embedding Qt FFmpeg frameworks for the selected iOS SDK"
+            COMMENT "Embedding and validating Qt iOS FFmpeg frameworks"
             VERBATIM)
         unset(_genyFFmpegEmbedScript)
         unset(_genyFFmpegFrameworks)

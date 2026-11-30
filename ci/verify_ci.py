@@ -413,6 +413,11 @@ def main() -> None:
     assert "BUILD_WITH_INSTALL_RPATH TRUE" in ios_ffmpeg
     assert 'INSTALL_RPATH "@executable_path;@executable_path/Frameworks"' in ios_ffmpeg
     assert "INSTALL_RPATH_USE_LINK_PATH FALSE" in ios_ffmpeg
+    assert "TARGET_FILE:genycaster" in ios_ffmpeg
+    ios_embed = Path("properties/iOS/embed_ffmpeg.py").read_text(encoding="utf-8")
+    assert "validate_frameworks(args.bundle, args.executable" in ios_embed
+    assert 'if Path(args.sdk).name.lower().startswith("iphonesimulator"):' in ios_embed
+    assert "sign_simulator_bundle(args.bundle, frameworks)" in ios_embed
     transport_cmake = Path("src/transport/CMakeLists.txt").read_text(encoding="utf-8")
     assert "if(FARCASTER_ENABLE_HYPERSNAP_PROVIDER AND NOT EMSCRIPTEN AND NOT ANDROID AND NOT IOS)" in transport_cmake
     assert "add_subdirectory(qt_network)" in transport_cmake

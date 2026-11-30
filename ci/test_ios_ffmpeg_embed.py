@@ -5,6 +5,7 @@ from pathlib import Path
 import plistlib
 import tempfile
 import unittest
+from unittest.mock import patch
 
 
 SCRIPT = Path(__file__).resolve().parents[1] / "properties/iOS/embed_ffmpeg.py"
@@ -56,6 +57,51 @@ class EmbedFFmpegTest(unittest.TestCase):
                 result = self.bundle / "Frameworks/libavcodec.framework"
                 self.assertEqual((result / "libavcodec").read_text(), expected)
                 self.assertTrue((result / "alias").is_symlink())
+
+    def test_bundle_root_and_framework_runpaths(self):
+        MODULE.embed_frameworks(self.bundle, "iphonesimulator", "arm64", [self.source])
+        executable = self.bundle / "Genycaster"
+        executable.touch()
+        commands = """Load command 1
+          cmd LC_RPATH
+      cmdsize 48
+         path @executable_path (offset 12)
+Load command 2
+          cmd LC_RPATH
+      cmdsize 56
+         path @executable_path/Frameworks (offset 12)
+"""
+        paths = MODULE.executable_runpaths(commands)
+        self.assertEqual(paths, ["@executable_path", "@executable_path/Frameworks"])
+        for name in (
+            "@rpath/Frameworks/libavcodec.framework/libavcodec",
+            "@rpath/libavcodec.framework/libavcodec",
+        ):
+            dependencies = f"Genycaster:\n\t{name} (compatibility version 1.0.0, current version 1.0.0)\n"
+            MODULE.verify_load_paths(
+                self.bundle, executable, executable, paths, dependencies,
+                {"libavcodec.framework"},
+            )
+        dependencies = "\t@rpath/Frameworks/libavcodec.framework/libavcodec (compatibility version 1.0.0, current version 1.0.0)\n"
+        with self.assertRaisesRegex(ValueError, "unresolved bundled FFmpeg dependency"):
+            MODULE.verify_load_paths(
+                self.bundle, executable, executable, ["@executable_path/Frameworks"],
+                dependencies, {"libavcodec.framework"},
+            )
+
+    def test_signs_nested_frameworks_before_app(self):
+        frameworks = MODULE.embed_frameworks(
+            self.bundle, "iphonesimulator", "arm64", [self.source]
+        )
+        with patch.object(MODULE.subprocess, "run") as run:
+            MODULE.sign_simulator_bundle(self.bundle, frameworks)
+            commands = [call.args[0] for call in run.call_args_list]
+        self.assertEqual(commands[0][-1], str(frameworks[0]))
+        self.assertEqual(commands[1][-1], str(self.bundle))
+        self.assertEqual(commands[0][1:4], ["--force", "--sign", "-"])
+        self.assertIn("--verify", commands[2])
+        self.assertNotIn("--deep", commands[0])
+        self.assertNotIn("--deep", commands[1])
 
     def test_rejects_wrong_device_architecture(self):
         with self.assertRaisesRegex(ValueError, "expected one"):

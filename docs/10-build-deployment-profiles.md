@@ -85,7 +85,9 @@ five FFmpeg XCFrameworks using Qt's own CMake helper. With Ninja, an explicit
 post-link step embeds only the iOS device or simulator slice selected by the
 XCFramework manifest. The executable uses bundle-relative runpaths for both
 Qt FFmpeg install-name layouts, without automatically generated SDK build-tree
-paths. No host FFmpeg installation is used. Device distribution
+paths. The post-build step inspects actual Mach-O dependencies and signs the
+simulator frameworks and app inside-out, verifying the resulting signature.
+No host FFmpeg installation is used. Device distribution
 still requires signing the embedded frameworks and the application bundle.
 
 ```sh
