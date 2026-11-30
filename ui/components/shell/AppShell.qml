@@ -2674,6 +2674,7 @@ Item {
                                                     ++root.profileTopRevision
                                                     root.openProfileFromContent(fid)
                                                 }
+                                                onReplyRequested: cast => root.openComposer(cast)
                                                 onCastRequested: castId => {
                                                     root.rememberShellRouteForReturn()
                                                     presentationBridge.clearDetailHistory()

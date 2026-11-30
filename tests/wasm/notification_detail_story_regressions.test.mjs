@@ -40,7 +40,7 @@ test('notification list uses subtle superellipse cards and real category icons',
     assert.match(ui, /notificationRow.latestActivity[\s\S]*?Qt\.rgba\(Theme\.accent/);
     assert.doesNotMatch(ui, /id: kindBadge/);
     assert.match(ui, /text: notificationRow\.kindGlyph\s+color: notificationRow\.kindColor/);
-    assert.match(ui, /text: String\(notificationRow\.modelData\.castText \|\| ""\)\.length > 0/);
+    assert.match(ui, /text: notificationRow\.showCastContent && String\(notificationRow\.modelData\.castText \|\| ""\)\.length > 0/);
     assert.match(ui, /genycaster\.notifications\.content_unavailable/);
     assert.doesNotMatch(ui, /maximumLineCount: 14/);
 });
@@ -68,8 +68,8 @@ test('notification cast and quoted-parent media reach the UI without losing navi
     assert.match(bridge, /row\.insert\(QStringLiteral\("parentEmbedUrl"\)/);
     assert.match(ui, /notificationImageUrl\(\s*notificationRow\.modelData\.castEmbedUrl\)/);
     assert.match(ui, /notificationImageUrl\(\s*notificationRow\.modelData\.parentEmbedUrl\)/);
-    assert.match(ui, /onTapped: root\.castRequested\(String\(notificationRow\.modelData\.parentCastId/);
-    assert.match(ui, /if \(castId\.length > 0\) root\.castRequested\(castId\)/);
+    assert.match(ui, /root\.castRequested\(String\(notificationRow\.modelData\.parentCastId/);
+    assert.match(ui, /if \(castId\.length > 0 && notificationRow\.showCastContent\) root\.castRequested\(castId\)/);
 });
 
 test('short Add and notification category strings are translated for every supported language', () => {
@@ -102,9 +102,9 @@ test('notification activity has bounded excerpts and semantic link/media preview
     assert.doesNotMatch(ui, /Repeater \{\s+model: parent.visibleActors/);
     assert.doesNotMatch(ui, /Layout.fillHeight: true\s+color: notificationRow.kindColor/);
     assert.match(ui, /id: castExcerpt/);
-    assert.match(ui, /maximumLineCount: castExcerpt.isEngagement \? 3 : 7/);
+    assert.match(ui, /maximumLineCount: castExcerpt.isEngagement \? 3 : 9/);
     assert.match(ui, /LinkPreview \{/);
-    assert.match(ui, /onOpenRequested: url => Qt.openUrlExternally\(url\)/);
+    assert.match(ui, /onOpenRequested: url => \{ if \(!presentationBridge\.openSharedLink\(url\)\) Qt\.openUrlExternally\(url\) \}/);
     assert.match(ui, /id: actorCountBadge/);
     assert.doesNotMatch(ui, /id: notificationLinkLoader/);
 });

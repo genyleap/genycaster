@@ -45,6 +45,7 @@ Item {
     signal signInRequested()
     signal profileRequested(double fid)
     signal castRequested(string castId)
+    signal replyRequested(var cast)
 
     readonly property int gutter: compact ? Theme.mobileGutter : Theme.space5
     readonly property bool showState: !root.authenticated
@@ -94,7 +95,11 @@ Item {
         const actor = String(row.actorDisplayName || row.actor || qsTrId("genycaster.notifications.someone"))
         const count = Math.max(1, Number(row.aggregateCount || 1))
         const others = count - 1
-        if (kind === "reply") return qsTrId("genycaster.notifications.replied").arg(actor)
+        if (kind === "reply") {
+            if (root.isReplyToViewer(row))
+                return qsTrId("genycaster.notifications.replied").arg(actor)
+            return actor + " · " + qsTrId("genycaster.runtime.reply")
+        }
         if (kind === "mention") return qsTrId("genycaster.notifications.mentioned").arg(actor)
         if (kind === "follow") return qsTrId("genycaster.notifications.followed").arg(actor)
         if (kind === "recast" && others >= 1)
@@ -120,9 +125,14 @@ Item {
     }
 
     function kindColor(kind) {
-        // Reaction types are distinguished by glyphs; notification chrome
-        // always tracks the user-selected accent (including custom themes).
-        return Theme.accent
+        switch (kind) {
+        case "reaction": return Theme.notificationReaction
+        case "recast": return Theme.notificationRecast
+        case "follow": return Theme.notificationFollow
+        case "mention": return Theme.notificationMention
+        case "reply": return Theme.notificationReply
+        default: return Theme.accent
+        }
     }
 
     function kindGlyph(kind) {
@@ -175,6 +185,10 @@ Item {
         return [String(value.kind || ""), String(value.observedAtMs || 0),
                 String(value.aggregateCount || 0), String(value.castId || ""),
                 String(value.castText || ""), String(value.actorFid || 0),
+                String(value.castAuthorFid || 0), String(value.parentAuthorFid || 0),
+                String(value.parentAuthor || ""), String(value.parentAuthorDisplayName || ""),
+                String(value.actor || ""), String(value.actorDisplayName || ""), String(value.actorAvatarUrl || ""),
+                String(value.castReplyCount || 0), String(value.castRecastCount || 0), String(value.castLikeCount || 0),
                 String(value.castParentId || ""), String(value.parentCastId || ""),
                 String(value.quotedCastId || ""), String(value.parentText || ""), String(value.parentAvatarUrl || ""),
                 String(value.castEmbedUrl || ""), String(value.parentEmbedUrl || ""),
@@ -391,54 +405,62 @@ Item {
     // reads "X replied to Y" instead of an isolated message. The provider may
     // supply the parent cast and author; for direct replies to the viewer the
     // account profile stands in as the target.
-    function hasReplyContext(row) {
-        if (String(row.kind || "") !== "reply" && String(row.kind || "") !== "mention")
+    function isReplyToViewer(row) {
+        if (String(row.kind || "") !== "reply" || root.accountFid <= 0)
             return false
-        if (Number(row.parentAuthorFid || 0) > 0
-                || String(row.parentAuthor || "").length > 0
-                || String(row.parentAvatarUrl || "").length > 0)
-            return true
-        return String(row.kind || "") === "reply"
-               && String(row.castParentId || "").length > 0
-               && root.accountFid > 0
+        const authorFid = Number(row.castAuthorFid || row.actorFid || 0)
+        if (authorFid === root.accountFid || !root.authoredContentMatches(row)) return false
+        const parentFid = Number(row.parentAuthorFid || 0)
+        if (parentFid > 0) return parentFid === root.accountFid
+        // Provider reply events are viewer-scoped; do not invent a parent identity.
+        return authorFid > 0
+    }
+
+    function hasReplyContext(row) {
+        const kind = String(row.kind || "")
+        return (kind === "reply" || kind === "mention")
+            && (root.isReplyToViewer(row) || String(row.castParentId || "").length > 0
+                || Number(row.parentAuthorFid || 0) > 0)
     }
 
     function hasParentContext(row) {
-        return String(row.parentCastId || "").length > 0
-               && (String(row.parentText || "").length > 0
-                   || String(row.parentEmbedUrl || "").length > 0)
+        const kind = String(row.kind || "")
+        return (kind === "reply" || kind === "mention" || kind === "quote")
+            && String(row.parentCastId || "").length > 0
+            && (String(row.parentText || "").length > 0
+                || String(row.parentEmbedUrl || "").length > 0)
     }
 
     function replyTargetName(row) {
-        const name = String(row.parentAuthorDisplayName || row.parentAuthor || "")
-        if (name.length > 0)
-            return name
-        if (root.accountProfile) {
-            const display = String(root.accountProfile.displayName || "")
-            if (display.length > 0)
-                return display
-            const username = String(root.accountProfile.username || "")
-            if (username.length > 0 && !/^fid:[0-9]+$/i.test(username))
-                return username
-        }
-        return ""
+        return String(row.parentAuthorDisplayName || row.parentAuthor || "")
     }
 
     function replyTargetAvatar(row) {
-        if (String(row.parentAvatarUrl || "") !== "")
-            return String(row.parentAvatarUrl)
-        if (root.accountProfile)
-            return String(root.accountProfile.avatarUrl || "")
-        return ""
+        return String(row.parentAvatarUrl || "")
     }
 
     function replyTargetText(row) {
-        const hasAuthor = Number(row.parentAuthorFid || 0) > 0
-                          || String(row.parentAuthor || "").length > 0
-                          || String(row.parentAvatarUrl || "").length > 0
-        if (hasAuthor)
-            return qsTrId("genycaster.cast.replying_to_value").arg(root.replyTargetName(row))
-        return qsTrId("genycaster.notifications.in_reply_to_your_cast")
+        if (root.isReplyToViewer(row))
+            return qsTrId("genycaster.notifications.in_reply_to_your_cast")
+        const name = root.replyTargetName(row)
+        if (name.length > 0)
+            return qsTrId("genycaster.cast.replying_to_value").arg(name)
+        return qsTrId("genycaster.cast.replying_to_another_cast")
+    }
+
+    function authoredContentMatches(row) {
+        const author = Number(row.castAuthorFid || 0)
+        const actor = Number(row.actorFid || 0)
+        return author > 0 && actor > 0 && author === actor
+    }
+
+    function replyPayload(row) {
+        const fid = Number(row.castAuthorFid || 0)
+        if (fid <= 0 || !String(row.castId || "").length) return null
+        if (Number(row.actorFid || 0) !== fid) return null
+        return {castId: String(row.castId), authorFid: fid,
+            author: String(row.actor || ""), displayName: String(row.actorDisplayName || row.actor || ""),
+            avatarUrl: String(row.actorAvatarUrl || ""), text: String(row.castText || "")}
     }
 
     // Same stable-model + viewport-anchor mechanism as FeedSurface/ProfileSurface:
@@ -900,8 +922,9 @@ Item {
                 readonly property var visibleActors: root.actorRows(notificationRow.modelData)
                 readonly property int groupTotal: Math.max(visibleActors.length,
                     Number(modelData.aggregateCount || 1))
-                readonly property bool groupedReaction:
-                    (kindKey === "reaction" || kindKey === "recast") && groupTotal > 1
+                readonly property bool engagementEvent: kindKey === "reaction" || kindKey === "recast"
+                readonly property bool authoredEvent: kindKey === "reply" || kindKey === "mention" || kindKey === "quote"
+                readonly property bool showCastContent: !authoredEvent || root.authoredContentMatches(modelData)
                 readonly property bool latestActivity: root.visibleRows.length > 0
                     && notificationRow.stableKey === root.notificationKey(root.visibleRows[0], 0)
                 readonly property color kindColor: root.kindColor(kindKey)
@@ -980,7 +1003,7 @@ Item {
                         Layout.preferredHeight: root.compact ? 42 : 46
 
                         Avatar {
-                            visible: !notificationRow.groupedReaction
+                            visible: !notificationRow.engagementEvent
                             anchors.left: parent.left
                             anchors.top: parent.top
                             avatarSize: root.compact ? 40 : 44
@@ -990,7 +1013,7 @@ Item {
                         }
 
                         Superellipse {
-                            visible: notificationRow.groupedReaction
+                            visible: notificationRow.engagementEvent
                             anchors.centerIn: parent
                             width: root.compact ? 36 : 40
                             height: width
@@ -1007,7 +1030,7 @@ Item {
 
                         // A small reaction chip is useful on singular activities.
                         Superellipse {
-                            visible: !notificationRow.groupedReaction
+                            visible: !notificationRow.engagementEvent && !notificationRow.authoredEvent
                             width: 19
                             height: 19
                             anchors.right: parent.right
@@ -1038,17 +1061,16 @@ Item {
                             id: actorStack
                             readonly property real avatarSpacing: root.compact ? 7 : 10
                             readonly property real avatarDiameter: root.compact ? 32 : 36
-                            // Reserve a persistent trailing +N action. Showing
-                            // every available avatar made it disappear exactly
-                            // when the provider returned a complete group.
+                            // Reserve space for the overflow action; show it
+                            // only when some actors cannot be displayed.
                             readonly property int maximumPreview: root.compact ? 4 : 7
                             readonly property int count: Math.min(
                                 notificationRow.visibleActors.length,
-                                Math.max(1, notificationRow.groupTotal - 1),
+                                notificationRow.groupTotal,
                                 maximumPreview,
                                 Math.max(1, Math.floor((width - Theme.scaleUi(76))
                                                / (avatarDiameter + avatarSpacing))))
-                            visible: notificationRow.groupedReaction
+                            visible: notificationRow.engagementEvent
                             Layout.fillWidth: true
                             Layout.preferredHeight: visible ? avatarDiameter + Theme.space1 : 0
 
@@ -1125,7 +1147,7 @@ Item {
 
                             DirectionAwareLabel {
                                 Layout.fillWidth: true
-                                text: (String(notificationRow.modelData.actor || "").length > 0
+                                text: (!notificationRow.engagementEvent && String(notificationRow.modelData.actor || "").length > 0
                                         ? "@" + String(notificationRow.modelData.actor || "").replace(/^@/, "")
                                         : "")
                                       + (String(notificationRow.modelData.castChannel || "").length > 0
@@ -1146,18 +1168,11 @@ Item {
 
                         RowLayout {
                             id: replyTargetLine
-                            visible: root.hasReplyContext(notificationRow.modelData)
+                            visible: root.hasReplyContext(notificationRow.modelData) && !root.hasParentContext(notificationRow.modelData)
                             Layout.fillWidth: true
                             Layout.topMargin: Theme.space1
                             spacing: Theme.space2
                             layoutDirection: Theme.uiDirection
-
-                            Avatar {
-                                id: replyTargetAvatar
-                                avatarSize: 18
-                                sourceUrl: root.replyTargetAvatar(notificationRow.modelData)
-                                displayName: root.replyTargetName(notificationRow.modelData)
-                            }
 
                             DirectionAwareLabel {
                                 Layout.fillWidth: true
@@ -1168,55 +1183,51 @@ Item {
                             }
                         }
 
-                        // Distinguish the quoted cast from the activity title
-                        // using a quiet surface, not a full-height pink rail.
-                        // A rail inside a RowLayout with fillHeight inherited
-                        // the entire delegate height, crossing media and text.
-                        // A compact quoted excerpt, not a second grey card
-                        // occupying the full width of every notification.
-                        Item {
+                        // Authored activity reads as a cast. Reactions use
+                        // a muted, bounded preview of the affected cast.
+                        RowLayout {
                             id: castExcerpt
-                            readonly property bool isEngagement: notificationRow.kindKey === "reaction"
-                                                                 || notificationRow.kindKey === "recast"
-                            visible: String(notificationRow.modelData.castText || "").length > 0
-                                     || notificationRow.kindKey === "mention"
+                            readonly property bool isEngagement: notificationRow.engagementEvent
+                            visible: notificationRow.showCastContent && String(notificationRow.modelData.castText || "").length > 0
+                                     || (isEngagement && root.notificationImageUrl(notificationRow.modelData.castEmbedUrl).length > 0)
+                                     || (notificationRow.authoredEvent
+                                         && (!notificationRow.showCastContent || !String(notificationRow.modelData.castEmbedUrl || "").length))
                             Layout.fillWidth: true
                             Layout.topMargin: Theme.space1
-                            implicitHeight: excerptText.implicitHeight + Theme.space1 * 2
+                            spacing: Theme.space2
+                            layoutDirection: Theme.uiDirection
 
-                            RowLayout {
-                                anchors.fill: parent
-                                spacing: Theme.space2
-                                layoutDirection: Theme.uiDirection
+                            // The incoming reply is the main cast, never a quoted excerpt.
+                            DirectionAwareLabel {
+                                id: excerptText
+                                Layout.fillWidth: true
+                                Layout.minimumWidth: 0
+                                textFormat: Text.PlainText
+                                visible: !castExcerpt.isEngagement || String(notificationRow.modelData.castText || "").length > 0
+                                text: notificationRow.showCastContent && String(notificationRow.modelData.castText || "").length > 0
+                                      ? String(notificationRow.modelData.castText)
+                                      : qsTrId("genycaster.notifications.content_unavailable")
+                                color: castExcerpt.isEngagement ? Theme.textSecondary : Theme.textPrimary
+                                font.pixelSize: castExcerpt.isEngagement ? Theme.typeMetaSize : Theme.typeBodySize
+                                wrapMode: Text.Wrap
+                                maximumLineCount: castExcerpt.isEngagement ? 3 : 9
+                                elide: Text.ElideRight
+                            }
 
-                                Superellipse {
-                                    Layout.preferredWidth: 2
-                                    Layout.preferredHeight: Math.max(20, excerptText.implicitHeight)
-                                    fillColor: Theme.accent
-                                    curveDepth: Theme.curveCompact
-                                }
-
-                                Icon {
-                                    Layout.alignment: Qt.AlignTop
-                                    text: Theme.iconQuote
-                                    visible: notificationRow.kindKey === "quote"
-                                             || castExcerpt.isEngagement
-                                    color: Theme.inkSubtle
-                                    preferredSize: 12
-                                }
-
-                                DirectionAwareLabel {
-                                    id: excerptText
-                                    Layout.fillWidth: true
-                                    text: String(notificationRow.modelData.castText || "").length > 0
-                                          ? String(notificationRow.modelData.castText)
-                                          : qsTrId("genycaster.notifications.content_unavailable")
-                                    color: castExcerpt.isEngagement ? Theme.textSecondary : Theme.textPrimary
-                                    font.pixelSize: Theme.typeMetaSize
-                                    wrapMode: Text.Wrap
-                                    maximumLineCount: castExcerpt.isEngagement ? 3 : 7
-                                    elide: Text.ElideRight
-                                }
+                            SuperellipseImage {
+                                readonly property string mediaUrl: root.notificationImageUrl(
+                                    notificationRow.modelData.castEmbedUrl)
+                                visible: castExcerpt.isEngagement && mediaUrl.length > 0
+                                Layout.alignment: Qt.AlignTop
+                                Layout.preferredWidth: visible ? (root.compact ? 64 : 88) : 0
+                                Layout.preferredHeight: visible ? (root.compact ? 64 : 88) : 0
+                                source: visible ? linkPreviewResolver.imageSourceForUrl(mediaUrl) : ""
+                                mediaCategory: "photos"
+                                requestedSourceWidth: 176
+                                requestedSourceHeight: 176
+                                fillMode: Image.PreserveAspectCrop
+                                curveDepth: Theme.curveCompact
+                                borderWidth: 0
                             }
                         }
 
@@ -1225,7 +1236,7 @@ Item {
                         SuperellipseImage {
                             readonly property string mediaUrl: root.notificationImageUrl(
                                 notificationRow.modelData.castEmbedUrl)
-                            visible: mediaUrl.length > 0
+                            visible: notificationRow.showCastContent && !notificationRow.engagementEvent && mediaUrl.length > 0
                             Layout.alignment: Qt.AlignLeft
                             Layout.preferredWidth: visible ? Math.min(240, notificationRow.width - 100) : 0
                             Layout.preferredHeight: visible ? 150 : 0
@@ -1246,7 +1257,7 @@ Item {
                             id: notificationLink
                             readonly property string linkUrl: String(
                                 notificationRow.modelData.castEmbedUrl || "")
-                            visible: root.notificationLinkHost(linkUrl).length > 0
+                            visible: notificationRow.showCastContent && root.notificationLinkHost(linkUrl).length > 0
                                      && root.notificationImageUrl(linkUrl).length === 0
                             Layout.fillWidth: true
                             embed: ({ kind: "external", url: linkUrl })
@@ -1283,6 +1294,7 @@ Item {
 
                                 Avatar {
                                     avatarSize: 20
+                                    visible: root.replyTargetAvatar(notificationRow.modelData).length > 0
                                     sourceUrl: root.replyTargetAvatar(notificationRow.modelData)
                                     displayName: root.replyTargetName(notificationRow.modelData)
                                 }
@@ -1293,7 +1305,9 @@ Item {
 
                                     DirectionAwareLabel {
                                         Layout.fillWidth: true
-                                        text: root.replyTargetName(notificationRow.modelData)
+                                        text: notificationRow.kindKey === "quote"
+                                              ? qsTrId("genycaster.composer.quote") + " · " + root.replyTargetName(notificationRow.modelData)
+                                              : root.replyTargetText(notificationRow.modelData)
                                         color: Theme.textSecondary
                                         font.pixelSize: Theme.typeCaptionSize
                                         font.weight: Theme.weightDemiBold
@@ -1305,7 +1319,7 @@ Item {
                                         text: String(notificationRow.modelData.parentText || "")
                                         color: Theme.textSecondary
                                         font.pixelSize: Theme.typeMetaSize
-                                        maximumLineCount: 4
+                                        maximumLineCount: 2
                                         wrapMode: Text.Wrap
                                         elide: Text.ElideRight
                                     }
@@ -1328,11 +1342,6 @@ Item {
                                 }
                             }
 
-                            TapHandler {
-                                enabled: String(notificationRow.modelData.parentCastId || "").length > 0
-                                gesturePolicy: TapHandler.ReleaseWithinBounds
-                                onTapped: root.castRequested(String(notificationRow.modelData.parentCastId || ""))
-                            }
                         }
 
                         // Quote events can arrive before their referenced cast
@@ -1371,14 +1380,28 @@ Item {
                         }
 
                         RowLayout {
-                            visible: String(notificationRow.modelData.castId || "").length > 0
-                                     && (Number(notificationRow.modelData.castReplyCount || 0) > 0
+                            visible: notificationRow.authoredEvent && notificationRow.showCastContent
+                                     && String(notificationRow.modelData.castId || "").length > 0
+                                     && (root.replyPayload(notificationRow.modelData) !== null
+                                         || Number(notificationRow.modelData.castReplyCount || 0) > 0
                                          || Number(notificationRow.modelData.castRecastCount || 0) > 0
                                          || Number(notificationRow.modelData.castLikeCount || 0) > 0
                                          || Number(notificationRow.modelData.castEmbedCount || 0) > 0)
                             Layout.fillWidth: true
                             spacing: Theme.space3
                             layoutDirection: Theme.uiDirection
+
+                            ActionButton {
+                                id: notificationReplyAction
+                                iconOnly: root.compact
+                                visible: root.replyPayload(notificationRow.modelData) !== null
+                                quiet: true
+                                compact: true
+                                iconGlyph: Theme.iconReply
+                                text: qsTrId("genycaster.runtime.reply")
+                                Layout.minimumHeight: 44
+                                onClicked: root.replyRequested(root.replyPayload(notificationRow.modelData))
+                            }
 
                             RowLayout {
                                 visible: Number(notificationRow.modelData.castReplyCount || 0) > 0
@@ -1417,7 +1440,7 @@ Item {
                             }
 
                             RowLayout {
-                                visible: Number(notificationRow.modelData.castEmbedCount || 0) > 0
+                                visible: !root.compact && Number(notificationRow.modelData.castEmbedCount || 0) > 0
                                 spacing: 3
                                 layoutDirection: Theme.uiDirection
                                 Icon { text: Theme.iconImage; color: Theme.textTertiary; preferredSize: 11 }
@@ -1434,7 +1457,8 @@ Item {
                     }
 
                     Icon {
-                        visible: String(notificationRow.modelData.castId || "").length > 0
+                        visible: notificationRow.showCastContent
+                                 && String(notificationRow.modelData.castId || "").length > 0
                         text: Theme.rtl ? Theme.iconArrowLeft : Theme.iconArrowRight
                         color: Theme.textTertiary
                         preferredSize: Theme.iconSizeSmall
@@ -1491,9 +1515,19 @@ Item {
                                 }
                             }
                         }
+                        const replyPoint = notificationReplyAction.mapFromItem(notificationRow, pos.x, pos.y)
+                        if (notificationReplyAction.visible && replyPoint.x >= 0 && replyPoint.y >= 0
+                                && replyPoint.x < notificationReplyAction.width && replyPoint.y < notificationReplyAction.height)
+                            return
+                        const parentPoint = parentContextCard.mapFromItem(notificationRow, pos.x, pos.y)
+                        if (parentContextCard.visible && parentPoint.x >= 0 && parentPoint.y >= 0
+                                && parentPoint.x < parentContextCard.width && parentPoint.y < parentContextCard.height) {
+                            root.castRequested(String(notificationRow.modelData.parentCastId || ""))
+                            return
+                        }
                         const castId = String(notificationRow.modelData.castId || "")
-                        if (castId.length > 0) root.castRequested(castId)
-                        else root.profileRequested(Number(notificationRow.modelData.actorFid || 0))
+                        if (castId.length > 0 && notificationRow.showCastContent) root.castRequested(castId)
+                        else if (actorFid > 0) root.profileRequested(actorFid)
                     }
                 }
             }

@@ -57,7 +57,7 @@ test('mobile dock has six destinations and a separate configurable Action Button
 
 test('mentioned content and search controls have localized labels', () => {
     const ui = read('ui/components/feed/NotificationSurface.qml');
-    assert.match(ui, /notificationRow\.kindKey === "mention"[\s\S]*?Layout\.fillWidth: true/);
+    assert.match(ui, /authoredEvent: kindKey === "reply" \|\| kindKey === "mention" \|\| kindKey === "quote"/);
     assert.match(ui, /genycaster\.notifications\.content_unavailable/);
     for (const locale of ['ar_SA','de_DE','en_US','es_ES','fa_IR','fr_FR',
                           'hi_IN','ja_JP','ko_KR','pt_BR','ru_RU','zh_CN']) {

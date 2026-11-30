@@ -1101,6 +1101,7 @@ void applyNotificationState(
             }
         }
         if (item.parentCast) {
+            row.insert(QStringLiteral("parentAuthorFid"), static_cast<qulonglong>(item.parentCast->author.value));
             row.insert(QStringLiteral("parentCastId"), QString::fromStdString(item.parentCast->id.value));
             row.insert(QStringLiteral("parentText"), readableCastText(*item.parentCast));
             if (!row.contains(QStringLiteral("castChannel")) && item.parentCast->parentUrl) {
@@ -1117,7 +1118,8 @@ void applyNotificationState(
                 }
             }
         }
-        if (item.parentAuthor) {
+        if (item.parentAuthor && (!item.parentCast
+            || item.parentCast->author.value == item.parentAuthor->fid.value)) {
             row.insert(QStringLiteral("parentAuthorFid"), static_cast<qulonglong>(item.parentAuthor->fid.value));
             row.insert(QStringLiteral("parentAuthor"), username(&*item.parentAuthor));
             row.insert(QStringLiteral("parentAuthorDisplayName"), displayName(&*item.parentAuthor));
