@@ -1,5 +1,5 @@
 // Trusted notification boundary; no social signer credentials or public event injection.
-import {createCipheriv,createDecipheriv,createHash,randomBytes,randomUUID} from 'node:crypto';
+import {createCipheriv,createDecipheriv,createHash,createHmac,timingSafeEqual,randomBytes,randomUUID} from 'node:crypto';
 
 export const kinds=Object.freeze(['reply','mention','reaction','recast','follow','quote','buzz']);
 const transports=new Set(['fcm','apns','wns','webpush','linux-session']);
@@ -78,6 +78,12 @@ export function retryDelay(attempt) {
 export function createEndpointCipher(key) {
     if(!Buffer.isBuffer(key)||key.length!==32)throw new Error('notification_key_required');
     return {
+        // Domain-separated device capability, stable across session
+        // rotation but invalidated by deletion/replacement of the subscription.
+        presentationCapability(row) {
+            return createHmac('sha256',key).update(JSON.stringify(
+                ['notification-presentation-v1',row.issuer,row.subject,row.id,row.transport])).digest('base64url');
+        },
         encrypt(value,binding) {
             const iv=randomBytes(12), c=createCipheriv('aes-256-gcm',key,iv);
             c.setAAD(Buffer.from(binding));
@@ -105,6 +111,16 @@ export const sessionCapability=value=>proofFormat(value)&&Buffer.from(value,'bas
     &&Buffer.from(value,'base64url').toString('base64url')===value;
 
 export function createDeliveryStore(pool,cipher,{buzzReady=false,proofReady=false,sourceReady=false,previewReady=false}={}) {
+    async function badgeFor(row) {
+        const snapshot=await pool.query(`SELECT c.cursor,
+            COALESCE((SELECT floor(extract(epoch FROM x.read_at)*1000)::bigint::text FROM notifications x
+              WHERE x.issuer=$1 AND x.subject=$2 AND x.id='00000000-0000-4000-8000-000000000001'::uuid
+              AND x.source='genycaster' AND x.kind='seen_watermark' AND x.deleted_at IS NULL),'0') AS seen
+            FROM notification_source_cursors c WHERE c.issuer=$1 AND c.subject=$2 AND c.source=$3`,
+            [row.issuer,row.subject,row.subject.split(':')[0]+'-indexed-v2']);
+        return notificationBadge(snapshot.rows[0]);
+    }
+
     return {
         sourceReady,previewReady,
         async beginProof(owner,sessionHash,input,validateEndpoint) {
@@ -203,7 +219,51 @@ export function createDeliveryStore(pool,cipher,{buzzReady=false,proofReady=fals
                 ON s.token_hash=n.session_hash AND s.issuer=n.issuer AND s.subject=n.subject
                 WHERE n.session_hash=$1 AND n.issuer=$2 AND n.subject=$3 AND n.transport=$4 AND s.expires_at>now()`,
                 [sessionHash,owner.issuer,owner.subject,transport]);
-            return r.rows[0]||null;
+            const row=r.rows[0];
+            if(row&&previewReady&&transport==='fcm')
+                return {...row,presentationCapability:cipher.presentationCapability({...owner,id:row.id,transport})};
+            return row||null;
+        },
+        async activeBadge(owner,sessionHash,id,eventId) {
+            if(!previewReady||!validOwner(owner)||typeof eventId!=='string'||eventId.startsWith('prove:'))return null;
+            try{wakeEnvelope(id,eventId);}catch{return null;}
+            const r=await pool.query(`SELECT floor(extract(epoch FROM e.occurred_at)*1000)::bigint::text AS occurred
+                FROM notification_subscriptions n JOIN account_sessions s
+                  ON s.token_hash=n.session_hash AND s.issuer=n.issuer AND s.subject=n.subject
+                JOIN notification_deliveries d ON d.subscription_id=n.id AND d.issuer=n.issuer AND d.subject=n.subject
+                JOIN notification_events e ON e.issuer=d.issuer AND e.subject=d.subject AND e.event_id=d.event_id
+                WHERE n.id=$1 AND n.session_hash=$2 AND n.issuer=$3 AND n.subject=$4 AND n.transport='webpush'
+                  AND e.event_id=$5 AND s.expires_at>now() AND s.auth_source='device' AND d.attempts>0 AND d.terminal_at IS NULL
+                  AND e.kind=ANY(n.kinds) AND e.occurred_at>now()-interval '10 minutes'
+                  ${sourceReady?"AND (e.kind='buzz' OR n.source_mode='all' OR d.source_provider=n.source_mode)":""}`,
+                [id,sessionHash,owner.issuer,owner.subject,eventId]);
+            if(r.rowCount!==1)return null;
+            const badge=await badgeFor(owner);
+            return badge&&badge.observedAt>=Number(r.rows[0].occurred)?badge:null;
+        },
+        async readPresentation(capability,id,eventId) {
+            if(!previewReady||!sessionCapability(capability))return null;
+            try{wakeEnvelope(id,eventId);}catch{return null;}
+            if(typeof eventId!=='string'||eventId.startsWith('prove:'))return null;
+            const r=await pool.query(`SELECT n.issuer,n.subject,n.id,n.transport,
+                floor(extract(epoch FROM e.occurred_at)*1000)::bigint::text AS occurred
+                FROM notification_subscriptions n JOIN account_sessions s
+                  ON s.token_hash=n.session_hash AND s.issuer=n.issuer AND s.subject=n.subject
+                JOIN notification_deliveries d ON d.subscription_id=n.id AND d.issuer=n.issuer AND d.subject=n.subject
+                JOIN notification_events e ON e.issuer=d.issuer AND e.subject=d.subject AND e.event_id=d.event_id
+                WHERE n.id=$1 AND n.transport='fcm' AND e.event_id=$2
+                  AND s.expires_at>now() AND s.auth_source='device' AND d.attempts>0
+                  AND d.terminal_at IS NULL AND e.kind=ANY(n.kinds)
+                  AND e.occurred_at>now()-interval '10 minutes'
+                  ${sourceReady?"AND (e.kind='buzz' OR n.source_mode='all' OR d.source_provider=n.source_mode)":""}`,
+                [id,eventId]);
+            const row=r.rows[0];if(!row)return null;
+            if(!timingSafeEqual(Buffer.from(capability),Buffer.from(cipher.presentationCapability(row))))return null;
+            const badge=await badgeFor(row);
+            // A poll may dispatch a fresh event before its complete source
+            // snapshot commits. Never clear or overwrite a badge with that
+            // older observation.
+            return badge&&badge.observedAt>=Number(row.occurred)?{badge}:{};
         },
         async setPreview(owner,sessionHash,transport,enabled) {
             if(!previewReady||!validOwner(owner)||!['fcm','webpush','linux-session'].includes(transport)||typeof enabled!=='boolean')
@@ -353,13 +413,7 @@ export function createDeliveryStore(pool,cipher,{buzzReady=false,proofReady=fals
                 WHERE n.transport='linux-session' AND n.endpoint_digest=$1 AND s.expires_at>now()`,[key]);
             if(active.rowCount!==1)return null;
             const row=active.rows[0],subscription=row.id;
-            const snapshot=await pool.query(`SELECT c.cursor,
-                COALESCE((SELECT floor(extract(epoch FROM x.read_at)*1000)::bigint::text FROM notifications x
-                  WHERE x.issuer=$1 AND x.subject=$2 AND x.id='00000000-0000-4000-8000-000000000001'::uuid
-                  AND x.source='genycaster' AND x.kind='seen_watermark' AND x.deleted_at IS NULL),'0') AS seen
-                FROM notification_source_cursors c WHERE c.issuer=$1 AND c.subject=$2 AND c.source=$3`,
-                [row.issuer,row.subject,row.subject.split(':')[0]+'-indexed-v2']);
-            const badge=notificationBadge(snapshot.rows[0]);
+            const badge=await badgeFor(row);
             const idle={subscriptionId:subscription,wake:null,...(badge?{badge}:{})};
             if(ack){
                 // A lease receipt authorizes only this subscription's delivery.

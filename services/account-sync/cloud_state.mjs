@@ -635,11 +635,46 @@ export function createCloudHandler({store, issuer, fetchImpl=globalThis.fetch,
       'streak','streak/cast','streak/preferences','streak/leaderboard','profile_activity',
       'muted_profiles','sticker_packs','feedback','buzz','buzz/preferences','buzz/inbox','buzz/ack',
       'pro/wallet/challenge','pro/wallet/verify','pro/wallets',
-      'session','session/challenge','session/proof','session/device/challenge','session/device/proof','session/device/revoke','swap/quote','push/subscriptions','push/active','push/config','push/current','push/target','push/confirm','push/source','push/preview','push/preview/read','push/session/poll'].includes(entity)) {
+      'session','session/challenge','session/proof','session/device/challenge','session/device/proof','session/device/revoke','swap/quote','push/subscriptions','push/active','push/config','push/current','push/target','push/confirm','push/source','push/preview','push/preview/read','push/presentation/read','push/session/poll'].includes(entity)) {
       respond(response,404,{error:'not_found'});return true;
     }
     // The independent desktop agent carries only an opaque, narrowly
     // scoped capability; no account cookie, signer or user data is accepted.
+    if(entity==='push/presentation/read') {
+      response.setHeader('Cache-Control','no-store');
+      if(request.method!=='POST'){respond(response,405,{error:'method_not_allowed'});return true;}
+      if(!notificationDelivery?.store?.previewReady){respond(response,503,{error:'push_not_configured'});return true;}
+      if(request.headers.cookie||request.headers.origin||request.headers['sec-fetch-site']){
+        respond(response,403,{error:'origin_not_allowed'});return true;
+      }
+      const match=/^GenycasterPresentation ([A-Za-z0-9_-]{43})$/.exec(request.headers.authorization||'');
+      if(!match){respond(response,401,{error:'invalid_presentation_capability'});return true;}
+      const release=pollAdmission.acquire(match[1]);
+      if(!release){respond(response,429,{error:'notification_rate_limit'});return true;}
+      try{
+        if(!String(request.headers['content-type']||'').startsWith('application/json')){
+          respond(response,415,{error:'unsupported_media_type'});return true;
+        }
+        const raw=await readBody(request,1024),keys=Object.keys(raw||{}).sort().join(',');
+        if(!['eventId,subscriptionId','eventId,previewCapability,subscriptionId'].includes(keys)){
+          respond(response,400,{error:'invalid_notification_id'});return true;
+        }
+        const ledger=notificationDelivery.store;
+        const result=await ledger.readPresentation(match[1],raw.subscriptionId,raw.eventId);
+        if(!result){respond(response,404,{error:'notification_not_found'});return true;}
+        if(typeof raw.previewCapability==='string'){
+          const detail=await ledger.readPreview(raw.previewCapability,raw.subscriptionId,raw.eventId);
+          if(detail){
+            const media=await privatePreviewMedia(detail,trustedBrowserGateway,fetchImpl);
+            // The optional raster fetch is asynchronous. Recheck current
+            // authorization afterwards, rather than returning stale consent.
+            if(await ledger.readPreview(raw.previewCapability,raw.subscriptionId,raw.eventId))result.preview=media;
+          }
+        }
+        respond(response,200,result);
+      }catch{respond(response,503,{error:'push_unavailable'});}finally{release();}
+      return true;
+    }
     if(entity==='push/preview/read') {
       response.setHeader('Cache-Control','no-store');
       if(request.method!=='POST'){respond(response,405,{error:'method_not_allowed'});return true;}
@@ -660,8 +695,11 @@ export function createCloudHandler({store, issuer, fetchImpl=globalThis.fetch,
         if(!raw||Object.keys(raw).sort().join(',')!=='eventId,subscriptionId'){
           respond(response,400,{error:'invalid_notification_id'});return true;
         }
-        const result=await notificationDelivery.store.readPreview(match[1],raw.subscriptionId,raw.eventId);
-        respond(response,result?200:404,result?await privatePreviewMedia(result,trustedBrowserGateway,fetchImpl):{error:'notification_not_found'});
+        const ledger=notificationDelivery.store;
+        const result=await ledger.readPreview(match[1],raw.subscriptionId,raw.eventId);
+        const media=result?await privatePreviewMedia(result,trustedBrowserGateway,fetchImpl):null;
+        const current=result&&await ledger.readPreview(match[1],raw.subscriptionId,raw.eventId);
+        respond(response,current?200:404,current?media:{error:'notification_not_found'});
       }catch{respond(response,503,{error:'push_unavailable'});}finally{release();}
       return true;
     }
@@ -695,7 +733,10 @@ export function createCloudHandler({store, issuer, fetchImpl=globalThis.fetch,
         const result=await notificationDelivery.store.sessionPoll(match[1],ack);
         if(result?.wake&&notificationDelivery.store.previewReady&&typeof raw.previewCapability==='string'){
           const preview=await notificationDelivery.store.readPreview(raw.previewCapability,result.wake.subscriptionId,result.wake.eventId);
-          if(preview)result.preview=await privatePreviewMedia(preview,trustedBrowserGateway,fetchImpl);
+          if(preview){
+            const media=await privatePreviewMedia(preview,trustedBrowserGateway,fetchImpl);
+            if(await notificationDelivery.store.readPreview(raw.previewCapability,result.wake.subscriptionId,result.wake.eventId))result.preview=media;
+          }
         }
         respond(response,result?200:401,result||{error:'invalid_session_capability'});
       }catch{respond(response,503,{error:'push_unavailable'});}finally{release();}
@@ -897,13 +938,13 @@ export function createCloudHandler({store, issuer, fetchImpl=globalThis.fetch,
         }
         if(entity==='push/preview' && request.method==='POST') {
           response.setHeader('Cache-Control','no-store');
-          if(!enrollmentAllowed||!ledger.previewReady){respond(response,503,{error:'push_unavailable'});return true;}
+          if(!ledger.previewReady){respond(response,503,{error:'push_unavailable'});return true;}
           if(!String(request.headers['content-type']||'').startsWith('application/json')){
             respond(response,415,{error:'unsupported_media_type'});return true;
           }
           const raw=await readBody(request,1024);
           if(!raw||Object.keys(raw).sort().join(',')!=='enabled,transport'||typeof raw.enabled!=='boolean'||
-            !['fcm','webpush','linux-session'].includes(raw.transport)||!notificationDelivery.transports.includes(raw.transport)){
+            !['fcm','webpush','linux-session'].includes(raw.transport)||(raw.enabled&&(!enrollmentAllowed||!notificationDelivery.transports.includes(raw.transport)))){
             respond(response,400,{error:'invalid_preview_preference'});return true;
           }
           const result=await ledger.setPreview(owner,sessionHash,raw.transport,raw.enabled);
@@ -939,7 +980,11 @@ export function createCloudHandler({store, issuer, fetchImpl=globalThis.fetch,
         if(entity==='push/active' && request.method==='GET') {
           const id=new URL(request.url,'http://localhost').searchParams.get('id');
           try {wakeEnvelope(id);} catch {respond(response,400,{error:'invalid_subscription_id'});return true;}
-          respond(response,200,{active:await ledger.active(owner,sessionHash,id)});return true;
+          const active=await ledger.active(owner,sessionHash,id);
+          const query=new URL(request.url,'http://localhost').searchParams;
+          const wantBadge=query.get('badge')==='1';
+          const badge=active&&wantBadge&&ledger.previewReady?await ledger.activeBadge(owner,sessionHash,id,query.get("event")):null;
+          respond(response,200,{active,...(badge?{badge}:{})});return true;
         }
         if((entity==='push/subscriptions'||entity==='push/confirm') && request.method==='POST') {
           if(!enrollmentAllowed){respond(response,403,{error:'push_enrollment_unavailable'});return true;}

@@ -154,6 +154,9 @@
         setLanguage(tag) {
             pushLocaleWrite=pushLocaleWrite.catch(()=>{}).then(()=>pushReady()).then(c=>c.setLanguage(tag)).catch(()=>{});
         },
+        setForegroundBadge(count,seenAt) {
+            pushReady().then(c=>c.setForegroundBadge(count,seenAt)).catch(()=>{});
+        },
         hasActivation:()=>pushActivation!==null,
         clear:clearPushOwner
     });

@@ -188,16 +188,58 @@ async function notificationLanguage() {
     }catch{}
     return NOTIFICATION_CATALOG?.[tag]||NOTIFICATION_CATALOG?.en||null;
 }
-async function notificationStillActive(value) {
+async function notificationStillActive(value,includeBadge=false) {
     if(!notificationWake(value)||value.eventId?.startsWith("prove:"))return false;
     try {
         if((await localPushBinding())?.id!==value.subscriptionId)return false;
         const url=new URL("/api/v1/cloud/push/active",self.location.origin);
         url.searchParams.set("id",value.subscriptionId);
+        if(includeBadge&&value.version===2){
+            url.searchParams.set("badge","1");
+            url.searchParams.set("event",value.eventId);
+        }
         const response=await fetch(url,{credentials:"same-origin",cache:"no-store",
             redirect:"error",signal:AbortSignal.timeout(6000)});
-        return response.ok && (await response.json()).active===true;
+        if(!response.ok)return false;
+        const result=await response.json();
+        return result.active===true?result:false;
     }catch{return false;}
+}
+// A read watermark always wins over an older count. Store only bounded
+// numeric metadata scoped to the local subscription, never cast content.
+async function applyNotificationBadge(wake,badge) {
+    if(!Number.isInteger(badge?.count)||badge.count<0||badge.count>100||
+        !Number.isSafeInteger(badge.seenAt)||badge.seenAt<0||
+        !Number.isSafeInteger(badge.observedAt)||badge.observedAt<=0||
+        badge.observedAt>Date.now()+300000||!self.indexedDB)return;
+    try{
+        const db=await new Promise((resolve,reject)=>{
+            const request=self.indexedDB.open("genycaster-push-v1",1);
+            request.onupgradeneeded=()=>request.result.createObjectStore("binding");
+            request.onsuccess=()=>resolve(request.result);
+            request.onerror=()=>reject(Error("push_storage_unavailable"));
+            request.onblocked=()=>reject(Error("push_storage_unavailable"));
+        });
+        let accepted=false;
+        try{
+            await new Promise((resolve,reject)=>{
+                const tx=db.transaction("binding","readwrite"),store=tx.objectStore("binding");
+                const local=store.get("active"),prior=store.get("badge");
+                prior.onsuccess=()=>{
+                    if(local.result?.id!==wake.subscriptionId)return;
+                    const last=prior.result;
+                    if(last?.id===wake.subscriptionId&&(last.seenAt>badge.seenAt||
+                        last.seenAt===badge.seenAt&&last.observedAt>=badge.observedAt))return;
+                    store.put({id:wake.subscriptionId,seenAt:badge.seenAt,observedAt:badge.observedAt},"badge");
+                    accepted=true;
+                };
+                tx.oncomplete=resolve;tx.onerror=reject;tx.onabort=reject;
+            });
+        }finally{db.close();}
+        if(!accepted||(await localPushBinding())?.id!==wake.subscriptionId)return;
+        if(badge.count>0)await self.navigator?.setAppBadge?.(badge.count);
+        else await self.navigator?.clearAppBadge?.();
+    }catch{}
 }
 async function privateNotificationPreview(wake,strings) {
     if(wake.version!==2)return null;
@@ -251,7 +293,8 @@ self.addEventListener("push",event=>{
             });
             return;
         }
-        if(!await notificationStillActive(wake))return;
+        const status=await notificationStillActive(wake,true);
+        if(!status)return;
         let preview=await privateNotificationPreview(wake,strings);
         if(preview){
             try{if((await localPushBinding())?.previewCapability!==preview.capability)preview=null;}
@@ -261,7 +304,7 @@ self.addEventListener("push",event=>{
         const tag=wake.version===2?"genycaster-inbox:"+wake.eventId:"genycaster-inbox";
         const existing=await self.registration.getNotifications?.()||[];
         const inbox=existing.filter(n=>n.tag?.startsWith("genycaster-inbox")).sort((a,b)=>a.timestamp-b.timestamp);
-        if(inbox.some(n=>n.tag===tag))return;
+        if(inbox.some(n=>n.tag===tag)){await applyNotificationBadge(wake,status.badge);return;}
         while(inbox.length>=8)inbox.shift().close();
         if(preview){
             try{if((await localPushBinding())?.previewCapability!==preview.capability)preview=null;}
@@ -270,6 +313,7 @@ self.addEventListener("push",event=>{
         await self.registration.showNotification(preview?.title||strings.title,{
             body:preview?.body||strings.activity,...(preview?.icon?{icon:preview.icon}:{}),tag,data:wake,renotify:false
         });
+        await applyNotificationBadge(wake,status.badge);
         if(preview){
             try{
                 if((await localPushBinding())?.previewCapability!==preview.capability)

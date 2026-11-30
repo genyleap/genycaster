@@ -112,7 +112,7 @@ public final class GenyPush {
         SharedPreferences p=prefs(c);
         SharedPreferences.Editor edit=p.edit().putString("subscription",id).putLong("bound_version",rotation).remove("rotation");
         boolean changed=!id.equals(binding(c));
-        if(changed)edit.remove("preview_capability").remove("preview_origin").remove("last_event").remove("activation_id").remove("activation_event");
+        if(changed)edit.remove("presentation_capability").remove("presentation_origin").remove("badge_seen").remove("badge_observed").remove("preview_capability").remove("preview_origin").remove("last_event").remove("activation_id").remove("activation_event");
         boolean saved=edit.commit();
         if(saved&&changed)cancelAlerts(c.getSystemService(NotificationManager.class));
         nativeCancel();
@@ -129,7 +129,14 @@ public final class GenyPush {
             if(retiringToken==null||retiringToken.isComplete())retiringToken=FirebaseMessaging.getInstance().deleteToken();}catch(Exception ignored){}
     }
     /** Update an existing alert only; never create a badge-only notification. */
-    public static synchronized void setUnreadCount(Context c,int count) {
+    public static synchronized void setUnreadCount(Context c,int count,long seenAt) {
+        if(!nativeReady||binding(c).isEmpty())return;
+        SharedPreferences p=prefs(c);
+        if(seenAt<p.getLong("badge_seen",0))return;
+        if(!p.edit().putLong("badge_seen",seenAt).putLong("badge_observed",System.currentTimeMillis()).commit())return;
+        updateUnreadCount(c,count);
+    }
+    private static void updateUnreadCount(Context c,int count) {
         if(!nativeReady||binding(c).isEmpty()||!permitted(c)||Build.VERSION.SDK_INT<26)return;
         NotificationManager manager=c.getSystemService(NotificationManager.class);
         if(manager==null)return;
@@ -248,6 +255,28 @@ public final class GenyPush {
             default:return R.string.geny_push_title;
         }
     }
+    public static synchronized boolean setPresentation(Context c,String id,String capability,String origin) {
+        if(!id.equals(binding(c))||!capability.matches("[A-Za-z0-9_-]{43}")||!validOrigin(origin))return false;
+        return prefs(c).edit().putString("presentation_capability",capability).putString("presentation_origin",origin).commit();
+    }
+    private static boolean validOrigin(String origin) {
+        try {
+            URL url=new URL(origin);
+            return "https".equals(url.getProtocol())&&url.getUserInfo()==null&&url.getQuery()==null&&
+                url.getRef()==null&&(url.getPath().isEmpty()||"/".equals(url.getPath()))&&
+                (url.getPort()==-1||url.getPort()==443);
+        }catch(Exception e){return false;}
+    }
+    private static void applyBackgroundBadge(Context c,JSONObject badge) {
+        if(badge==null)return;
+        final int count=badge.optInt("count",-1);
+        final long observed=badge.optLong("observedAt",-1),seen=badge.optLong("seenAt",-1);
+        if(count<0||count>100||seen<0||observed<=0||observed>System.currentTimeMillis()+300000)return;
+        SharedPreferences p=prefs(c);
+        long lastSeen=p.getLong("badge_seen",0),lastObserved=p.getLong("badge_observed",0);
+        if(seen<lastSeen||(seen==lastSeen&&observed<=lastObserved))return;
+        if(p.edit().putLong("badge_seen",seen).putLong("badge_observed",observed).commit())updateUnreadCount(c,count);
+    }
     public static synchronized boolean previewEnabled(Context c) {
         return nativeReady&&!binding(c).isEmpty()&&!prefs(c).getString("preview_capability","").isEmpty();
     }
@@ -259,30 +288,26 @@ public final class GenyPush {
             return saved;
         }
         if(!id.equals(binding(c))||!capability.matches("[A-Za-z0-9_-]{43}"))return false;
-        try {
-            URL url=new URL(origin);
-            if(!"https".equals(url.getProtocol())||url.getUserInfo()!=null||url.getQuery()!=null||
-                url.getRef()!=null||!(url.getPath().isEmpty()||"/".equals(url.getPath()))||
-                url.getPort()!=-1&&url.getPort()!=443)return false;
-            return p.edit().putString("preview_capability",capability).putString("preview_origin",origin).commit();
-        }catch(Exception e){return false;}
+        return validOrigin(origin)&&p.edit().putString("preview_capability",capability).putString("preview_origin",origin).commit();
     }
     // Firebase invokes this adapter on a worker thread. The private fetch
     // runs outside the enrollment monitor, then the binding/grant is checked
     // again before any content is displayed.
-    private static JSONObject fetchPreview(String origin,String capability,String id,String event) {
+    private static JSONObject fetchPresentation(String origin,String capability,String id,String event,String preview,boolean combined) {
         HttpsURLConnection connection=null;
         try{
-            URL url=new URL(new URL(origin),"/api/v1/cloud/push/preview/read");
+            URL url=new URL(new URL(origin),combined?"/api/v1/cloud/push/presentation/read":"/api/v1/cloud/push/preview/read");
             connection=(HttpsURLConnection)url.openConnection();
             connection.setInstanceFollowRedirects(false);
-            connection.setConnectTimeout(2000);connection.setReadTimeout(2000);
+            connection.setConnectTimeout(2000);connection.setReadTimeout(4000);
             connection.setRequestMethod("POST");connection.setDoOutput(true);
-            connection.setRequestProperty("Authorization","GenycasterPreview "+capability);
+            connection.setRequestProperty("Authorization",(combined?"GenycasterPresentation ":"GenycasterPreview ")+capability);
             connection.setRequestProperty("Content-Type","application/json");
             connection.setRequestProperty("Accept","application/json");
             connection.setUseCaches(false);
-            byte[] request=new JSONObject().put("subscriptionId",id).put("eventId",event).toString().getBytes(StandardCharsets.UTF_8);
+            JSONObject body=new JSONObject().put("subscriptionId",id).put("eventId",event);
+            if(combined&&!preview.isEmpty())body.put("previewCapability",preview);
+            byte[] request=body.toString().getBytes(StandardCharsets.UTF_8);
             connection.setFixedLengthStreamingMode(request.length);
             try(java.io.OutputStream out=connection.getOutputStream()){out.write(request);}
             if(connection.getResponseCode()!=200)return null;
@@ -296,7 +321,7 @@ public final class GenyPush {
     }
     static void receive(Context c,Map<String,String> data) {
         String id=data.get("subscriptionId"),event=data.get("eventId");
-        String capability,origin;
+        String capability,origin,presentation,presentationOrigin;
         synchronized(GenyPush.class){
             if(!nativeReady)return;
             int disposition=nativeReceive(data.get("version"),data.get("kind"),id,event,binding(c),
@@ -305,13 +330,21 @@ public final class GenyPush {
             if(disposition!=2)return;
             capability=prefs(c).getString("preview_capability","");
             origin=prefs(c).getString("preview_origin","");
+            presentation=prefs(c).getString("presentation_capability","");
+            presentationOrigin=prefs(c).getString("presentation_origin","");
         }
-        JSONObject details=event!=null&&!event.isEmpty()&&!capability.isEmpty()
-            ?fetchPreview(origin,capability,id,event):null;
+        JSONObject details=null,badge=null;
+        if(event!=null&&!event.isEmpty()){
+            if(!presentation.isEmpty()){
+                JSONObject result=fetchPresentation(presentationOrigin,presentation,id,event,capability,true);
+                if(result!=null){details=result.optJSONObject("preview");badge=result.optJSONObject("badge");}
+            }else if(!capability.isEmpty())details=fetchPresentation(origin,capability,id,event,"",false);
+        }
         synchronized(GenyPush.class){
             if(!nativeActivationAllowed(id,event,binding(c))||!permitted(c))return;
             if(!capability.equals(prefs(c).getString("preview_capability","")))details=null;
             showAlert(c,id,event,details);
+            if(presentation.equals(prefs(c).getString("presentation_capability","")))applyBackgroundBadge(c,badge);
         }
     }
     private static void showAlert(Context c,String id,String event,JSONObject details) {

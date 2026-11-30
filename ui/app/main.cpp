@@ -1634,17 +1634,18 @@ int main(int argc, char* argv[])
 #if defined(Q_OS_WASM)
         EM_ASM({
             const n=$0;
+            window.__genycasterPush?.setForegroundBadge(n,$1);
             try {
                 if(n>0&&typeof navigator.setAppBadge==="function")
                     Promise.resolve(navigator.setAppBadge(n)).catch(()=>{});
                 else if(n===0&&typeof navigator.clearAppBadge==="function")
                     Promise.resolve(navigator.clearAppBadge()).catch(()=>{});
             }catch{}
-        },count);
+        },count,static_cast<double>(presentationBridge.notificationSeenAtMs()));
 #elif defined(Q_OS_IOS)
         qGuiApp->setBadgeNumber(count);
 #elif defined(GENYCASTER_ANDROID_FCM)
-        genycaster::push::AndroidPushBridge::setUnreadCount(count);
+        genycaster::push::AndroidPushBridge::setUnreadCount(count,presentationBridge.notificationSeenAtMs());
 #endif
     };
     // A startup/refresh placeholder is not an authoritative zero. Update

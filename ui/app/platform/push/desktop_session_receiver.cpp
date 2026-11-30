@@ -125,6 +125,12 @@ public:
     {
 #if defined(Q_OS_LINUX)
         m_notifications.setTimeout(3000);
+        // Crash leftovers are private to this receiver directory; never
+        // retain preview raster files longer than the companion lifetime.
+        const QDir directory(session::directory());
+        if(!session::directory().isEmpty())
+            for(const auto& name:directory.entryList({QStringLiteral("preview-avatar-*.png"),QStringLiteral("preview-avatar-*.jpg")},QDir::Files))
+                session::remove(name);
 #else
         m_trayBaseIcon=QIcon(QStringLiteral(":/notify/genycaster.png"));
         if(m_trayBaseIcon.isNull())m_trayBaseIcon=QApplication::style()->standardIcon(QStyle::SP_MessageBoxInformation);
@@ -190,7 +196,7 @@ private slots:
     }
     void closed(uint id,uint)
     {
-        if(id==m_notification){m_notification=0;m_receipt={};}
+        if(id==m_notification){m_notification=0;m_receipt={};m_avatarFile.reset();m_previewShown={};}
     }
 #endif
 private:

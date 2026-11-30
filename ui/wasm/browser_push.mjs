@@ -26,7 +26,30 @@ export function createPushBindingStore(environment=globalThis) {
             tx.onabort=()=>reject(Error('push_storage_unavailable'));
         });}finally{db.close();}
     }
-    return {get:()=>access('readonly'),set:value=>access('readwrite',value),
+    async function setForegroundBadge(count,seenAt) {
+        const db=await open();
+        try{
+            return await new Promise((resolve,reject)=>{
+                const tx=db.transaction('binding','readwrite'),store=tx.objectStore('binding');
+                const local=store.get('active');
+                let accepted=false;
+                local.onsuccess=()=>{
+                    if(local.result?.id){
+                        const prior=store.get('badge');
+                        prior.onsuccess=()=>{
+                            const last=prior.result;
+                            if(last?.id===local.result.id&&last.seenAt>seenAt)return;
+                            store.put({id:local.result.id,seenAt,observedAt:Date.now()},'badge');
+                            accepted=true;
+                        };
+                    }
+                };
+                tx.oncomplete=()=>resolve(accepted);
+                tx.onerror=reject;tx.onabort=reject;
+            });
+        }finally{db.close();}
+    }
+    return {get:()=>access('readonly'),set:value=>access('readwrite',value),setForegroundBadge,
         setLanguage:tag=>access('readwrite',tag,'language')};
 }
 export function createBrowserPushClient({environment=globalThis,fetchImpl=environment.fetch.bind(environment),
@@ -208,6 +231,7 @@ export function createBrowserPushClient({environment=globalThis,fetchImpl=enviro
         // there is no prepared client after restart. Retire any remote binding
         // using the verified current account, never the previous account.
         await binding.set(null);check(op);if(p){p.enabled=false;p.previewEnabled=false;}
+        try{await environment.navigator?.clearAppBadge?.();}catch{}
         try{
             const reg=p?.reg??await environment.navigator?.serviceWorker?.getRegistration(environment.location.href);
             await closeAlerts(reg);
@@ -228,6 +252,7 @@ export function createBrowserPushClient({environment=globalThis,fetchImpl=enviro
     async function clear() {
         ++revision;prepared=null;waitingForProof=false;proofs.clear();
         try{await binding.set(null);}catch{}
+        try{await environment.navigator?.clearAppBadge?.();}catch{}
         try{
             const reg=await environment.navigator?.serviceWorker?.getRegistration(environment.location.href);
             await closeAlerts(reg);
@@ -246,9 +271,13 @@ export function createBrowserPushClient({environment=globalThis,fetchImpl=enviro
             check(op);return targetOk(result.target)?result.target:null;
         }catch{return null;}
     }
+    async function setForegroundBadge(count,seenAt) {
+        if(!Number.isInteger(count)||count<0||count>100||!Number.isSafeInteger(seenAt)||seenAt<0)return;
+        try{await binding.setForegroundBadge?.(count,seenAt);}catch{}
+    }
     async function setLanguage(tag) {
         if(typeof tag==='string'&&/^(system|[a-z]{2,3})$/.test(tag))
             await binding.setLanguage?.(tag);
     }
-    return {refresh,enable,preferences,setSource,setPreview,disable,clear,resolveActivation,supported,setLanguage};
+    return {refresh,enable,preferences,setSource,setPreview,disable,clear,resolveActivation,supported,setLanguage,setForegroundBadge};
 }

@@ -1243,7 +1243,7 @@ void OpenProofConnectionsController::setPushKinds(const QStringList& kinds)
 void OpenProofConnectionsController::setPushPreview(bool enabled)
 {
     if((enabled&&!m_pushPreferences.value(QStringLiteral("previewSupported")).toBool())||
-       !m_pushPreferences.value(QStringLiteral("enabled")).toBool()||!m_pushOperation.isEmpty())return;
+       !m_pushPreferences.value(QStringLiteral("enabled")).toBool()||(!m_pushOperation.isEmpty()&&m_pushOperation!=QStringLiteral("refresh")))return;
     startPushOperation(QStringLiteral("preview"),{enabled?QStringLiteral("on"):QStringLiteral("off")});
 }
 
@@ -1352,7 +1352,7 @@ void OpenProofConnectionsController::finishNativePush(const QString& error)
 void OpenProofConnectionsController::startPushOperation(const QString& action, const QStringList& kinds)
 {
     if(m_pushOperation==QStringLiteral("refresh")&&
-        (action==QStringLiteral("enable")||action==QStringLiteral("preferences")||action==QStringLiteral("source"))){
+        (action==QStringLiteral("enable")||action==QStringLiteral("preferences")||action==QStringLiteral("source")||action==QStringLiteral("preview"))){
         m_pushDeferredAction=action;
         m_pushDeferredKinds=kinds;
         m_pushPreferences.insert(QStringLiteral("busy"),true);
@@ -1408,6 +1408,14 @@ void OpenProofConnectionsController::startPushOperation(const QString& action, c
                 const bool registered=!local.isEmpty()&&local==m_pushSubscriptionId;
 #if defined(GENYCASTER_ANDROID_FCM) || defined(GENYCASTER_DESKTOP_SESSION_PUSH)
                 m_pushPreferences.insert(QStringLiteral("previewEnabled"),registered&&NativePushBridge::previewEnabled());
+#endif
+#if defined(GENYCASTER_ANDROID_FCM)
+                if(registered){
+                    auto capability=sub.value(QStringLiteral("presentationCapability")).toString();
+                    const auto origin=m_cloudUrl.adjusted(QUrl::RemovePath|QUrl::RemoveQuery|QUrl::RemoveFragment).toString();
+                    if(!capability.isEmpty())static_cast<void>(NativePushBridge::setPresentation(local,capability,origin));
+                    capability.fill(QChar{});
+                }
 #endif
                 const bool enabled=allowed&&registered&&pushDesiredEnabled();
                 m_pushPreferences.insert(QStringLiteral("registered"),registered);
@@ -1619,6 +1627,9 @@ void OpenProofConnectionsController::finishPushRegistration(int status,const QJs
     const bool bound=status==200&&!id.isEmpty()&&NativePushBridge::bind(id);
     if(bound){
         m_pushSubscriptionId=id;
+#if defined(GENYCASTER_ANDROID_FCM) || defined(GENYCASTER_DESKTOP_SESSION_PUSH)
+        m_pushPreferences.insert(QStringLiteral("previewEnabled"),NativePushBridge::previewEnabled());
+#endif
         m_pushPreferences.insert(QStringLiteral("enabled"),true);
         m_pushPreferences.insert(QStringLiteral("registered"),true);
         m_pushPreferences.insert(QStringLiteral("permission"),QStringLiteral("granted"));
@@ -1626,7 +1637,7 @@ void OpenProofConnectionsController::finishPushRegistration(int status,const QJs
         if(m_settings)m_settings->setValue(pushIntentKey()+QStringLiteral("/kinds"),m_pushRequestedKinds);
     }
     finishNativePush(bound?QString{}:QStringLiteral("registration_failed"));
-    if(bound&&!m_pushPreferences.value(QStringLiteral("sources")).toList().isEmpty())retryPushPreferences();
+    if(bound)retryPushPreferences();
 #else
     Q_UNUSED(status);
     Q_UNUSED(result);

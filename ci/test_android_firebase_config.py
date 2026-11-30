@@ -136,7 +136,7 @@ class FirebaseConfigurationTest(unittest.TestCase):
         root = Path(__file__).resolve().parents[1] / "properties/Android"
         java = (root / "push-src/com/genyleap/genycaster/GenyPush.java").read_text()
         self.assertIn('connection.setInstanceFollowRedirects(false)', java)
-        self.assertIn('connection.setRequestProperty("Authorization","GenycasterPreview "+capability)', java)
+        self.assertIn('connection.setRequestProperty("Authorization",(combined?"GenycasterPresentation ":"GenycasterPreview ")+capability)', java)
         self.assertIn('if(!capability.equals(prefs(c).getString("preview_capability","")))details=null;', java)
         self.assertIn('setPublicVersion(publicAlert)', java)
         self.assertNotIn('data.get("actor")', java)

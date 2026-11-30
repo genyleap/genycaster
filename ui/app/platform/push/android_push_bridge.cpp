@@ -107,11 +107,18 @@ void AndroidPushBridge::setLanguage(const QString& language)
     if(ctx.isValid())QJniObject::callStaticMethod<void>(java,"setLanguage",
         "(Landroid/content/Context;Ljava/lang/String;)V",ctx.object(),tag.object<jstring>());
 }
-void AndroidPushBridge::setUnreadCount(int count)
+void AndroidPushBridge::setUnreadCount(int count,qlonglong seenAt)
 {
     const auto ctx=context();
     if(ctx.isValid())QJniObject::callStaticMethod<void>(java,"setUnreadCount",
-        "(Landroid/content/Context;I)V",ctx.object(),jint(count));
+        "(Landroid/content/Context;IJ)V",ctx.object(),jint(count),jlong(seenAt));
+}
+bool AndroidPushBridge::setPresentation(const QString& id,const QString& capability,const QString& origin)
+{
+    const auto ctx=context(),i=QJniObject::fromString(id),c=QJniObject::fromString(capability),o=QJniObject::fromString(origin);
+    return ctx.isValid()&&QJniObject::callStaticMethod<jboolean>(java,"setPresentation",
+        "(Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Z",
+        ctx.object(),i.object<jstring>(),c.object<jstring>(),o.object<jstring>());
 }
 bool AndroidPushBridge::previewEnabled() { return contextBool("previewEnabled"); }
 bool AndroidPushBridge::setPreview(const QString& id,const QString& capability,const QString& origin)

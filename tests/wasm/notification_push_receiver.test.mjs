@@ -8,32 +8,33 @@ const code=execFileSync('python3',['-c',
     'from pathlib import Path; from ci.generate_notification_catalog import load_catalogs,render_worker; print(render_worker(Path("ui/wasm/genycaster-sw.js").read_text(),load_catalogs(Path("ui/i18n"))))'],
     {cwd:root,encoding:'utf8'});
 const wake={version:2,eventId:'social:test',kind:'inbox-wake',subscriptionId:'11111111-2222-4333-8444-555555555555'};
-function fixture(active=true,windows=[],localId=wake.subscriptionId,mode="",capability="",language="en",systemLanguage="en-US") {
-    const handlers={},shown=[],requests=[],opened=[];
+function fixture(active=true,windows=[],localId=wake.subscriptionId,mode="",capability="",language="en",systemLanguage="en-US",badge=null,prior=null) {
+    const handlers={},shown=[],requests=[],opened=[],badges=[];
+    const stored=new Map([['language',language],['active',localId?{id:localId,previewCapability:capability}:null],['badge',prior]]);
     const indexedDB={open(){
         const request={};
         queueMicrotask(()=>{
             request.result={close(){},transaction(){
-                const tx={objectStore:()=>({get:key=>({result:key==="language"?language:localId?{id:localId,previewCapability:capability}:null})})};
-                queueMicrotask(()=>tx.oncomplete());return tx;
+                const tx={objectStore:()=>({get(key){const req={result:stored.get(key)};queueMicrotask(()=>req.onsuccess?.());return req;},put(value,key){stored.set(key,value);}})};
+                queueMicrotask(()=>queueMicrotask(()=>tx.oncomplete?.()));return tx;
             }};request.onsuccess();
         });return request;
     }};
-    const self={indexedDB,navigator:{language:systemLanguage},location:{href:'https://example.test/genycaster-sw.js'+mode,origin:'https://example.test'},
+    const self={indexedDB,navigator:{language:systemLanguage,setAppBadge:async n=>badges.push(n),clearAppBadge:async()=>badges.push(0)},location:{href:'https://example.test/genycaster-sw.js'+mode,origin:'https://example.test'},
         addEventListener:(name,fn)=>handlers[name]=fn,
         registration:{scope:'https://example.test/',showNotification:async(...args)=>shown.push(args)},
         clients:{matchAll:async()=>windows,openWindow:async url=>opened.push(url)}};
     vm.runInNewContext(code,{self,URL,AbortSignal,fetch:async(url,options)=>{
         requests.push({url:String(url),options});
         if(String(url).endsWith("/preview/read"))return {ok:true,text:async()=>JSON.stringify({category:"reply",actor:"Alice",text:"Private activity"})};
-        return {ok:true,json:async()=>({active})};
+        return {ok:true,json:async()=>({active,badge})};
     }});
     async function fire(name,props) {
         let pending;
         handlers[name]({...props,waitUntil:p=>pending=p});
         await pending;
     }
-    return {fire,shown,requests,opened,handlers};
+    return {fire,shown,requests,opened,handlers,badges};
 }
 test('push only displays a generic wake after an uncached same-origin authorization check',async()=>{
     const f=fixture();
@@ -41,7 +42,7 @@ test('push only displays a generic wake after an uncached same-origin authorizat
     assert.equal(f.shown.length,1);
     assert.equal(f.shown[0][0],'New activity');
     assert.equal(f.shown[0][1].body,'Open Genycaster to see what’s new.');
-    assert.equal(f.requests[0].url,'https://example.test/api/v1/cloud/push/active?id='+wake.subscriptionId);
+    assert.equal(f.requests[0].url,'https://example.test/api/v1/cloud/push/active?id='+wake.subscriptionId+'&badge=1&event=social%3Atest');
     assert.equal(f.requests[0].options.cache,'no-store');
     assert.equal(f.requests[0].options.redirect,'error');
     assert.equal(f.requests[0].options.credentials,'same-origin');
@@ -120,4 +121,19 @@ test('cold worker follows the application locale, then system locale, with Engli
     await detailed.fire('push',{data:{text:()=>JSON.stringify(wake)}});
     assert.equal(detailed.shown[0][0],'Nueva respuesta');
     assert.equal(detailed.shown[0][1].body,'Alice — Private activity');
+});
+
+test('background badge uses authenticated count independently of private preview and rejects older watermarks',async()=>{
+    const now=Date.now(),badge={count:7,seenAt:now-1000,observedAt:now};
+    const f=fixture(true,[],wake.subscriptionId,'','','en','en-US',badge);
+    await f.fire('push',{data:{text:()=>JSON.stringify(wake)}});
+    assert.deepEqual(f.badges,[7]);
+    assert.equal(f.shown[0][0],'New activity');
+    const stale=fixture(true,[],wake.subscriptionId,'','','en','en-US',badge,
+        {id:wake.subscriptionId,seenAt:now,observedAt:now});
+    await stale.fire('push',{data:{text:()=>JSON.stringify(wake)}});
+    assert.deepEqual(stale.badges,[]);
+    const revoked=fixture(false,[],wake.subscriptionId,'','','en','en-US',badge);
+    await revoked.fire('push',{data:{text:()=>JSON.stringify(wake)}});
+    assert.deepEqual(revoked.badges,[]);
 });

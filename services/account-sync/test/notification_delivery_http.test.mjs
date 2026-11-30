@@ -16,6 +16,7 @@ async function exercise(enabled,run,canEnroll,sourceReady=false,previewReady=fal
     const delivery={canEnroll,sourcesFor:()=>['hypersnap'],transports:['fcm'],store:{
         previewReady,
         setPreview:async(o,h,t,enabled)=>{calls.push(['preview',o.subject,h,t,enabled]);return {id,enabled,capability:enabled?'A'.repeat(43):null};},
+        readPresentation:async(cap,sub,event)=>cap==='P'.repeat(43)&&sub===id&&event==='social:test'?{badge:{count:3,seenAt:1,observedAt:2}}:null,
         readPreview:async(cap,sub,event)=>cap==='A'.repeat(43)&&sub===id&&event==='social:test'?{category:'reply',actor:'Alice',text:'Private activity'}:null,
         sourceReady,setSource:async(o,h,t,s)=>{calls.push(['source',o.subject,h,t,s]);return true;},
         register:async(o,h,v,validate,proof)=>{
@@ -160,5 +161,21 @@ test('preview grants require a verified device; read capability cannot become ac
         assert.deepEqual(await result.json(),{category:'reply',actor:'Alice',text:'Private activity'});
         assert.equal((await req('push/preview','POST',body,auth)).status,401);
         assert.deepEqual(calls,[['preview','farcaster:42',hash,'fcm',true]]);
+    },undefined,true,true);
+});
+
+test('presentation capability authorizes count but private content requires independent preview consent',async()=>{
+    await exercise(true,async(req)=>{
+        const receipt={subscriptionId:id,eventId:'social:test'};
+        const auth={cookie:'',origin:'',authorization:'GenycasterPresentation '+'P'.repeat(43)};
+        assert.equal((await req('push/presentation/read','POST',receipt,{...auth,cookie:'account=bad'})).status,403);
+        assert.equal((await req('push/presentation/read','POST',receipt,{...auth,origin})).status,403);
+        assert.equal((await req('push/presentation/read','POST',{...receipt,subject:'farcaster:42'},auth)).status,400);
+        assert.equal((await req('push/presentation/read','POST',receipt,{...auth,authorization:'GenycasterPresentation '+'X'.repeat(43)})).status,404);
+        const result=await req('push/presentation/read','POST',receipt,auth);
+        assert.equal(result.status,200);assert.equal(result.headers.get('cache-control'),'no-store');
+        assert.deepEqual(await result.json(),{badge:{count:3,seenAt:1,observedAt:2}});
+        const detailed=await req('push/presentation/read','POST',{...receipt,previewCapability:'A'.repeat(43)},auth);
+        assert.deepEqual(await detailed.json(),{badge:{count:3,seenAt:1,observedAt:2},preview:{category:'reply',actor:'Alice',text:'Private activity'}});
     },undefined,true,true);
 });

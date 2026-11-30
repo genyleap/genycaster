@@ -5,10 +5,10 @@ import {createPgStore} from '../pg_store.mjs';
 const token=()=>randomBytes(32).toString('hex');
 const csrf=()=>randomBytes(32).toString('base64url');
 
-export async function exerciseNotificationLifecycle(pool) {
+export async function exerciseNotificationLifecycle(pool,network='farcaster') {
     const fid=(2n**32n+BigInt('0x'+randomBytes(5).toString('hex'))).toString();
-    const owner={issuer:'https://openproof.qa.invalid',subject:'farcaster:'+fid};
-    const sender={issuer:owner.issuer,subject:'farcaster:'+(BigInt(fid)+1n),fid:(BigInt(fid)+1n).toString()};
+    const owner={issuer:network==='hypersnap'?'hypersnap:native-registry':'https://openproof.qa.invalid',subject:network+':'+fid};
+    const sender={issuer:owner.issuer,subject:network+':'+(BigInt(fid)+1n),fid:(BigInt(fid)+1n).toString()};
     const deviceKey=token(),old=token(),fresh=token();
     const account=await createPgStore('postgres://fixture',{poolFactory:()=>pool});
     const ledger=account.createNotificationDelivery(Buffer.alloc(32,7));
@@ -29,8 +29,8 @@ export async function exerciseNotificationLifecycle(pool) {
         const event={eventId:'reply:1',kind:'reply',occurredAt:Date.now(),targetKind:'cast',targetId:'0x'+'a'.repeat(40)};
         assert.equal(await ledger.register(owner,old,subscription,validate),id);
         assert.equal((await ledger.current(owner,old,'fcm')).id,id);
-        assert.equal((await ledger.sourceOwners(owner.issuer,'farcaster','source','',16)).length,1);
-        assert.equal((await ledger.sourceOwners(owner.issuer,'hypersnap','source','',16)).length,0);
+        assert.equal((await ledger.sourceOwners(owner.issuer,network,'source','',16)).length,1);
+        assert.equal((await ledger.sourceOwners(owner.issuer,network==='farcaster'?'hypersnap':'farcaster','source','',16)).length,0);
         assert.equal(await ledger.ingest(owner,'source','','1',[event,event]),true);
         const first=await ledger.lease();assert.equal(first.subscription_id,id);
         assert.deepEqual(await ledger.target(owner,old,id,event.eventId),{kind:'cast',id:event.targetId});
@@ -100,8 +100,21 @@ export async function exerciseNotificationLifecycle(pool) {
         assert.deepEqual(await ledger.sessionPoll(capability,{eventId:'reply:local',leaseId:remote.lease_id}),{subscriptionId:localId,wake:null});
         assert.deepEqual(await ledger.sessionPoll(capability,{eventId:'reply:local',leaseId:delivery.leaseId}),{subscriptionId:localId,wake:null});
         const badgeAt=Date.now();
-        await ledger.ingest(owner,'farcaster-indexed-v2','',JSON.stringify({v:1,at:badgeAt,times:[badgeAt-1000,badgeAt-2000]}),[]);
+        await ledger.ingest(owner,network+'-indexed-v2','',JSON.stringify({v:1,at:badgeAt,times:[badgeAt-1000,badgeAt-2000]}),[]);
         assert.equal((await ledger.sessionPoll(capability)).badge.count,2);
+        let presentationCapability;
+        if(ledger.previewReady){
+            presentationCapability=(await ledger.current(owner,fresh,'fcm')).presentationCapability;
+            assert.match(presentationCapability,/^[A-Za-z0-9_-]{43}$/);
+            const mobile=await ledger.readPresentation(presentationCapability,rotated,'reply:local');
+            assert.deepEqual(mobile?.badge,{count:2,observedAt:badgeAt,seenAt:0});
+            assert.equal(await ledger.readPresentation(csrf(),rotated,'reply:local'),null);
+            assert.equal(await ledger.readPresentation(presentationCapability,id,'reply:local'),null);
+            assert.equal(await ledger.readPresentation(presentationCapability,rotated,'prove:secret'),null);
+            // Turning previews off leaves only the separately scoped badge grant.
+            assert.equal(mobile.preview,undefined);
+        }
+
         await account.putNotificationSeen(owner,badgeAt-1500);
         assert.equal((await ledger.sessionPoll(capability)).badge.count,1);
         await account.putNotificationSeen(owner,badgeAt);
@@ -144,6 +157,7 @@ export async function exerciseNotificationLifecycle(pool) {
         await account.revokeCloudDevice(owner,deviceKey);
         assert.equal(await ledger.sessionPoll(capability),null);
         assert.equal(await ledger.active(owner,fresh,rotated),false);
+        if(presentationCapability)assert.equal(await ledger.readPresentation(presentationCapability,rotated,'reply:local'),null);
         await ledger.prune();
     }finally {
         // Scoped cleanup. The real CI database itself is disposable.
