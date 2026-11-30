@@ -65,8 +65,10 @@ class IOSLaunchScreenTest(unittest.TestCase):
                           if c.get("firstItem") == image.get("id")}, {"centerX", "centerY"})
         self.assertIsNotNone(document.find(".//color[@systemColor='systemBackgroundColor']"))
         asset = json.loads((directory / "LaunchLogoContents.json").read_text())
-        self.assertEqual(asset["images"][0]["filename"], "LaunchLogo.png")
-        self.assertTrue((directory / "Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png").is_file())
+        self.assertEqual(asset["images"][0]["filename"], "LaunchLogo.svg")
+        self.assertTrue(asset["properties"]["preserves-vector-representation"])
+        svg = ET.parse(ROOT / "ui/assets/branding/genycaster-launch.svg").getroot()
+        self.assertEqual(len(svg.findall("{http://www.w3.org/2000/svg}path")), 3)
 
     @unittest.skipUnless(sys.platform == "darwin", "requires Apple Interface Builder")
     def test_native_storyboard_compiles_for_device_and_simulator(self):
@@ -90,7 +92,7 @@ class IOSLaunchScreenTest(unittest.TestCase):
         self.assertIn("ibtool", launch)
         self.assertIn("LaunchScreen.storyboardc", launch)
         self.assertIn("LINK_DEPENDS", launch)
-        self.assertIn("AppIcon-1024.png", launch)
+        self.assertIn("genycaster-launch.svg", launch)
         assets = (CONFIGURE.parent / "AppIcon.cmake").read_text()
         self.assertIn('list(APPEND _iconCatalogs "${_genyLaunchCatalog}")', assets)
 

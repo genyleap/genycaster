@@ -333,6 +333,13 @@ private:
 
 int main(int argc, char* argv[])
 {
+#if defined(Q_OS_IOS)
+    const auto startupClock = std::chrono::steady_clock::now();
+    const auto startupElapsedMs = [startupClock] {
+        return std::chrono::duration_cast<std::chrono::milliseconds>(
+            std::chrono::steady_clock::now() - startupClock).count();
+    };
+#endif
 #if defined(Q_OS_WASM)
     // Qt Quick's browser scene graph must use the GPU-oriented OpenGL RHI.
     // Emscripten translates this backend into WebGL 2 (or WebGL 1 when
@@ -437,6 +444,9 @@ int main(int argc, char* argv[])
     QQuickStyle::setStyle(QStringLiteral(FARCASTER_QT_QUICK_CONTROLS_STYLE));
     genycaster::ui::bootstrap::FontFamilies fontFamilies{};
     if (!fontFamilies.load()) return 2;
+#if defined(Q_OS_IOS)
+    qInfo() << "Genycaster startup: fonts ready ms" << startupElapsedMs();
+#endif
 
 
     const QStringList arguments = QCoreApplication::arguments();
@@ -1659,6 +1669,9 @@ int main(int argc, char* argv[])
 #endif
     QObject::connect(&engine, &QQmlApplicationEngine::objectCreationFailed, &application,
         [] { QCoreApplication::exit(1); }, Qt::QueuedConnection);
+#if defined(Q_OS_IOS)
+    qInfo() << "Genycaster startup: controllers ready ms" << startupElapsedMs();
+#endif
     engine.loadFromModule(QStringLiteral("Farcaster.Client"), QStringLiteral("Main"));
     if (engine.rootObjects().isEmpty()) {
 #if defined(Q_OS_WASM)
@@ -1705,6 +1718,13 @@ int main(int argc, char* argv[])
         });
 #endif
     renderingController.attachWindow(mainWindow);
+#if defined(Q_OS_IOS)
+    qInfo() << "Genycaster startup: window constructed ms" << startupElapsedMs();
+    QObject::connect(mainWindow, &QQuickWindow::frameSwapped, &application,
+        [startupElapsedMs] {
+            qInfo() << "Genycaster startup: first frame ms" << startupElapsedMs();
+        }, Qt::ConnectionType(Qt::QueuedConnection | Qt::SingleShotConnection));
+#endif
 #if defined(Q_OS_WASM)
     qInfo() << "Genycaster WebAssembly Qt Quick renderer:"
             << mainWindow->rendererInterface()->graphicsApi();

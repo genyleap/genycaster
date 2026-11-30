@@ -432,7 +432,7 @@ def main() -> None:
     assert ios_package.index("LaunchScreen.cmake") < ios_package.index("AppIcon.cmake")
     launch_cmake = Path("properties/iOS/LaunchScreen.cmake").read_text(encoding="utf-8")
     assert "ibtool" in launch_cmake and "LaunchScreen.storyboardc" in launch_cmake
-    assert "AppIcon-1024.png" in launch_cmake and "POST_BUILD" in launch_cmake
+    assert "genycaster-launch.svg" in launch_cmake and "POST_BUILD" in launch_cmake
     assert "_genyLaunchCatalog" in icon_cmake
     assert '<key>UILaunchStoryboardName</key>' in ios_package
     assert 'include("${CMAKE_CURRENT_LIST_DIR}/SimulatorEntitlements.cmake")' in ios_package

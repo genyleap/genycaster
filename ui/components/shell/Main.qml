@@ -58,10 +58,38 @@ ApplicationWindow {
     palette.highlightedText: Theme.accentInk
     palette.placeholderText: Theme.inkMuted
 
-    readonly property bool isReady: appShell.isReady
+    readonly property bool isReady: shellLoader.item !== null && shellLoader.item.isReady
 
-    AppShell {
-        id: appShell
+    // On iOS, incubate the large shell in event-loop slices. A lightweight
+    // first frame uses the same mark as UIKit rather than a blank window.
+    // Other platforms retain synchronous shell construction.
+    Loader {
+        id: shellLoader
         anchors.fill: parent
+        asynchronous: Qt.platform.os === "ios"
+        visible: status === Loader.Ready
+        sourceComponent: Component {
+            AppShell { }
+        }
+        onLoaded: {
+            if (Qt.platform.os === "ios")
+                console.info("Genycaster startup: shell ready")
+        }
+        onStatusChanged: {
+            if (status === Loader.Error)
+                console.error("Genycaster startup: unable to construct AppShell")
+        }
+    }
+
+    Image {
+        anchors.centerIn: parent
+        width: 96
+        height: 96
+        sourceSize.width: 288
+        sourceSize.height: 288
+        source: Qt.platform.os === "ios" && shellLoader.status !== Loader.Ready
+                ? "qrc:/qt/qml/Farcaster/Client/assets/branding/genycaster-launch.svg" : ""
+        visible: source.toString().length > 0
+        fillMode: Image.PreserveAspectFit
     }
 }

@@ -1725,6 +1725,7 @@ qt_add_qml_module(genycaster
         shaders/genycaster_logo_sdf.png
         shaders/genycaster_logo_normals.png
         wasm/genycaster-icon.svg
+        assets/branding/genycaster-launch.svg
         wasm/setup-mist.svg
         wasm/genycaster-wordmark.svg
         wasm/genycaster-wordmark-dark.svg

@@ -1,5 +1,5 @@
 # A native launch storyboard must be compiled and bundled before any code
-# signing. Reuse the canonical iOS icon as a normal image asset, not AppIcon.
+# signing. Reuse the same transparent superellipse mark as the Qt startup surface.
 if(IOS AND _genyDefaultLaunchScreen AND CMAKE_GENERATOR MATCHES "^Ninja( Multi-Config)?$")
     set(_genyLaunchCatalog "${CMAKE_CURRENT_BINARY_DIR}/GenycasterLaunchAssets.xcassets")
     set(_genyLaunchImageSet "${_genyLaunchCatalog}/GenycasterLaunchLogo.imageset")
@@ -8,8 +8,8 @@ if(IOS AND _genyDefaultLaunchScreen AND CMAKE_GENERATOR MATCHES "^Ninja( Multi-C
         "${_genyLaunchCatalog}/Contents.json" COPYONLY)
     configure_file("${CMAKE_CURRENT_LIST_DIR}/LaunchLogoContents.json"
         "${_genyLaunchImageSet}/Contents.json" COPYONLY)
-    configure_file("${CMAKE_CURRENT_LIST_DIR}/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png"
-        "${_genyLaunchImageSet}/LaunchLogo.png" COPYONLY)
+    configure_file("${CMAKE_SOURCE_DIR}/ui/assets/branding/genycaster-launch.svg"
+        "${_genyLaunchImageSet}/LaunchLogo.svg" COPYONLY)
 
     set(_launchSource "${CMAKE_CURRENT_LIST_DIR}/LaunchScreen.storyboard")
     set(_launchStage "${CMAKE_CURRENT_BINARY_DIR}/ios-launch-screen")

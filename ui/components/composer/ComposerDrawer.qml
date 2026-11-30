@@ -373,6 +373,12 @@ GenyDrawer {
                       : Math.max(0, Math.min(parent.height - Theme.space4 * 2,
                           replyMode ? Math.min(parent.height * 0.68, 560)
                                     : Math.min(parent.height * 0.78, 660)))) : 660
+    // Taxonomy sheets share the outer overlay, not the already padded editor.
+    readonly property Item taxonomySheetHost: root.composerOverlayHost || root.hostItem
+    readonly property real taxonomyViewportHeight: root.taxonomySheetHost
+        ? Math.max(0, root.taxonomySheetHost.height - root.keyboardBottomInset) : 0
+    readonly property real taxonomyBottomPadding: root.keyboardBottomInset > 0
+        ? Theme.space3 : Math.max(Theme.space3, root.bottomSafeInset)
     // Composer content owns vertical scrolling; drawer-swipe gestures would otherwise
     // compete with Flickable/ScrollView input on touch devices.
     // Scrolling belongs to the content; swipe-to-dismiss was stealing
@@ -1213,7 +1219,7 @@ GenyDrawer {
         // Anchor to the *actual* selector instead of the window overlay:
         // the latter makes placement drift as the composer's Drawer moves.
         readonly property Item triggerItem: root.compact ? selectedChannelChip : desktopCastChannelTrigger
-        parent: root.compact ? root.contentItem : triggerItem
+        parent: root.compact ? root.taxonomySheetHost : triggerItem
         popupType: Popup.Item
         z: 100
         modal: root.compact
@@ -1221,7 +1227,7 @@ GenyDrawer {
         focus: true
         padding: Theme.space3
         topPadding: root.compact ? Theme.space6 : Theme.space3
-        bottomPadding: root.compact ? Math.max(Theme.space3, root.bottomSafeInset) : Theme.space3
+        bottomPadding: root.compact ? root.taxonomyBottomPadding : Theme.space3
         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
         readonly property real boundaryInset: Theme.space6
         // Make the position binding responsive to the trigger's own geometry,
@@ -1232,14 +1238,13 @@ GenyDrawer {
             return triggerItem && root.contentItem
                 ? triggerItem.mapToItem(root.contentItem, 0, 0) : Qt.point(0, 0)
         }
-        width: root.compact ? (root.contentItem ? root.contentItem.width : root.width)
+        width: root.compact ? (parent ? parent.width : root.width)
             : Math.max(0, Math.min(410, root.contentItem
                 ? root.contentItem.width - boundaryInset * 2 : root.width - boundaryInset * 2))
         // Constrain horizontally to the *composer*, never to the window.
         // In RTL, prefer the trigger's right edge instead of its left edge.
         x: {
-            if (!root.contentItem || !triggerItem) return 0
-            if (root.compact) return 0
+            if (root.compact || !root.contentItem || !triggerItem) return 0
             const leftLimit = boundaryInset - triggerOrigin.x
             const rightLimit = root.contentItem.width - boundaryInset
                                - triggerOrigin.x - width
@@ -1249,11 +1254,11 @@ GenyDrawer {
         // The mobile sheet is attached to the viewport's bottom edge, not the
         // selector. Resizing for the keyboard preserves a bounded scroll area.
         y: root.compact
-            ? Math.max(0, (root.contentItem ? root.contentItem.height : root.height) - height)
+            ? Math.max(0, root.taxonomyViewportHeight - height)
             : (triggerItem ? triggerItem.height + Theme.space2 : 0)
         height: root.compact
             ? Math.max(0, Math.min(520,
-                (root.contentItem ? root.contentItem.height : root.height) * 0.72))
+                root.taxonomyViewportHeight * 0.72))
             : Math.max(0, Math.min(390, root.contentItem
                 ? root.contentItem.height - boundaryInset - triggerOrigin.y
                   - (triggerItem ? triggerItem.height + Theme.space2 : 0) : 0))
@@ -1262,6 +1267,8 @@ GenyDrawer {
             borderWidth: 1
             borderColor: Theme.borderMuted
             curveDepth: root.compact ? Theme.curveSheet : Theme.curveContainer
+            curveBottomLeft: !root.compact
+            curveBottomRight: !root.compact
             elevation: root.compact ? Theme.elevationNone : Theme.elevationModal
             Superellipse {
                 visible: root.compact
@@ -1516,7 +1523,7 @@ GenyDrawer {
         // Anchor to the *actual* selector instead of the window overlay:
         // the latter makes placement drift as the composer's Drawer moves.
         readonly property Item triggerItem: root.compact ? selectedTopicChip : desktopCastTopicTrigger
-        parent: root.compact ? root.contentItem : triggerItem
+        parent: root.compact ? root.taxonomySheetHost : triggerItem
         popupType: Popup.Item
         z: 100
         modal: root.compact
@@ -1524,7 +1531,7 @@ GenyDrawer {
         focus: true
         padding: Theme.space3
         topPadding: root.compact ? Theme.space6 : Theme.space3
-        bottomPadding: root.compact ? Math.max(Theme.space3, root.bottomSafeInset) : Theme.space3
+        bottomPadding: root.compact ? root.taxonomyBottomPadding : Theme.space3
         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
         readonly property real boundaryInset: Theme.space6
         // Make the position binding responsive to the trigger's own geometry,
@@ -1535,14 +1542,13 @@ GenyDrawer {
             return triggerItem && root.contentItem
                 ? triggerItem.mapToItem(root.contentItem, 0, 0) : Qt.point(0, 0)
         }
-        width: root.compact ? (root.contentItem ? root.contentItem.width : root.width)
+        width: root.compact ? (parent ? parent.width : root.width)
             : Math.max(0, Math.min(410, root.contentItem
                 ? root.contentItem.width - boundaryInset * 2 : root.width - boundaryInset * 2))
         // Constrain horizontally to the *composer*, never to the window.
         // In RTL, prefer the trigger's right edge instead of its left edge.
         x: {
-            if (!root.contentItem || !triggerItem) return 0
-            if (root.compact) return 0
+            if (root.compact || !root.contentItem || !triggerItem) return 0
             const leftLimit = boundaryInset - triggerOrigin.x
             const rightLimit = root.contentItem.width - boundaryInset
                                - triggerOrigin.x - width
@@ -1552,11 +1558,11 @@ GenyDrawer {
         // The mobile sheet is attached to the viewport's bottom edge, not the
         // selector. Resizing for the keyboard preserves a bounded scroll area.
         y: root.compact
-            ? Math.max(0, (root.contentItem ? root.contentItem.height : root.height) - height)
+            ? Math.max(0, root.taxonomyViewportHeight - height)
             : (triggerItem ? triggerItem.height + Theme.space2 : 0)
         height: root.compact
             ? Math.max(0, Math.min(460,
-                (root.contentItem ? root.contentItem.height : root.height) * 0.62))
+                root.taxonomyViewportHeight * 0.62))
             : Math.max(0, Math.min(330, root.contentItem
                 ? root.contentItem.height - boundaryInset - triggerOrigin.y
                   - (triggerItem ? triggerItem.height + Theme.space2 : 0) : 0))
@@ -1565,6 +1571,8 @@ GenyDrawer {
             borderWidth: 1
             borderColor: Theme.borderMuted
             curveDepth: root.compact ? Theme.curveSheet : Theme.curveContainer
+            curveBottomLeft: !root.compact
+            curveBottomRight: !root.compact
             elevation: root.compact ? Theme.elevationNone : Theme.elevationModal
             Superellipse {
                 visible: root.compact

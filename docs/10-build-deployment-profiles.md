@@ -90,8 +90,10 @@ simulator frameworks and app inside-out, verifying the resulting signature.
 The iOS bundle declares a native LaunchScreen storyboard when no explicit
 launch configuration exists, avoiding legacy iPhone viewport letterboxing.
 Ninja compiles the storyboard with ibtool, and actool compiles its logo image
-from the existing AppIcon source. UIKit displays the centered 96-point mark on
-the system background before Qt starts, with no artificial startup delay.
+from the shared transparent superellipse launch artwork. UIKit displays the centered 96-point mark on
+the system background before Qt starts, with no artificial startup delay. The iOS Qt window incubates the shell asynchronously
+and retains the same mark until the shell is ready. The startup log records font,
+controller, window and first-frame timings; it does not measure pre-main launch time.
 Both resources are installed before simulator or physical-device signing.
 Ninja simulator builds also embed XML and DER simulated entitlements in the
 executable, using only the app's own Keychain group. These are not device

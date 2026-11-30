@@ -18,18 +18,21 @@ test('phone taxonomy uses bounded, viewport-bottom Qt popups; desktop anchors to
         [channel, 520, '0.72', 390],
         [topic, 460, '0.62', 330],
     ]) {
-        assert.match(source, /parent: root\.compact \? root\.contentItem : triggerItem/)
+        assert.match(source, /parent: root\.compact \? root\.taxonomySheetHost : triggerItem/)
         assert.match(source, /popupType: Popup\.Item/)
         assert.doesNotMatch(source, /parent: Overlay\.overlay/)
         assert.match(source, /modal: root\.compact/)
-        assert.match(source, /if \(root\.compact\) return 0/)
-        assert.match(source, /width: root\.compact \? \(root\.contentItem \? root\.contentItem\.width : root\.width\)/)
-        assert.match(source, /y: root\.compact\s*\? Math\.max\(0, \(root\.contentItem \? root\.contentItem\.height : root\.height\) - height\)/)
+        assert.match(source, /if \(root\.compact \|\| !root\.contentItem \|\| !triggerItem\) return 0/)
+        assert.match(source, /width: root\.compact \? \(parent \? parent\.width : root\.width\)/)
+        assert.match(source, /y: root\.compact\s*\? Math\.max\(0, root\.taxonomyViewportHeight - height\)/)
         assert.match(source, new RegExp('height: root\\.compact\\s*\\? Math\\.max\\(0, Math\\.min\\(' + cap))
         assert.match(source, new RegExp('\\* ' + fraction.replace('.', '\\.') + '\\)'))
         assert.match(source, new RegExp('Math\\.min\\(' + desktopCap + ', root\\.contentItem'))
-        assert.match(source, /Math\.max\(Theme\.space3, root\.bottomSafeInset\)/)
+        assert.match(source, /root\.taxonomyBottomPadding/)
     }
+    assert.match(qml, /taxonomySheetHost: root.composerOverlayHost \|\| root.hostItem/)
+    assert.match(qml, /root.taxonomySheetHost.height - root.keyboardBottomInset/)
+    assert.match(qml, /curveBottomLeft: !root.compact/)
     assert.match(channel, /selectedChannelChip : desktopCastChannelTrigger/)
     assert.match(topic, /selectedTopicChip : desktopCastTopicTrigger/)
 })
@@ -43,7 +46,7 @@ test('compact taxonomy follows the editor and precedes the sticky media/actions 
     assert.equal(qml.split('objectName: "mobileCastContext"').length - 1, 1)
     assert.equal(qml.split('id: selectedChannelChip').length - 1, 1)
     assert.equal(qml.split('id: selectedTopicChip').length - 1, 1)
-    assert.match(qml, /readonly property bool mobileSelectorOpen: root\.compact\s*&& \(channelPicker\.visible \|\| topicPicker\.visible\)/)
+    assert.match(qml, /readonly property bool mobileSelectorOpen: root\.compact\s*&& \(\(channelPicker && channelPicker\.visible\) \|\| \(topicPicker && topicPicker\.visible\)\)/)
 })
 
 test('bottom sheets never exceed the mobile composer viewport', () => {
