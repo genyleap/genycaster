@@ -26,6 +26,10 @@
 #include <cstdint>
 #include <functional>
 #include <optional>
+#include <memory>
+#if defined(Q_OS_ANDROID) && defined(GENYCASTER_ANDROID_FCM)
+#include "../platform/push/android_push_bridge.hpp"
+#endif
 
 #include "browser_auth.hpp"
 #include <QObject>
@@ -514,6 +518,10 @@ private:
     quint64 m_pushSerial{};
     QVariantMap m_pushPreferences{};
     QTimer m_pushPoll{this};
+#if defined(Q_OS_ANDROID) && defined(GENYCASTER_ANDROID_FCM)
+    bool m_pushRotationWake{};
+    std::unique_ptr<genycaster::push::AndroidPushBridge> m_androidPush{};
+#endif
     QString m_pushOperation{};
     qint64 m_pushDeadline{};
     [[nodiscard]] QString manualLinkedInSettingKey() const;

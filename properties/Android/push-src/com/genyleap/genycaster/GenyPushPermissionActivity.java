@@ -5,9 +5,9 @@ import android.os.Bundle;
 import android.content.pm.PackageManager;
 import android.os.Build;
 public final class GenyPushPermissionActivity extends Activity {
-    private int generation;
+    private long generation;
     @Override public void onCreate(Bundle saved) {
-        super.onCreate(saved);generation=getIntent().getIntExtra("generation",-1);
+        super.onCreate(saved);generation=getIntent().getLongExtra("generation",-1L);
         if(Build.VERSION.SDK_INT>=33 && !GenyPush.permitted(this))
             requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},19040);
         else {GenyPush.finishPermission(this,generation,GenyPush.permitted(this));finish();}

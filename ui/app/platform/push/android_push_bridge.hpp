@@ -1,0 +1,28 @@
+#pragma once
+#include <QObject>
+#include <QString>
+#include <functional>
+
+namespace genycaster::push {
+// Qt-side platform adapter. No Firebase or JNI types in the account controller.
+class AndroidPushBridge final : public QObject {
+public:
+    enum class Wake { progress, rotation, activation };
+    explicit AndroidPushBridge(std::function<void(Wake)> onWake);
+    ~AndroidPushBridge() override;
+    [[nodiscard]] bool eventDriven() const noexcept { return m_eventDriven; }
+    [[nodiscard]] static bool available();
+    [[nodiscard]] static bool permitted();
+    [[nodiscard]] static bool rotationPending();
+    [[nodiscard]] static QString binding();
+    [[nodiscard]] static bool acquire(bool requestPermission);
+    [[nodiscard]] static QString takeToken();
+    [[nodiscard]] static QString takeProof(const QString& challenge);
+    [[nodiscard]] static QString takeActivation();
+    [[nodiscard]] static bool bind(const QString& id);
+    static void cancelAcquisition();
+    static void clear();
+private:
+    bool m_eventDriven{};
+};
+}

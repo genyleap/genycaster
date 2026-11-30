@@ -1,6 +1,6 @@
 # ADR 0020 — Notification delivery independent of the UI process
 
-**Status:** Accepted implementation direction for [#40](https://github.com/genyleap/genycaster/issues/40). Stage 4 source implementation; not production-qualified.
+**Status:** Accepted implementation direction for [#40](https://github.com/genyleap/genycaster/issues/40). Stage 5 source implementation; not production-qualified.
 
 ## Decision
 
@@ -51,3 +51,14 @@ The API requires schema 020 and a one-time endpoint possession challenge for new
 The client architecture is C++/Qt-first: preferences, account/session validation, authenticated registration and routing stay in Qt/C++. Android Java is restricted to the system lifecycle boundary (FCM callbacks, OS permission, notification display, receipt handoff), so the scene graph need not start for a background message. Avoid importing a second general-purpose application runtime to replace this small bridge. Apple needs native UserNotifications/APNs integration, Windows can use C++/WinRT, and Linux can use Qt Core/DBus without Qt Quick. These are not completed adapters.
 
 Indexed polling now ingests all fetched fresh events in bounded batches of 100 and processes up to four accounts concurrently per source. This removes truncation within the fetched window but does not guarantee lossless delivery beyond the five-page limit; capacity testing is still required. Private conversation notifications require a real authenticated conversation event source and are not synthesized from public cast activity.
+
+
+## Stage 5 — C++-first Android receiver
+
+Decision: retain Google's small Android FCM transport and the platform lifecycle callbacks. Do not add the entire Firebase C++ SDK merely to remove a few Java entry points. Its documented default listener/forwarding mechanism still uses Android services; custom message handling may require a ListenerService subclass. Moving to a provider-displayed notification payload would bypass the process-dead local subscription and challenge gate. Instead the FCM data-only service loads an independent, Qt-free C++26 JNI shared library (genycaster_push_receiver). The platform-neutral receiver policy validates the wake, distinguishes proof messages from alerts, bounds proof state, rejects stale token completions, gates activation to the stored subscription, suppresses consecutive duplicates, and tracks the acquired token's rotation epoch. Java owns only Android/Firebase API calls, callbacks, notification construction, private SharedPreferences, and the asynchronous platform token-deletion fence. No provider SDK type or raw JNI call crosses into the account controller.
+
+When the Qt application is running, the separate AndroidPushBridge uses QJniObject and dynamically registers a native wake callback with QJniEnvironment. Only a reason enum is queued to the Qt event loop; the callback never includes a token or proof. With successful registration the idle timer is stopped; operations in progress retain a bounded polling/timeout path, and foreground polling is the fallback if callback registration fails. Foreground and account session reconciliation remain asynchronous. A monotonic registration generation prevents late completions after cancellation, and a persisted rotation epoch prevents binding an old token from clearing a concurrent rotation.
+
+The JNI library is built and packaged only with GENYCASTER_ANDROID_FCM_RESOURCES. It does not link to the UI or Qt. The C++ policy is host-tested with GCC 16 C++26, and the exact JNI receiver sources were compiled and loaded by a host JDK with JNI checking enabled; the host binary depended only on the standard C/C++ runtime. These checks do not prove Android NDK compilation, Android process-dead FCM delivery, or APK behavior. Device and production qualification remain mandatory. Apple, Windows and Linux independent native receivers remain outstanding.
+
+References: [Firebase C++ messaging setup](https://firebase.google.com/docs/cloud-messaging/cpp/get-started), [Firebase Android receive](https://firebase.google.com/docs/cloud-messaging/android/receive-messages), [Qt 6.12 JNI](https://doc.qt.io/qt-6.12/qjnienvironment.html).

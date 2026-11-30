@@ -5,7 +5,7 @@
 
 #include <QCoreApplication>
 #if defined(Q_OS_ANDROID) && defined(GENYCASTER_ANDROID_FCM)
-#include <QJniObject>
+using genycaster::push::AndroidPushBridge;
 #endif
 #include <QDateTime>
 #include <QDebug>
@@ -183,12 +183,31 @@ OpenProofConnectionsController::OpenProofConnectionsController(QObject* parent, 
 #if defined(Q_OS_WASM) || (defined(Q_OS_ANDROID) && defined(GENYCASTER_ANDROID_FCM))
     m_pushPoll.setInterval(1000);
     connect(&m_pushPoll,&QTimer::timeout,this,&OpenProofConnectionsController::pollPushOperation);
+#if defined(Q_OS_ANDROID) && defined(GENYCASTER_ANDROID_FCM)
+    m_androidPush=std::make_unique<AndroidPushBridge>([this](AndroidPushBridge::Wake reason){
+        if(!m_viewerFid || !m_cloudSessionVerified || !m_cloudDeviceVerified)return;
+        if(reason==AndroidPushBridge::Wake::rotation)m_pushRotationWake=true;
+        if(QGuiApplication::applicationState()!=Qt::ApplicationActive)return;
+        if(m_pushOperation.isEmpty()&&m_pushRotationWake){
+            m_pushRotationWake=false;
+            refreshPushPreferences();
+        }
+        pollPushOperation();
+    });
+#endif
     if(auto* app=qobject_cast<QGuiApplication*>(QCoreApplication::instance()))
         connect(app,&QGuiApplication::applicationStateChanged,this,[this](Qt::ApplicationState state){
             if(state!=Qt::ApplicationActive){m_pushPoll.stop();return;}
             if(m_viewerFid && m_cloudSessionVerified && m_cloudDeviceVerified){
                 if(m_pushOperation.isEmpty())refreshPushPreferences();
+#if defined(Q_OS_ANDROID) && defined(GENYCASTER_ANDROID_FCM)
+                if(!m_pushOperation.isEmpty() || (m_pushPreferences.value(QStringLiteral("supported")).toBool()
+                    && (!m_androidPush || !m_androidPush->eventDriven())))
+                    if(!m_pushPoll.isActive())m_pushPoll.start();
+                pollPushOperation();
+#else
                 if(!m_pushPoll.isActive())m_pushPoll.start();
+#endif
             }
         });
 #endif
@@ -1020,7 +1039,10 @@ void OpenProofConnectionsController::restoreAccountSession()
 #if defined(Q_OS_ANDROID) && defined(GENYCASTER_ANDROID_FCM)
         if(m_cloudDeviceVerified) {
             if(!unchanged)refreshPushPreferences();
-            if(!m_pushPoll.isActive())m_pushPoll.start();
+            if(!m_pushOperation.isEmpty() || (m_pushPreferences.value(QStringLiteral("supported")).toBool()
+                    && (!m_androidPush || !m_androidPush->eventDriven())))
+                if(!m_pushPoll.isActive())m_pushPoll.start();
+            pollPushOperation();
         }
 #endif
         m_accountProofError.clear();
@@ -1181,13 +1203,21 @@ void OpenProofConnectionsController::pushCloudRequest(const QString& path, const
         const auto status=reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
         const auto bytes=reply->read(8193);
         reply->deleteLater();
-        if(serial!=m_pushSerial || !m_cloudSessionVerified || !m_cloudDeviceVerified)return;
+        if(serial!=m_pushSerial)return;
+        if(!m_cloudSessionVerified || !m_cloudDeviceVerified){
+            finishNativePush(QStringLiteral("unavailable"));
+            return;
+        }
         done(status,bytes.size()<=8192?QJsonDocument::fromJson(bytes).object():QJsonObject{});
     });
 }
 
 void OpenProofConnectionsController::finishNativePush(const QString& error)
 {
+#if defined(Q_OS_ANDROID) && defined(GENYCASTER_ANDROID_FCM)
+    AndroidPushBridge::cancelAcquisition();
+    if(m_androidPush && m_androidPush->eventDriven())m_pushPoll.stop();
+#endif
     m_pushChallengeId.clear();
     m_pushPendingRegistration.fill('\0');
     m_pushPendingRegistration.clear();
@@ -1195,6 +1225,16 @@ void OpenProofConnectionsController::finishNativePush(const QString& error)
     m_pushPreferences.insert(QStringLiteral("busy"),false);
     m_pushPreferences.insert(QStringLiteral("error"),error);
     emit pushPreferencesChanged();
+#if defined(Q_OS_ANDROID) && defined(GENYCASTER_ANDROID_FCM)
+    // Drain a receipt or rotation that arrived while a request was running.
+    QTimer::singleShot(0,this,[this]{
+        if(m_pushOperation.isEmpty()&&m_pushRotationWake&&QGuiApplication::applicationState()==Qt::ApplicationActive){
+            m_pushRotationWake=false;
+            refreshPushPreferences();
+        }
+        pollPushOperation();
+    });
+#endif
 }
 
 void OpenProofConnectionsController::startPushOperation(const QString& action, const QStringList& kinds)
@@ -1215,12 +1255,9 @@ void OpenProofConnectionsController::startPushOperation(const QString& action, c
     if(!m_pushPoll.isActive())m_pushPoll.start();
 #elif defined(Q_OS_ANDROID) && defined(GENYCASTER_ANDROID_FCM)
     if(!m_viewerFid || !m_cloudSessionVerified || !m_cloudDeviceVerified || !m_pushOperation.isEmpty())return;
-    constexpr auto java="com/genyleap/genycaster/GenyPush";
-    const auto context=QNativeInterface::QAndroidApplication::context();
-    if(!context.isValid())return;
-    const bool supported=QJniObject::callStaticMethod<jboolean>(java,"available","(Landroid/content/Context;)Z",context.object());
+    const bool supported=AndroidPushBridge::available();
     m_pushPreferences.insert(QStringLiteral("supported"),supported);
-    if(!supported){emit pushPreferencesChanged();return;}
+    if(!supported){m_pushPoll.stop();emit pushPreferencesChanged();return;}
     m_pushOperation=action;
     m_pushRequestedKinds=kinds;
     m_pushDeadline=QDateTime::currentMSecsSinceEpoch()+120'000;
@@ -1237,11 +1274,11 @@ void OpenProofConnectionsController::startPushOperation(const QString& action, c
                 if(code!=200){finishNativePush(QStringLiteral("unavailable"));return;}
                 const auto sub=result.value(QStringLiteral("subscription")).toObject();
                 m_pushSubscriptionId=sub.value(QStringLiteral("id")).toString();
-                const auto ctx=QNativeInterface::QAndroidApplication::context();
-                const auto local=QJniObject::callStaticObjectMethod("com/genyleap/genycaster/GenyPush","binding",
-                    "(Landroid/content/Context;)Ljava/lang/String;",ctx.object()).toString();
-                const bool allowed=QJniObject::callStaticMethod<jboolean>("com/genyleap/genycaster/GenyPush","permitted",
-                    "(Landroid/content/Context;)Z",ctx.object());
+                const auto local=AndroidPushBridge::binding();
+                // A definitive server response that retired our subscription
+                // invalidates the local gate as well. Network failure alone does not.
+                if(!local.isEmpty()&&local!=m_pushSubscriptionId)AndroidPushBridge::clear();
+                const bool allowed=AndroidPushBridge::permitted();
                 const bool registered=!local.isEmpty()&&local==m_pushSubscriptionId;
                 const bool enabled=allowed&&registered;
                 m_pushPreferences.insert(QStringLiteral("registered"),registered);
@@ -1249,8 +1286,7 @@ void OpenProofConnectionsController::startPushOperation(const QString& action, c
                 m_pushPreferences.insert(QStringLiteral("permission"),allowed?QStringLiteral("granted"):QStringLiteral("default"));
                 m_pushPreferences.insert(QStringLiteral("kinds"),sub.value(QStringLiteral("kinds")).toArray().toVariantList());
                 finishNativePush();
-                if(enabled&&QJniObject::callStaticMethod<jboolean>("com/genyleap/genycaster/GenyPush","rotationPending",
-                    "(Landroid/content/Context;)Z",ctx.object())){
+                if(enabled&&AndroidPushBridge::rotationPending()){
                     QStringList selected;
                     for(const auto& item:sub.value(QStringLiteral("kinds")).toArray())selected.append(item.toString());
                     startPushOperation(QStringLiteral("preferences"),selected);
@@ -1258,7 +1294,7 @@ void OpenProofConnectionsController::startPushOperation(const QString& action, c
             });
         });
     }else if(action==QStringLiteral("disable")) {
-        QJniObject::callStaticMethod<void>(java,"clear","(Landroid/content/Context;)V",context.object());
+        AndroidPushBridge::clear();
         m_pushPreferences.insert(QStringLiteral("enabled"),false);
         m_pushPreferences.insert(QStringLiteral("registered"),false);
         const auto id=std::exchange(m_pushSubscriptionId,QString{});
@@ -1266,9 +1302,7 @@ void OpenProofConnectionsController::startPushOperation(const QString& action, c
         pushCloudRequest(QStringLiteral("subscriptions?id=")+id,QStringLiteral("DELETE"),{},
             [this](int status,const QJsonObject&){finishNativePush(status==200?QString{}:QStringLiteral("unavailable"));});
     }else if(action==QStringLiteral("enable")||action==QStringLiteral("preferences")) {
-        if(!QNativeInterface::QAndroidApplication::isActivityContext()||kinds.isEmpty()||
-            !QJniObject::callStaticMethod<jboolean>(java,"acquire","(Landroid/app/Activity;Z)Z",
-                context.object(),jboolean(action==QStringLiteral("enable"))))
+        if(kinds.isEmpty()||!AndroidPushBridge::acquire(action==QStringLiteral("enable")))
             finishNativePush(QStringLiteral("registration_failed"));
     }else finishNativePush();
 #else
@@ -1313,12 +1347,8 @@ void OpenProofConnectionsController::pollPushOperation()
 #elif defined(Q_OS_ANDROID) && defined(GENYCASTER_ANDROID_FCM)
     if(!m_viewerFid || !m_cloudSessionVerified || !m_cloudDeviceVerified){m_pushPoll.stop();return;}
     if(m_pushRequest)return;
-    constexpr auto java="com/genyleap/genycaster/GenyPush";
-    const auto context=QNativeInterface::QAndroidApplication::context();
-    if(!context.isValid())return;
     if(m_pushOperation.isEmpty()) {
-        const auto receipt=QJsonDocument::fromJson(QJniObject::callStaticObjectMethod(java,"takeActivation",
-            "(Landroid/content/Context;)Ljava/lang/String;",context.object()).toString().toUtf8()).object();
+        const auto receipt=QJsonDocument::fromJson(AndroidPushBridge::takeActivation().toUtf8()).object();
         if(!receipt.isEmpty()) {
             const auto id=receipt.value(QStringLiteral("subscriptionId")).toString();
             const auto event=receipt.value(QStringLiteral("eventId")).toString();
@@ -1341,8 +1371,7 @@ void OpenProofConnectionsController::pollPushOperation()
     if(m_pushOperation!=QStringLiteral("enable")&&m_pushOperation!=QStringLiteral("preferences"))return;
     if(!m_pushChallengeId.isEmpty()){
         if(QDateTime::currentMSecsSinceEpoch()>=m_pushDeadline){finishNativePush(QStringLiteral("registration_failed"));return;}
-        const auto challenge=QJniObject::fromString(m_pushChallengeId);
-        const auto secret=QJniObject::callStaticObjectMethod(java,"takeProof","(Ljava/lang/String;)Ljava/lang/String;",challenge.object<jstring>()).toString();
+        const auto secret=AndroidPushBridge::takeProof(m_pushChallengeId);
         if(secret.isEmpty())return;
         const auto subscription=QJsonDocument::fromJson(m_pushPendingRegistration).object();
         const QJsonObject body{{QStringLiteral("id"),m_pushChallengeId},{QStringLiteral("secret"),secret},{QStringLiteral("subscription"),subscription}};
@@ -1351,7 +1380,7 @@ void OpenProofConnectionsController::pollPushOperation()
             [this](int status,const QJsonObject& result){finishPushRegistration(status,result);});
         return;
     }
-    const auto raw=QJniObject::callStaticObjectMethod(java,"takeToken","()Ljava/lang/String;").toString();
+    const auto raw=AndroidPushBridge::takeToken();
     if(raw.isEmpty()){
         if(QDateTime::currentMSecsSinceEpoch()>=m_pushDeadline)finishNativePush(QStringLiteral("registration_failed"));
         return;
@@ -1384,10 +1413,7 @@ void OpenProofConnectionsController::finishPushRegistration(int status,const QJs
         }
     }
     const auto id=result.value(QStringLiteral("id")).toString();
-    const auto ctx=QNativeInterface::QAndroidApplication::context();
-    const auto value=QJniObject::fromString(id);
-    const bool bound=status==200&&!id.isEmpty()&&QJniObject::callStaticMethod<jboolean>(
-        "com/genyleap/genycaster/GenyPush","bind","(Landroid/content/Context;Ljava/lang/String;)Z",ctx.object(),value.object<jstring>());
+    const bool bound=status==200&&!id.isEmpty()&&AndroidPushBridge::bind(id);
     if(bound){
         m_pushSubscriptionId=id;
         m_pushPreferences.insert(QStringLiteral("enabled"),true);
@@ -1416,11 +1442,8 @@ void OpenProofConnectionsController::clearPushPreferences()
 #if defined(Q_OS_WASM)
     if(m_viewerFid)EM_ASM({window.__genycasterPush?.clear();});
 #elif defined(Q_OS_ANDROID) && defined(GENYCASTER_ANDROID_FCM)
-    if(m_viewerFid) {
-        const auto context=QNativeInterface::QAndroidApplication::context();
-        if(context.isValid())QJniObject::callStaticMethod<void>("com/genyleap/genycaster/GenyPush",
-            "clear","(Landroid/content/Context;)V",context.object());
-    }
+    m_pushRotationWake=false;
+    if(m_viewerFid)AndroidPushBridge::clear();
 #endif
     emit pushPreferencesChanged();
 }

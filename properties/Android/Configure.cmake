@@ -7,7 +7,9 @@ if(NOT EXISTS "${_genyGradle}")
     message(FATAL_ERROR "Qt Android Gradle template missing: ${_genyGradle}")
 endif()
 file(MAKE_DIRECTORY "${_genycasterAndroidPackage}")
-file(COPY "${CMAKE_SOURCE_DIR}/properties/Android/" DESTINATION "${_genycasterAndroidPackage}")
+file(COPY "${CMAKE_SOURCE_DIR}/properties/Android/" DESTINATION "${_genycasterAndroidPackage}"
+    PATTERN "push-src" EXCLUDE PATTERN "push-res" EXCLUDE)
+file(REMOVE_RECURSE "${_genycasterAndroidPackage}/push-src" "${_genycasterAndroidPackage}/push-res")
 file(GLOB_RECURSE _genyAndroidSources CONFIGURE_DEPENDS
     "${CMAKE_SOURCE_DIR}/properties/Android/src/*.java")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${_genyAndroidSources}
@@ -60,6 +62,22 @@ if(GENYCASTER_ANDROID_FCM_RESOURCES)
     </application>]=] _genyManifest "${_genyManifest}")
     file(WRITE "${_genycasterAndroidPackage}/AndroidManifest.xml" "${_genyManifest}")
     string(APPEND _genyGradleContents "\n dependencies { implementation platform('com.google.firebase:firebase-bom:35.2.0'); implementation 'com.google.firebase:firebase-messaging' }\n")
+    # A standalone JNI receiver is intentionally not linked to Qt or the UI
+    # executable. Android may load it on a cold Firebase service callback.
+    add_library(genycaster_push_receiver SHARED
+        "${CMAKE_SOURCE_DIR}/ui/app/platform/push/android_receiver_jni.cpp")
+    target_compile_features(genycaster_push_receiver PRIVATE cxx_std_26)
+    set_target_properties(genycaster_push_receiver PROPERTIES
+        CXX_SCAN_FOR_MODULES OFF AUTOMOC OFF AUTORCC OFF AUTOUIC OFF
+        CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON
+        OUTPUT_NAME genycaster_push_receiver)
+    farcaster_enable_warnings(genycaster_push_receiver)
+    add_dependencies(genycaster genycaster_push_receiver)
+    set_property(TARGET genycaster APPEND PROPERTY QT_ANDROID_EXTRA_LIBS
+        "$<TARGET_FILE:genycaster_push_receiver>")
+    target_sources(genycaster PRIVATE
+        "${CMAKE_SOURCE_DIR}/ui/app/platform/push/android_push_bridge.cpp"
+        "${CMAKE_SOURCE_DIR}/ui/app/platform/push/android_push_bridge.hpp")
     target_compile_definitions(genycaster PRIVATE GENYCASTER_ANDROID_FCM=1)
 endif()
 file(WRITE "${_genycasterAndroidPackage}/build.gradle" "${_genyGradleContents}")
