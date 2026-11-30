@@ -1,6 +1,14 @@
 <?xml version='1.0' encoding='utf-8'?>
 <TS version="2.1" language="ja_JP" sourcelanguage="en_US">
     <context>
+        <message id="genycaster.settings.push_example_quote">
+            <source>Someone quoted your cast</source>
+            <translation>あなたのキャストが引用されました</translation>
+        </message>
+        <message id="genycaster.settings.push_example_buzz">
+            <source>You received a GenyBuzz</source>
+            <translation>GenyBuzz を受信しました</translation>
+        </message>
         <message id="genycaster.settings.push_delivery">
             <source>Delivery</source>
             <translation>配信</translation>

@@ -13,7 +13,7 @@ test('notification controls live only in the responsive settings section',()=>{
  assert.match(settings,/setPushEnabled\(value\)/);
  for(const file of readdirSync('ui/i18n').filter(f=>/^qml_.*\.ts$/.test(f))){
   const xml=read('ui/i18n/'+file);
-  for(const id of ['notifications','push_description','push_connecting','push_off','push_active','push_permission_needed','local_alerts','push_sources','push_sources_hint','push_delivery','push_source_unconfigured'])
+  for(const id of ['notifications','push_description','push_connecting','push_off','push_active','push_permission_needed','local_alerts','push_sources','push_sources_hint','push_delivery','push_source_unconfigured','push_example_quote','push_example_buzz'])
    assert.ok(xml.includes('id="genycaster.settings.'+id+'"'),file+': '+id);
  }
 });
@@ -63,13 +63,24 @@ test('routine focus refresh is throttled and does not lock active settings',()=>
  assert.match(cpp,/m_pushDeferredAction=action/);
  assert.match(cpp,/m_pushLastRefreshAt=0;\s*m_pushDeferredAction.clear\(\)/);
 });
-test('network choices use the existing presentation-card visual language',()=>{
- const page=read('ui/components/settings/SettingsPopup.qml').split('id: notificationSettingsPage')[1];
- assert.match(page,/brands\/farcaster/);
- assert.match(page,/quilibrium\/hypersnap/);
- assert.match(page,/sourceChoice.checked \? Theme.primarySurface/);
- assert.match(page,/sourceChoice.checked \? Theme.elevationControl/);
- assert.match(page,/Accessible.description: sourceConfigured/);
+test('activity rows own the interactive visual treatment; network choices stay compact',()=>{
+ const settings=read('ui/components/settings/SettingsPopup.qml');
+ const page=settings.split('id: notificationSettingsPage')[1];
+ const source=page.split('objectName: "notificationSourcesHeading"')[1].split('objectName: "notificationCategoriesHeading"')[0];
+ const categories=page.split('objectName: "notificationCategoriesGroup"')[1];
+ assert.match(source,/NotificationSettingsGroup/);
+ assert.match(source,/RadioButton/);
+ assert.doesNotMatch(source,/uniformCellHeights|Theme.elevationControl|brands\/farcaster/);
+ assert.match(source,/Accessible.description: sourceConfigured/);
+ assert.match(categories,/leadingGlyph: modelData.glyph/);
+ assert.match(categories,/description: modelData.example/);
+ assert.match(page,/leadingGlyph: Theme.iconNotification/);
+ assert.match(page,/leadingGlyph: Theme.iconSystem/);
+ assert.match(settings,/notificationSwitch.enabled && notificationSwitch.down/);
+ const control=read('ui/components/controls/GenySwitch.qml');
+ assert.match(control,/visible: control.leadingGlyph.length > 0/);
+ assert.match(control,/control.checked && control.enabled \? Theme.primarySurface/);
+ assert.match(control,/duration: Theme.motionFast/);
  assert.match(page,/retryPushPreferences\(\)/);
 });
 test('desktop GUI startup and accessory reopen restore the main window',()=>{

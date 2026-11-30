@@ -7,6 +7,8 @@ Switch {
     id: control
 
     property string description: ""
+    property string leadingGlyph: ""
+    property bool wrapTitle: false
 
     implicitHeight: Math.max(Theme.touchTarget, switchRow.implicitHeight + Theme.space2)
     hoverEnabled: true
@@ -32,6 +34,26 @@ Switch {
         spacing: Theme.space3
         layoutDirection: Theme.uiDirection
 
+        Superellipse {
+            visible: control.leadingGlyph.length > 0
+            Layout.preferredWidth: Theme.scaleUi(36)
+            Layout.preferredHeight: Theme.scaleUi(36)
+            Layout.alignment: Qt.AlignVCenter
+            fillColor: control.checked && control.enabled ? Theme.primarySurface : Theme.surfacePressed
+            borderWidth: Theme.strokeHairline
+            borderColor: control.checked && control.enabled ? Theme.accent : Theme.borderSubtle
+            curveDepth: Theme.curveCompact
+            Behavior on fillColor { ColorAnimation { duration: Theme.motionFast } }
+            Behavior on borderColor { ColorAnimation { duration: Theme.motionFast } }
+
+            Icon {
+                anchors.centerIn: parent
+                text: control.leadingGlyph
+                preferredSize: Theme.iconSizeSmall
+                color: !control.enabled ? Theme.inkDisabled : control.checked ? Theme.accent : Theme.inkMuted
+            }
+        }
+
         ColumnLayout {
             Layout.fillWidth: true
             spacing: 1
@@ -44,7 +66,8 @@ Switch {
                 font.pixelSize: Theme.typeLabelSize
                 font.weight: Theme.weightMedium
                 horizontalAlignment: Theme.textStartAlignment
-                elide: Text.ElideRight
+                wrapMode: control.wrapTitle ? Text.Wrap : Text.NoWrap
+                elide: control.wrapTitle ? Text.ElideNone : Text.ElideRight
             }
 
             Label {

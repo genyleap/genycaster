@@ -436,7 +436,7 @@ GenyAdaptiveDialog {
         }
     }
 
-    // Neutral grouped settings rows: only the switch carries selection color.
+    // Shared notification sections: compact source choices, rich activity rows.
     component NotificationSettingsHeading: DirectionAwareLabel {
         Layout.fillWidth: true
         color: Theme.ink
@@ -470,7 +470,23 @@ GenyAdaptiveDialog {
         color: Theme.divider
     }
     component NotificationSettingsSwitch: GenySwitch {
+        id: notificationSwitch
         Layout.fillWidth: true
+        wrapTitle: true
+        implicitHeight: Math.max(Theme.touchTarget, contentItem.implicitHeight + topPadding + bottomPadding)
+        topPadding: Theme.space2
+        bottomPadding: Theme.space2
+        // Keep color feedback on the interaction surface, not a large
+        // permanent selected fill. The icon and switch carry selection.
+        background: Superellipse {
+            fillColor: notificationSwitch.enabled && notificationSwitch.down ? Theme.surfacePressed
+                : notificationSwitch.enabled && (notificationSwitch.hovered || Theme.keyboardFocusVisible(notificationSwitch))
+                    ? Theme.castHover : "transparent"
+            borderWidth: Theme.keyboardFocusVisible(notificationSwitch) ? Theme.strokeEmphasis : 0
+            borderColor: Theme.focus
+            curveDepth: Theme.curveControl
+            Behavior on fillColor { ColorAnimation { duration: Theme.motionFast } }
+        }
         // Preserve a stable binding even if an asynchronous update fails.
         property bool selected: false
         signal changeRequested(bool value)
@@ -3590,6 +3606,7 @@ GenyAdaptiveDialog {
                                             objectName: "notificationDeliveryGroup"
                                             NotificationSettingsSwitch {
                                                 objectName: "settingsPushToggle"
+                                                leadingGlyph: Theme.iconNotification
                                                 text: qsTrId("genycaster.notifications.push_title")
                                                 description: qsTrId("genycaster.settings.push_description")
                                                 selected: notificationPrefsContent.prefs.desiredEnabled === true
@@ -3603,11 +3620,13 @@ GenyAdaptiveDialog {
                                                 Layout.bottomMargin: Theme.space2
                                                 spacing: Theme.space2
                                                 layoutDirection: Theme.uiDirection
-                                                Rectangle {
-                                                    width: Theme.scaleUi(7)
-                                                    height: width
-                                                    radius: width / 2
-                                                    color: notificationPrefsContent.activePush ? Theme.positive : Theme.inkMuted
+                                                Superellipse {
+                                                    Layout.preferredWidth: Theme.scaleUi(7)
+                                                    Layout.preferredHeight: Theme.scaleUi(7)
+                                                    curveDepth: width / 2
+                                                    exponent: 2.01
+                                                    borderWidth: 0
+                                                    fillColor: notificationPrefsContent.activePush ? Theme.positive : Theme.inkMuted
                                                 }
                                                 DirectionAwareLabel {
                                                     Layout.fillWidth: true
@@ -3640,6 +3659,7 @@ GenyAdaptiveDialog {
                                             NotificationSettingsDivider { visible: presentationBridge.desktopNotificationAvailable }
                                             NotificationSettingsSwitch {
                                                 objectName: "settingsDesktopAlertsToggle"
+                                                leadingGlyph: Theme.iconSystem
                                                 visible: presentationBridge.desktopNotificationAvailable
                                                 enabled: notificationPrefsContent.signedIn
                                                 text: qsTrId("genycaster.settings.local_alerts")
@@ -3652,111 +3672,70 @@ GenyAdaptiveDialog {
                                             objectName: "notificationSourcesHeading"
                                             text: qsTrId("genycaster.settings.push_sources")
                                         }
-                                        GridLayout {
-                                            Layout.fillWidth: true
-                                            columns: width >= Theme.scaleUi(420) * Math.max(1, Theme.fontScale) ? 3 : 1
-                                            uniformCellWidths: columns > 1
-                                            uniformCellHeights: columns > 1
-                                            rowSpacing: Theme.space2
-                                            columnSpacing: Theme.space2
-                                            layoutDirection: Theme.uiDirection
+                                        NotificationSettingsGroup {
                                             Repeater {
-                                                model: [
-                                                    {key:"all",label:qsTrId("genycaster.stats.all"),glyph:Theme.iconGlobe},
-                                                    {key:"farcaster",label:"Farcaster",glyph:"brands/farcaster"},
-                                                    {key:"hypersnap",label:"HyperSnap",glyph:"quilibrium/hypersnap"}
-                                                ]
-                                                delegate: RadioButton {
-                                                    id: sourceChoice
+                                                model: [{key:"all",label:qsTrId("genycaster.stats.all")},
+                                                        {key:"farcaster",label:"Farcaster"},
+                                                        {key:"hypersnap",label:"HyperSnap"}]
+                                                delegate: ColumnLayout {
                                                     required property var modelData
-                                                    readonly property bool sourceConfigured: modelData.key === "all"
-                                                        ? (notificationPrefsContent.prefs.sources || []).length > 0
-                                                        : (notificationPrefsContent.prefs.sources || []).indexOf(modelData.key) >= 0
+                                                    required property int index
                                                     Layout.fillWidth: true
-                                                    Layout.fillHeight: true
-                                                    Layout.minimumWidth: 0
-                                                    text: modelData.label
-                                                    autoExclusive: false
-                                                    hoverEnabled: true
-                                                    indicator: null
-                                                    padding: Theme.space2
-                                                    checked: (notificationPrefsContent.prefs.source || "all") === modelData.key
-                                                    enabled: notificationPrefsContent.editable && sourceConfigured
-                                                    Accessible.name: text
-                                                    Accessible.description: sourceConfigured ? "" : qsTrId("genycaster.settings.push_source_unconfigured")
-                                                    contentItem: ColumnLayout {
-                                                        spacing: Theme.space2
-                                                        Superellipse {
-                                                            Layout.fillWidth: true
-                                                            Layout.preferredHeight: Theme.scaleUi(58)
-                                                            fillColor: Theme.background
-                                                            borderWidth: Theme.strokeHairline
-                                                            borderColor: Theme.borderMuted
-                                                            curveDepth: Theme.curveControl
-                                                            Row {
-                                                                anchors.centerIn: parent
-                                                                spacing: Theme.space2
-                                                                Repeater {
-                                                                    model: sourceChoice.modelData.key === "all"
-                                                                        ? ((notificationPrefsContent.prefs.sources || []).length > 0
-                                                                            ? (notificationPrefsContent.prefs.sources || []).map(source => source === "farcaster" ? "brands/farcaster" : "quilibrium/hypersnap")
-                                                                            : [Theme.iconGlobe]) : [sourceChoice.modelData.glyph]
-                                                                    delegate: Superellipse {
-                                                                        required property string modelData
-                                                                        width: Theme.scaleUi(32)
-                                                                        height: width
-                                                                        fillColor: sourceChoice.checked ? Theme.primarySurface : Theme.surfaceRaised
-                                                                        borderWidth: 0
-                                                                        curveDepth: Theme.curveCompact
-                                                                        Icon {
-                                                                            anchors.centerIn: parent
-                                                                            text: modelData
-                                                                            color: !sourceChoice.sourceConfigured ? Theme.inkDisabled
-                                                                                : sourceChoice.checked ? Theme.accent : Theme.ink
-                                                                            preferredSize: Theme.iconSizeSmall
-                                                                        }
-                                                                    }
-                                                                }
-                                                            }
-                                                        }
-                                                        RowLayout {
-                                                            Layout.fillWidth: true
+                                                    spacing: 0
+                                                    NotificationSettingsDivider { visible: index > 0 }
+                                                    RadioButton {
+                                                        id: sourceChoice
+                                                        readonly property bool sourceConfigured: modelData.key === "all"
+                                                            ? (notificationPrefsContent.prefs.sources || []).length > 0
+                                                            : (notificationPrefsContent.prefs.sources || []).indexOf(modelData.key) >= 0
+                                                        Layout.fillWidth: true
+                                                        implicitHeight: Math.max(Theme.touchTarget, contentItem.implicitHeight + topPadding + bottomPadding)
+                                                        padding: Theme.space2
+                                                        text: modelData.label
+                                                        autoExclusive: false
+                                                        hoverEnabled: true
+                                                        indicator: null
+                                                        Accessible.name: text
+                                                        Accessible.description: sourceConfigured ? "" : qsTrId("genycaster.settings.push_source_unconfigured")
+                                                        contentItem: RowLayout {
                                                             layoutDirection: Theme.uiDirection
-                                                            spacing: Theme.space1
-                                                            DirectionAwareLabel {
+                                                            spacing: Theme.space2
+                                                            ColumnLayout {
                                                                 Layout.fillWidth: true
-                                                                text: sourceChoice.text
-                                                                color: !sourceChoice.sourceConfigured ? Theme.inkMuted
-                                                                    : sourceChoice.checked ? Theme.accent : Theme.ink
-                                                                font.pixelSize: Theme.typeLabelSize
-                                                                font.weight: Theme.weightDemiBold
-                                                                wrapMode: Text.Wrap
+                                                                spacing: 1
+                                                                DirectionAwareLabel {
+                                                                    Layout.fillWidth: true
+                                                                    text: sourceChoice.text
+                                                                    color: sourceChoice.enabled ? Theme.ink : Theme.inkDisabled
+                                                                    font.pixelSize: Theme.typeLabelSize
+                                                                    wrapMode: Text.Wrap
+                                                                }
+                                                                DirectionAwareLabel {
+                                                                    Layout.fillWidth: true
+                                                                    visible: !sourceChoice.sourceConfigured && notificationPrefsContent.activePush
+                                                                        && notificationPrefsContent.prefs.busy !== true
+                                                                    text: qsTrId("genycaster.settings.push_source_unconfigured")
+                                                                    color: Theme.inkMuted
+                                                                    font.pixelSize: Theme.typeCaptionSize
+                                                                    wrapMode: Text.Wrap
+                                                                }
                                                             }
                                                             GenyRadioIndicator { checked: sourceChoice.checked }
                                                         }
-                                                        DirectionAwareLabel {
-                                                            Layout.fillWidth: true
-                                                            visible: !sourceChoice.sourceConfigured && notificationPrefsContent.activePush
-                                                            text: qsTrId("genycaster.settings.push_source_unconfigured")
-                                                            color: Theme.inkMuted
-                                                            font.pixelSize: Theme.typeCaptionSize
-                                                            wrapMode: Text.Wrap
+                                                        background: Superellipse {
+                                                            fillColor: sourceChoice.enabled && sourceChoice.down ? Theme.surfacePressed
+                                                                : sourceChoice.enabled && sourceChoice.hovered ? Theme.castHover : "transparent"
+                                                            borderWidth: Theme.keyboardFocusVisible(sourceChoice) ? Theme.strokeEmphasis : 0
+                                                            borderColor: Theme.focus
+                                                            curveDepth: Theme.curveControl
+                                                            Behavior on fillColor { ColorAnimation { duration: Theme.motionFast } }
                                                         }
-                                                    }
-                                                    background: Superellipse {
-                                                        fillColor: sourceChoice.checked ? Theme.primarySurface
-                                                            : sourceChoice.hovered && sourceChoice.enabled ? Theme.castHover : Theme.surfaceMuted
-                                                        borderWidth: sourceChoice.checked || Theme.keyboardFocusVisible(sourceChoice) ? Theme.strokeEmphasis : Theme.strokeHairline
-                                                        borderColor: Theme.keyboardFocusVisible(sourceChoice) ? Theme.focus
-                                                            : sourceChoice.checked ? Theme.accent : Theme.borderSubtle
-                                                        curveDepth: Theme.curveContainer
-                                                        elevation: sourceChoice.checked ? Theme.elevationControl : Theme.elevationNone
-                                                        Behavior on fillColor { ColorAnimation { duration: Theme.motionFast } }
-                                                        Behavior on borderColor { ColorAnimation { duration: Theme.motionFast } }
-                                                    }
-                                                    onClicked: {
-                                                        openProofConnections.setPushSource(modelData.key)
-                                                        checked = Qt.binding(() => (notificationPrefsContent.prefs.source || "all") === modelData.key)
+                                                        checked: (notificationPrefsContent.prefs.source || "all") === modelData.key
+                                                        enabled: notificationPrefsContent.editable && sourceConfigured
+                                                        onClicked: {
+                                                            openProofConnections.setPushSource(modelData.key)
+                                                            checked = Qt.binding(() => (notificationPrefsContent.prefs.source || "all") === modelData.key)
+                                                        }
                                                     }
                                                 }
                                             }
@@ -3783,13 +3762,13 @@ GenyAdaptiveDialog {
                                             objectName: "notificationCategoriesGroup"
                                             Repeater {
                                                 model: [
-                                                    {key:"reply",label:qsTrId("genycaster.stats.replies")},
-                                                    {key:"mention",label:qsTrId("genycaster.notifications.filter_mentions")},
-                                                    {key:"reaction",label:qsTrId("genycaster.stats.likes")},
-                                                    {key:"recast",label:qsTrId("genycaster.stats.recasts")},
-                                                    {key:"follow",label:qsTrId("genycaster.stats.followers")},
-                                                    {key:"quote",label:qsTrId("genycaster.composer.quote")},
-                                                    {key:"buzz",label:"GenyBuzz"}
+                                                    {key:"reply", label:qsTrId("genycaster.stats.replies"), glyph:Theme.iconReply, example:qsTrId("genycaster.notifications.replied").arg(qsTrId("genycaster.notifications.someone"))},
+                                                    {key:"mention", label:qsTrId("genycaster.notifications.filter_mentions"), glyph:Theme.iconMention, example:qsTrId("genycaster.notifications.mentioned").arg(qsTrId("genycaster.notifications.someone"))},
+                                                    {key:"reaction", label:qsTrId("genycaster.stats.likes"), glyph:Theme.iconHeart, example:qsTrId("genycaster.notifications.reacted").arg(qsTrId("genycaster.notifications.someone"))},
+                                                    {key:"recast", label:qsTrId("genycaster.stats.recasts"), glyph:Theme.iconRepost, example:qsTrId("genycaster.notifications.recasted").arg(qsTrId("genycaster.notifications.someone"))},
+                                                    {key:"follow", label:qsTrId("genycaster.stats.followers"), glyph:Theme.iconUsers, example:qsTrId("genycaster.notifications.followed").arg(qsTrId("genycaster.notifications.someone"))},
+                                                    {key:"quote", label:qsTrId("genycaster.composer.quote"), glyph:Theme.iconQuote, example:qsTrId("genycaster.settings.push_example_quote")},
+                                                    {key:"buzz", label:"GenyBuzz", glyph:Theme.iconEnergy, example:qsTrId("genycaster.settings.push_example_buzz")}
                                                 ]
                                                 delegate: ColumnLayout {
                                                     required property var modelData
@@ -3799,6 +3778,8 @@ GenyAdaptiveDialog {
                                                     NotificationSettingsDivider { visible: index > 0 }
                                                     NotificationSettingsSwitch {
                                                         text: modelData.label
+                                                        leadingGlyph: modelData.glyph
+                                                        description: modelData.example
                                                         selected: (notificationPrefsContent.prefs.kinds || []).indexOf(modelData.key) >= 0
                                                         enabled: notificationPrefsContent.editable && (!selected || (notificationPrefsContent.prefs.kinds || []).length > 1)
                                                         onChangeRequested: value => {
