@@ -4,6 +4,7 @@ import plistlib
 import json
 import xml.etree.ElementTree as ET
 import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -49,6 +50,11 @@ class IOSLaunchScreenTest(unittest.TestCase):
         directory = CONFIGURE.parent
         document = ET.parse(directory / "LaunchScreen.storyboard").getroot()
         self.assertEqual(document.get("launchScreen"), "YES")
+        # Interface Builder requires this archive metadata even when the XML
+        # itself parses successfully on a non-Apple host.
+        self.assertRegex(document.get("toolsVersion", ""), r"^\d+(\.\d+)*$")
+        self.assertRegex(document.find("./dependencies/plugIn").get("version", ""),
+                         r"^\d+(\.\d+)*$")
         image = document.find(".//imageView")
         self.assertEqual(image.get("image"), "GenycasterLaunchLogo")
         self.assertEqual(image.get("contentMode"), "scaleAspectFit")
@@ -61,6 +67,19 @@ class IOSLaunchScreenTest(unittest.TestCase):
         asset = json.loads((directory / "LaunchLogoContents.json").read_text())
         self.assertEqual(asset["images"][0]["filename"], "LaunchLogo.png")
         self.assertTrue((directory / "Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png").is_file())
+
+    @unittest.skipUnless(sys.platform == "darwin", "requires Apple Interface Builder")
+    def test_native_storyboard_compiles_for_device_and_simulator(self):
+        for sdk in ("iphoneos", "iphonesimulator"):
+            with self.subTest(sdk=sdk), tempfile.TemporaryDirectory() as directory:
+                output = Path(directory) / "LaunchScreen.storyboardc"
+                subprocess.run(
+                    ["xcrun", "--sdk", sdk, "ibtool", "--minimum-deployment-target", "18.0",
+                     "--target-device", "iphone", "--target-device", "ipad",
+                     "--compile", str(output), str(CONFIGURE.parent / "LaunchScreen.storyboard")],
+                    check=True, capture_output=True, text=True,
+                )
+                self.assertTrue((output / "Info.plist").is_file())
 
     def test_launch_resources_precede_signing(self):
         cmake = CONFIGURE.read_text()
