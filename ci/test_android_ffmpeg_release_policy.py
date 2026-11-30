@@ -21,7 +21,7 @@ class AndroidFFmpegReleasePolicyTests(unittest.TestCase):
             if path.name == "libavformat.so":
                 return set(), {"BN_free@OPENSSL_3.0.0"}
             if path.name == "libcrypto_3.so":
-                return {"BN_free", "BN_free@OPENSSL_3.0.0_3"}, set()
+                return {"BN_free", "BN_free@OPENSSL_3_3.0.0"}, set()
             return set(), set()
 
         with patch("ci.audit_android_native_linkage.symbols", side_effect=fake_symbols), \
@@ -31,7 +31,7 @@ class AndroidFFmpegReleasePolicyTests(unittest.TestCase):
 
         def compatible(tool, path):
             if path.name == "libavformat.so":
-                return set(), {"BN_free@OPENSSL_3.0.0_3"}
+                return set(), {"BN_free@OPENSSL_3_3.0.0"}
             return fake_symbols(tool, path)
 
         with patch("ci.audit_android_native_linkage.symbols", side_effect=compatible), \
@@ -53,6 +53,29 @@ class AndroidFFmpegReleasePolicyTests(unittest.TestCase):
         self.assertNotIn("mapfile -t", source)
         self.assertNotIn("realpath -e", source)
         self.assertIn("audit_ffmpeg_openssl", source)
+
+    def test_sha256_helper_accepts_valid_archive_and_rejects_corruption(self):
+        import hashlib
+        script = (ROOT / "ci/build_android_ffmpeg_16k.sh").read_text()
+        start = script.index("verify_sha256() {")
+        end = script.index("\n}", start) + 2
+        helper = script[start:end]
+        self.assertNotIn("sha256sum", helper)
+        with tempfile.TemporaryDirectory() as directory:
+            archive = Path(directory) / "source archive.tar.xz"
+            data = b"verified source" * 100000
+            archive.write_bytes(data)
+            expected = hashlib.sha256(data).hexdigest()
+            command = ["bash", "-c", helper + '\nverify_sha256 "$1" "$2"',
+                       "fixture", expected, str(archive)]
+            good = subprocess.run(command, capture_output=True, text=True)
+            self.assertEqual(good.returncode, 0, good.stderr)
+            archive.write_bytes(data + b"corruption")
+            bad = subprocess.run(command, capture_output=True, text=True)
+            self.assertNotEqual(bad.returncode, 0)
+            self.assertIn("SHA-256 mismatch", bad.stderr)
+        self.assertLess(script.index('verify_sha256 "$expected" "$archive"'),
+                        script.index('tar -xJf "$archive"'))
 
     def test_actual_release_validator_rejects_incongruent_pt_load(self):
         blob = bytearray(160)
@@ -161,7 +184,7 @@ endif()
         validator = (ROOT / "ci/verify_platform_package.py").read_text()
         self.assertIn("8c3850283eb25fa026482078a04051e0be17347b09ef81a0849bec15a96e002e", script)
         self.assertIn("https://ffmpeg.org/releases/ffmpeg-", script)
-        self.assertIn("sha256sum -c --status", script)
+        self.assertIn('verify_sha256 "$expected" "$archive"', script)
         self.assertIn("-Wl,-z,max-page-size=16384", script)
         self.assertIn("-Wl,-z,common-page-size=16384", script)
         self.assertIn("Qt FFmpeg SONAME incompatibility", script)

@@ -33,11 +33,20 @@ readelf="$toolchain/llvm-readelf"
 }
 for tool in curl tar make python3; do command -v "$tool" >/dev/null; done
 verify_sha256() {
-  if command -v sha256sum >/dev/null; then
-    printf '%s  %s\n' "$1" "$2" | sha256sum -c --status
-  else
-    printf '%s  %s\n' "$1" "$2" | shasum -a 256 -c
-  fi
+  python3 - "$1" "$2" <<'PY_HASH'
+import hashlib
+import sys
+
+expected, path = sys.argv[1:]
+digest = hashlib.sha256()
+with open(path, "rb") as source:
+    for block in iter(lambda: source.read(1024 * 1024), b""):
+        digest.update(block)
+actual = digest.hexdigest()
+if actual != expected:
+    raise SystemExit(f"SHA-256 mismatch: expected {expected}, got {actual}")
+print(f"SHA-256 verified: {path}")
+PY_HASH
 }
 # macOS ships Bash 3.2 and BSD userland.
 find_original() {
@@ -63,8 +72,14 @@ work="$RUNNER_TEMP/genycaster-ffmpeg-16k"
 [[ ! -e "$work" ]] || { echo "::error::FFmpeg staging directory already exists"; exit 1; }
 mkdir -p "$work"
 archive="$work/ffmpeg-$version.tar.xz"
-curl --proto '=https' --tlsv1.2 --fail --location --retry 3 --silent --show-error \
-  "https://ffmpeg.org/releases/ffmpeg-$version.tar.xz" -o "$archive"
+if [[ -n "${GENYCASTER_FFMPEG_ARCHIVE:-}" ]]; then
+  # Reuse only an explicitly selected source archive; the pinned digest
+  # below is mandatory for both cached and freshly downloaded bytes.
+  cp "$GENYCASTER_FFMPEG_ARCHIVE" "$archive"
+else
+  curl --proto '=https' --tlsv1.2 --fail --location --retry 3 --progress-bar \
+    "https://ffmpeg.org/releases/ffmpeg-$version.tar.xz" -o "$archive"
+fi
 verify_sha256 "$expected" "$archive" || {
   echo "::error::Untrusted FFmpeg source digest"; exit 1;
 }

@@ -343,7 +343,10 @@ renaming or patching ELF files. Use the existing
 `GENYCASTER_LOCAL_FFMPEG_REBUILD=1`, `QT_ROOT_DIR` pointing to the Android
 kit, `ANDROID_NDK_ROOT` pointing to its matching NDK, `ANDROID_API=28`,
 `GITHUB_WORKSPACE` pointing to the checkout, and `RUNNER_TEMP` pointing to
-a new retained working directory. The script expects OpenSSL under
+a new retained working directory. To reuse a previously downloaded FFmpeg
+source archive, set `GENYCASTER_FFMPEG_ARCHIVE` to its absolute path; the
+pinned SHA-256 is still verified before extraction using Python on both
+macOS and Linux. The script expects OpenSSL under
 `build/android-deps`. It validates SONAME, 16 KiB alignment and versioned
 OpenSSL imports before replacing FFmpeg, and stores the original SDK
 libraries in the work directory's `genycaster-ffmpeg-16k/original-sdk`.
