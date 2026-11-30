@@ -70,7 +70,7 @@ export function createBrowserPushClient({environment=globalThis,fetchImpl=enviro
     const check=op=>{if(op!==revision)throw Error('push_account_changed');};
     const headers=csrf=>({'content-type':'application/json','x-genycaster-csrf':csrf});
     const state=(values={})=>({supported:supported(),available:false,enabled:false,registered:false,
-        permission:environment.Notification?.permission||'unsupported',kinds:[...allKinds],...values});
+        permission:environment.Notification?.permission||'unsupported',kinds:[...allKinds],sources:[],source:'all',...values});
     async function refresh(network,fid) {
         const op=++revision;prepared=null;
         if(!supported())return state();
@@ -85,8 +85,9 @@ export function createBrowserPushClient({environment=globalThis,fetchImpl=enviro
             const remote=current.subscription;
             const registered=uuid(remote?.id)&&local?.id===remote.id&&local?.subject===account.subject;
             const enabled=environment.Notification.permission==='granted'&&!!sub&&registered;
-            prepared={network,fid,reg,publicKey:config.webPushPublicKey,remote,enabled};
-            return state({available:true,enabled,registered,remoteRegistered:uuid(remote?.id),kinds:validKinds(remote?.kinds)?remote.kinds:[...allKinds]});
+            const sources=Array.isArray(config.sources)?config.sources.filter(s=>s==='farcaster'||s==='hypersnap'):[];
+            prepared={network,fid,reg,publicKey:config.webPushPublicKey,remote,enabled,sources};
+            return state({available:true,enabled,registered,remoteRegistered:uuid(remote?.id),sources,source:remote?.source||'all',kinds:validKinds(remote?.kinds)?remote.kinds:[...allKinds]});
         }catch{return state({error:'unavailable'});}
     }
     async function register(p,kinds,op,allowSubscribe) {
@@ -129,8 +130,8 @@ export function createBrowserPushClient({environment=globalThis,fetchImpl=enviro
             if(current?.id===result.id&&current?.subject===account.subject)await binding.set(null);
             check(op);
         }
-        p.remote={id:result.id,kinds};p.enabled=true;
-        return state({available:true,enabled:true,registered:true,kinds});
+        p.remote={id:result.id,kinds,source:p.remote?.id===result.id?p.remote.source||'all':'all'};p.enabled=true;
+        return state({available:true,enabled:true,registered:true,kinds,sources:p.sources,source:p.remote.source});
     }
     function enable(kinds) {
         const p=prepared,op=++revision;
@@ -148,6 +149,19 @@ export function createBrowserPushClient({environment=globalThis,fetchImpl=enviro
         const p=prepared,op=++revision;
         if(!p?.enabled)return Promise.resolve(state({available:!!p}));
         return register(p,kinds,op,false).catch(()=>state({available:true,enabled:p.enabled,registered:uuid(p.remote?.id),kinds:p.remote?.kinds,error:'registration_failed'}));
+    }
+    async function setSource(source) {
+        const p=prepared,op=++revision;
+        if(!p?.enabled||!p.sources.length||!(source==='all'||p.sources.includes(source)))return state({error:'unavailable'});
+        try{
+            const account=await session(p.network,p.fid);check(op);
+            const result=await request('push/source',{method:'POST',headers:headers(account.csrf_token),
+                body:JSON.stringify({transport:'webpush',source})});check(op);
+            if(result.source!==source)throw Error('push_source_failed');
+            p.remote.source=source;
+            return state({available:true,enabled:true,registered:true,kinds:p.remote.kinds,sources:p.sources,source});
+        }catch{return state({available:true,enabled:p.enabled,registered:uuid(p.remote?.id),
+            kinds:p.remote?.kinds,sources:p.sources,source:p.remote?.source||'all',error:'unavailable'});}
     }
     async function disable(network=prepared?.network,fid=prepared?.fid) {
         const p=prepared,op=++revision;
@@ -191,5 +205,5 @@ export function createBrowserPushClient({environment=globalThis,fetchImpl=enviro
             check(op);return targetOk(result.target)?result.target:null;
         }catch{return null;}
     }
-    return {refresh,enable,preferences,disable,clear,resolveActivation,supported};
+    return {refresh,enable,preferences,setSource,disable,clear,resolveActivation,supported};
 }

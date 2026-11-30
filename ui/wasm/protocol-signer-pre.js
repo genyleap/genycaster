@@ -135,6 +135,7 @@
                 else if(action==='enable'&&pushClient)task=pushClient.enable(kinds);
                 else if(action==='disable')task=pushRetirement.then(()=>pushReady()).then(c=>c.disable(network,fid));
                 else if(action==='preferences'&&pushClient)task=pushClient.preferences(kinds);
+                else if(action==='source'&&pushClient)task=pushClient.setSource(kinds[0]);
                 else if(action==='activation'&&pushActivation){
                     const receipt=pushActivation;pushActivation=null;
                     task=pushReady().then(c=>receipt.version===1?null:c.resolveActivation(network,fid,receipt))

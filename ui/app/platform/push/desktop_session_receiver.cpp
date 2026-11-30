@@ -111,17 +111,17 @@ public:
         auto* open=m_menu.addAction(tr("Open Genycaster"));
         connect(open,&QAction::triggered,this,[this]{openApplication();});
         auto* quit=m_menu.addAction(tr("Quit Genycaster"));
-        connect(&m_menu,&QMenu::aboutToShow,this,[this,quit]{
-            quit->setEnabled(!mainPresence().isEmpty());
-        });
         connect(quit,&QAction::triggered,this,[this]{
             const auto presence=mainPresence();
-            if(presence.isEmpty())return;
-            static_cast<void>(session::write(QStringLiteral("quit-request"),QJsonObject{
+            const auto id=m_binding.value(QStringLiteral("id"));
+            if(!sameBinding()||!session::write(QStringLiteral("suspended"),
+                QJsonObject{{QStringLiteral("subscriptionId"),id}}))return;
+            if(!presence.isEmpty())static_cast<void>(session::write(QStringLiteral("quit-request"),QJsonObject{
                 {QStringLiteral("subscriptionId"),presence.value(QStringLiteral("subscriptionId"))},
                 {QStringLiteral("pid"),presence.value(QStringLiteral("pid"))},
                 {QStringLiteral("nonce"),presence.value(QStringLiteral("nonce"))},
                 {QStringLiteral("issuedAt"),QDateTime::currentMSecsSinceEpoch()}}));
+            stop();
         });
         m_tray.setContextMenu(&m_menu);
         m_tray.setToolTip(QStringLiteral("Genycaster"));
@@ -186,6 +186,10 @@ private:
     bool sameBinding() const
     {
         return session::valid(m_binding)&&session::read(QStringLiteral("binding"))==m_binding;
+    }
+    bool suspended() const
+    {
+        return session::read(QStringLiteral("suspended")).value(QStringLiteral("subscriptionId"))==m_binding.value(QStringLiteral("id"));
     }
     void closeNotification()
     {
@@ -256,7 +260,7 @@ private:
     void checkBinding()
     {
         if(m_stopping)return;
-        if(!sameBinding()){
+        if(!sameBinding()||suspended()){
             // Retire this process on account/endpoint change. The app starts
             // another receiver after obtaining the lock, or on next refresh.
             stop();
@@ -271,7 +275,7 @@ private:
     void poll()
     {
         if(m_stopping)return;
-        if(!sameBinding()){stop();return;}
+        if(!sameBinding()||suspended()){stop();return;}
 #if defined(Q_OS_LINUX)
         if(!m_bus.isConnected()){stop();return;}
 #else
@@ -301,7 +305,7 @@ private:
             const auto bytes=reply->isReadable()?reply->read(8193):QByteArray{};
             reply->deleteLater();
             if(m_stopping)return;
-            if(!sameBinding()||status==401){stop();return;}
+            if(!sameBinding()||suspended()||status==401){stop();return;}
             if(status!=200||bytes.size()>8192){m_failures=std::min(2,m_failures+1);schedule();return;}
             const auto result=QJsonDocument::fromJson(bytes).object();
             const auto binding=m_binding.value(QStringLiteral("id")).toString();
@@ -415,7 +419,8 @@ int main(int argc,char** argv)
     QLockFile lock(lockPath);
     lock.setStaleLockTime(0);
     if(!lock.tryLock(3000))return 0;
-    if(!genycaster::push::session::valid(genycaster::push::session::read(QStringLiteral("binding"))))return 0;
+    const auto binding=genycaster::push::session::read(QStringLiteral("binding"));
+    if(!genycaster::push::session::valid(binding)||genycaster::push::session::read(QStringLiteral("suspended")).value(QStringLiteral("subscriptionId"))==binding.value(QStringLiteral("id")))return 0;
     genycaster::push::SessionReceiver receiver;
     return application.exec();
 }

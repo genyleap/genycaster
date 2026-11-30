@@ -1,6 +1,14 @@
 <?xml version='1.0' encoding='utf-8'?>
 <TS version="2.1" language="ar_SA" sourcelanguage="en_US">
     <context>
+        <message id="genycaster.settings.push_sources">
+            <source>Notification sources</source>
+            <translation>مصادر الإشعارات</translation>
+        </message>
+        <message id="genycaster.settings.push_sources_hint">
+            <source>Choose which configured network providers send push alerts for this account. All avoids duplicate activity. Local desktop alerts follow your active feed.</source>
+            <translation>اختر مزودي الشبكة المهيئين لإرسال إشعارات هذا الحساب. يمنع خيار الكل التكرار. تتبع التنبيهات المحلية الموجز النشط.</translation>
+        </message>
         <message id="genycaster.settings.notifications">
             <source>Notifications</source>
             <translation>الإشعارات</translation>

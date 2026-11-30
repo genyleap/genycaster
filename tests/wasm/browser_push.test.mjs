@@ -17,7 +17,7 @@ function fixture() {
     const fetchImpl=async(path,options)=>{
         calls.push(path);assert.equal(options.credentials,'same-origin');assert.equal(options.redirect,'error');
         if(path.endsWith('/session'))return Response.json({fid:subject.split(':')[1],issuer:deployment.openProofIssuer,subject,auth_source:'device',csrf_token:'a'.repeat(43)});
-        if(path.endsWith('/push/config'))return Response.json({transports:['webpush'],webPushPublicKey:'A'.repeat(87)});
+        if(path.endsWith('/push/config'))return Response.json({transports:['webpush'],webPushPublicKey:'A'.repeat(87),sources:['farcaster','hypersnap']});
         if(path.includes('/push/current'))return Response.json({subscription:remote});
         if(path.endsWith('/push/subscriptions')&&options.method==='POST'){
             assert.equal(options.headers['x-genycaster-csrf'],'a'.repeat(43));
@@ -26,12 +26,13 @@ function fixture() {
                 listener({source:{scriptURL:deployment.publicOrigin+'/genycaster-sw.js'},data:{type:'genycaster-push-proof',id,secret}});
                 return Response.json({challengeId:id},{status:202});
             }
-            remote={id,kinds:input.kinds};return Response.json({id});
+            remote={id,kinds:input.kinds,source:remote?.source||'all'};return Response.json({id});
         }
         if(path.endsWith('/push/confirm')){
             const input=JSON.parse(options.body);assert.equal(input.id,id);assert.equal(input.secret,secret);
-            remote={id,kinds:input.subscription.kinds};return Response.json({id});
+            remote={id,kinds:input.subscription.kinds,source:'all'};return Response.json({id});
         }
+        if(path.endsWith('/push/source')){const input=JSON.parse(options.body);assert.equal(input.transport,'webpush');assert.equal(options.headers['x-genycaster-csrf'],'a'.repeat(43));remote.source=input.source;return Response.json({source:input.source});}
         if(path.includes('/push/subscriptions?id=')){remote=null;return Response.json({revoked:true});}
         if(path.includes('/push/target?'))return Response.json({target:{kind:'cast',id:'0x'+'a'.repeat(40)}});
         throw Error('unexpected path');
@@ -70,4 +71,13 @@ test('disable without a prepared registration still retires the verified remote 
     const state=await f.client.disable('farcaster','42');
     assert.equal(state.enabled,false);assert.equal(f.local,null);assert.equal(f.sub,null);
     assert.ok(f.calls.some(path=>path.includes('/push/subscriptions?id=')));
+});
+
+test('source choice survives refresh and category changes',async()=>{
+    const f=fixture();await f.client.refresh('farcaster','42');
+    assert.equal((await f.client.enable(['reply'])).source,'all');
+    assert.equal((await f.client.setSource('hypersnap')).source,'hypersnap');
+    assert.equal((await f.client.preferences(['mention'])).source,'hypersnap');
+    assert.equal((await f.client.refresh('farcaster','42')).source,'hypersnap');
+    assert.equal((await f.client.setSource('all')).source,'all');
 });

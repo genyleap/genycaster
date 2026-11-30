@@ -1,6 +1,14 @@
 <?xml version='1.0' encoding='utf-8'?>
 <TS version="2.1" language="ko_KR" sourcelanguage="en_US">
     <context>
+        <message id="genycaster.settings.push_sources">
+            <source>Notification sources</source>
+            <translation>알림 소스</translation>
+        </message>
+        <message id="genycaster.settings.push_sources_hint">
+            <source>Choose which configured network providers send push alerts for this account. All avoids duplicate activity. Local desktop alerts follow your active feed.</source>
+            <translation>이 계정에 푸시 알림을 보낼 구성된 네트워크 제공자를 선택하세요. 전체는 중복을 방지합니다. 로컬 알림은 활성 피드를 따릅니다.</translation>
+        </message>
         <message id="genycaster.settings.notifications">
             <source>Notifications</source>
             <translation>알림</translation>

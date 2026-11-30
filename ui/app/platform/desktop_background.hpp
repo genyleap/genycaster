@@ -19,6 +19,7 @@
 #include <QIcon>
 #include <memory>
 #include <functional>
+#include <utility>
 
 class QAction;
 class QEvent;
@@ -36,6 +37,7 @@ public:
     ~DesktopBackgroundController() override;
     void showMainWindow();
     void quitApplication();
+    void setTrayQuitHandler(std::function<void()> handler) { m_trayQuitHandler=std::move(handler); }
     [[nodiscard]] bool notificationAvailable() const;
     void setExternalTray(bool owned);
     void setUnreadCount(int count);
@@ -57,6 +59,7 @@ private:
     int m_unreadCount{-1};
     bool m_externalTray{};
     QPointer<QShortcut> m_quitShortcut;
+    std::function<void()> m_trayQuitHandler;
     std::function<void()> m_notificationActivation{};
     qulonglong m_notificationAccountEpoch{0};
     qlonglong m_latestNotificationAt{0};

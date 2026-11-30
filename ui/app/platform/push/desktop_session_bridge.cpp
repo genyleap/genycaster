@@ -20,6 +20,7 @@ QUrl configuredOrigin;
 QString pendingCapability;
 QString tokenResult;
 QString mainPresenceNonce;
+bool shutdownRequested=false;
 QString helperPath()
 {
     return QDir(QCoreApplication::applicationDirPath()).filePath(QStringLiteral(
@@ -50,6 +51,8 @@ DesktopSessionBridge::DesktopSessionBridge(const QUrl& origin,std::function<void
 {
     configuredOrigin=origin.adjusted(QUrl::RemovePath|QUrl::RemoveQuery|QUrl::RemoveFragment);
     mainPresenceNonce=capability();
+    shutdownRequested=false;
+    session::remove(QStringLiteral("suspended"));
     auto* watcher=new QFileSystemWatcher(this);
     const auto dir=session::directory();
     if(!dir.isEmpty())m_eventDriven=watcher->addPath(dir);
@@ -62,6 +65,7 @@ DesktopSessionBridge::DesktopSessionBridge(const QUrl& origin,std::function<void
             if(quit.value(QStringLiteral("subscriptionId")).toString()==binding()&&
                 !binding().isEmpty()&&quit.value(QStringLiteral("pid")).toInteger(-1)==QCoreApplication::applicationPid()&&
                 quit.value(QStringLiteral("nonce")).toString()==mainPresenceNonce&&issued>0&&issued<=now&&now-issued<=10000){
+                shutdownRequested=true;
                 QCoreApplication::quit();
                 return;
             }
@@ -90,7 +94,7 @@ QString DesktopSessionBridge::binding()
 }
 bool DesktopSessionBridge::acquire(bool)
 {
-    if(!available())return false;
+    if(shutdownRequested||!available())return false;
     const auto state=session::read(QStringLiteral("binding"));
     pendingCapability=binding().isEmpty()?capability():state.value(QStringLiteral("capability")).toString();
     tokenResult=QString::fromUtf8(QJsonDocument(QJsonObject{
@@ -101,7 +105,7 @@ bool DesktopSessionBridge::acquire(bool)
 QString DesktopSessionBridge::takeToken() { return std::exchange(tokenResult,{}); }
 bool DesktopSessionBridge::bind(const QString& id)
 {
-    if(pendingCapability.isEmpty()||!subscriptionId(id.toStdString()))return false;
+    if(shutdownRequested||pendingCapability.isEmpty()||!subscriptionId(id.toStdString()))return false;
     const QJsonObject state{{QStringLiteral("id"),id},{QStringLiteral("origin"),configuredOrigin.toString()},
         {QStringLiteral("capability"),pendingCapability},{QStringLiteral("launcher"),launcher()},
         {QStringLiteral("receiverRevision"),session::receiverRevision}};
@@ -115,7 +119,7 @@ bool DesktopSessionBridge::bind(const QString& id)
 }
 bool DesktopSessionBridge::ensureReceiver()
 {
-    if(binding().isEmpty()||!available())return false;
+    if(shutdownRequested||binding().isEmpty()||!available()||session::read(QStringLiteral("suspended")).value(QStringLiteral("subscriptionId")).toString()==binding())return false;
     // A newly installed receiver must replace a still-running older binary.
     auto state=session::read(QStringLiteral("binding"));
     if(state.value(QStringLiteral("receiverRevision")).toInt()!=session::receiverRevision||
@@ -133,6 +137,13 @@ bool DesktopSessionBridge::ensureReceiver()
     lock.unlock();
     return QProcess::startDetached(helperPath(),{});
 }
+void DesktopSessionBridge::suspendReceiver()
+{
+    shutdownRequested=true;
+    const auto id=binding();
+    if(!id.isEmpty())static_cast<void>(session::write(QStringLiteral("suspended"),
+        QJsonObject{{QStringLiteral("subscriptionId"),id}}));
+}
 void DesktopSessionBridge::cancelAcquisition()
 {
     pendingCapability.fill(QChar{});pendingCapability.clear();
@@ -147,6 +158,7 @@ void DesktopSessionBridge::clear()
     session::remove(QStringLiteral("badge"));
     session::remove(QStringLiteral("receiver-badge"));
     session::remove(QStringLiteral("quit-request"));
+    session::remove(QStringLiteral("suspended"));
 }
 bool DesktopSessionBridge::ownsTray()
 {

@@ -1,6 +1,14 @@
 <?xml version='1.0' encoding='utf-8'?>
 <TS version="2.1" language="zh_CN" sourcelanguage="en_US">
     <context>
+        <message id="genycaster.settings.push_sources">
+            <source>Notification sources</source>
+            <translation>通知来源</translation>
+        </message>
+        <message id="genycaster.settings.push_sources_hint">
+            <source>Choose which configured network providers send push alerts for this account. All avoids duplicate activity. Local desktop alerts follow your active feed.</source>
+            <translation>选择为此账户发送推送提醒的已配置网络服务。全部选项会避免重复。桌面本地提醒跟随当前动态流。</translation>
+        </message>
         <message id="genycaster.settings.notifications">
             <source>Notifications</source>
             <translation>通知</translation>

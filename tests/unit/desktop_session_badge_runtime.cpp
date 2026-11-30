@@ -60,7 +60,12 @@ int main(int argc,char** argv)
     assert(DesktopSessionBridge::unreadCount(0,now)==2);
     DesktopSessionBridge::publishReadWatermark(now);
     assert(DesktopSessionBridge::unreadCount(0,now)==2); // repeat read cannot erase newer count
+    DesktopSessionBridge::suspendReceiver();
+    assert(session::read(QStringLiteral("suspended")).value(QStringLiteral("subscriptionId")).toString()==id);
+    assert(!DesktopSessionBridge::ensureReceiver());
+    assert(DesktopSessionBridge::binding()==id);
     DesktopSessionBridge::clear();
+    assert(session::read(QStringLiteral("suspended")).isEmpty());
     assert(DesktopSessionBridge::unreadCount(0,0)==0);
     assert(session::read(QStringLiteral("receiver-badge")).isEmpty());
 }

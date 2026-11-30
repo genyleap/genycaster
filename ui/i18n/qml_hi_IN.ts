@@ -1,6 +1,14 @@
 <?xml version='1.0' encoding='utf-8'?>
 <TS version="2.1" language="hi_IN" sourcelanguage="en_US">
     <context>
+        <message id="genycaster.settings.push_sources">
+            <source>Notification sources</source>
+            <translation>सूचना स्रोत</translation>
+        </message>
+        <message id="genycaster.settings.push_sources_hint">
+            <source>Choose which configured network providers send push alerts for this account. All avoids duplicate activity. Local desktop alerts follow your active feed.</source>
+            <translation>इस खाते के पुश अलर्ट के लिए कॉन्फ़िगर किए गए नेटवर्क प्रदाता चुनें। सभी विकल्प दोहराव रोकता है। स्थानीय अलर्ट सक्रिय फ़ीड का अनुसरण करते हैं।</translation>
+        </message>
         <message id="genycaster.settings.notifications">
             <source>Notifications</source>
             <translation>सूचनाएँ</translation>

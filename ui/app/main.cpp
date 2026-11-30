@@ -1778,6 +1778,7 @@ int main(int argc, char* argv[])
         genycaster::push::DesktopSessionBridge::watchTrayOwnership(controller,[controller](bool owned){
             controller->setExternalTray(owned);
         });
+        controller->setTrayQuitHandler([]{genycaster::push::DesktopSessionBridge::suspendReceiver();});
         genycaster::push::DesktopSessionBridge::watchBadge(controller,syncBadge);
         QObject::connect(&presentationBridge,&PresentationBridge::notificationSeenAtChanged,controller,
             [&presentationBridge,&openProofConnections,syncBadge]{

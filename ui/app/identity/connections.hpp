@@ -185,6 +185,7 @@ public:
     Q_INVOKABLE void refreshPushPreferences();
     Q_INVOKABLE void setPushEnabled(bool enabled);
     Q_INVOKABLE void setPushKinds(const QStringList& kinds);
+    Q_INVOKABLE void setPushSource(const QString& source);
     [[nodiscard]] bool cloudBusy() const noexcept { return m_cloudRequest != nullptr; }
     [[nodiscard]] bool cloudAuthorizationReady() const noexcept {
         return (m_verified && !m_accountBearer.isEmpty()) || m_cloudSessionVerified;

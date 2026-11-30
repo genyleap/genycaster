@@ -77,7 +77,7 @@ export async function createPgStore(connectionString, {poolFactory}={}) {
   return {
     close:()=>pool.end(),
     createNotificationDelivery: key => cloudDevicesReady && versions.has(19) && versions.has(20) && versions.has(21)
-        ? createDeliveryStore(pool,createEndpointCipher(key),{buzzReady,proofReady:true}) : null,
+        ? createDeliveryStore(pool,createEndpointCipher(key),{buzzReady,proofReady:true,sourceReady:versions.has(22)}) : null,
     proBillingReady:()=>proBillingReady,
     proMultiProtocolQuoteReady:()=>proMultiProtocolQuoteReady,
     proWalletReady:()=>proWalletReady,

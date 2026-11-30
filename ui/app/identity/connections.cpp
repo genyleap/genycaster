@@ -1218,6 +1218,16 @@ void OpenProofConnectionsController::setPushKinds(const QStringList& kinds)
     startPushOperation(QStringLiteral("preferences"),kinds);
 }
 
+void OpenProofConnectionsController::setPushSource(const QString& source)
+{
+    const auto available=m_pushPreferences.value(QStringLiteral("sources")).toList();
+    if(!pushDesiredEnabled()||!m_pushPreferences.value(QStringLiteral("enabled")).toBool()||
+        !m_pushOperation.isEmpty()||available.isEmpty()||
+        (source!=QStringLiteral("all")&&!available.contains(QVariant(source))))return;
+    if(source==m_pushPreferences.value(QStringLiteral("source"),QStringLiteral("all")).toString())return;
+    startPushOperation(QStringLiteral("source"),{source});
+}
+
 void OpenProofConnectionsController::reconcilePushIntent()
 {
     if(!m_pushOperation.isEmpty()||!m_pushPreferences.value(QStringLiteral("available")).toBool())return;
@@ -1334,6 +1344,7 @@ void OpenProofConnectionsController::startPushOperation(const QString& action, c
         pushCloudRequest(QStringLiteral("config"),QStringLiteral("GET"),{},[this](int status,const QJsonObject& body){
             const bool available=status==200&&body.value(QStringLiteral("transports")).toArray().contains(QJsonValue(NativePushBridge::transport()));
             m_pushPreferences.insert(QStringLiteral("available"),available);
+            m_pushPreferences.insert(QStringLiteral("sources"),body.value(QStringLiteral("sources")).toArray().toVariantList());
             if(!available){finishNativePush(QStringLiteral("unavailable"));return;}
             pushCloudRequest(QStringLiteral("current?transport=")+NativePushBridge::transport(),QStringLiteral("GET"),{},[this](int code,const QJsonObject& result){
                 if(code!=200){finishNativePush(QStringLiteral("unavailable"));return;}
@@ -1350,6 +1361,7 @@ void OpenProofConnectionsController::startPushOperation(const QString& action, c
                 m_pushPreferences.insert(QStringLiteral("enabled"),enabled);
                 m_pushPreferences.insert(QStringLiteral("permission"),allowed?QStringLiteral("granted"):QStringLiteral("default"));
                 m_pushPreferences.insert(QStringLiteral("kinds"),sub.value(QStringLiteral("kinds")).toArray().toVariantList());
+                m_pushPreferences.insert(QStringLiteral("source"),sub.value(QStringLiteral("source")).toString(QStringLiteral("all")));
                 if(registered&&m_settings&&!m_settings->contains(pushIntentKey()+QStringLiteral("/kinds"))){
                     QStringList selected;
                     for(const auto& item:sub.value(QStringLiteral("kinds")).toArray())selected.append(item.toString());
@@ -1371,6 +1383,16 @@ void OpenProofConnectionsController::startPushOperation(const QString& action, c
                 }else reconcilePushIntent();
             });
         });
+    }else if(action==QStringLiteral("source")) {
+        if(kinds.size()!=1){finishNativePush(QStringLiteral("unavailable"));return;}
+        const auto source=kinds.first();
+        pushCloudRequest(QStringLiteral("source"),QStringLiteral("POST"),
+            QJsonObject{{QStringLiteral("transport"),NativePushBridge::transport()},{QStringLiteral("source"),source}},
+            [this,source](int status,const QJsonObject& body){
+                const bool ok=status==200&&body.value(QStringLiteral("source")).toString()==source;
+                if(ok)m_pushPreferences.insert(QStringLiteral("source"),source);
+                finishNativePush(ok?QString{}:QStringLiteral("unavailable"));
+            });
     }else if(action==QStringLiteral("disable")) {
         if(!NativePushBridge::binding().isEmpty())NativePushBridge::clear();
         m_pushPreferences.insert(QStringLiteral("enabled"),false);
@@ -1520,6 +1542,7 @@ void OpenProofConnectionsController::finishPushRegistration(int status,const QJs
         if(m_settings)m_settings->setValue(pushIntentKey()+QStringLiteral("/kinds"),m_pushRequestedKinds);
     }
     finishNativePush(bound?QString{}:QStringLiteral("registration_failed"));
+    if(bound&&!m_pushPreferences.value(QStringLiteral("sources")).toList().isEmpty())refreshPushPreferences();
 #else
     Q_UNUSED(status);
     Q_UNUSED(result);

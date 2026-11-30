@@ -31,7 +31,10 @@ DesktopBackgroundController::DesktopBackgroundController(QApplication& applicati
     m_menu->addSeparator();
     m_quitAction = m_menu->addAction(QString{});
     retranslate();
-    connect(m_quitAction, &QAction::triggered, this, &DesktopBackgroundController::quitApplication);
+    connect(m_quitAction, &QAction::triggered, this, [this]{
+        if(m_trayQuitHandler)m_trayQuitHandler();
+        quitApplication();
+    });
     m_trayBaseIcon=QGuiApplication::windowIcon();
     m_tray->setToolTip(QStringLiteral("Genycaster"));
     m_tray->setContextMenu(m_menu.get());

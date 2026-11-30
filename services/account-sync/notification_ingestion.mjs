@@ -71,13 +71,14 @@ async function boundedJson(response) {
         return JSON.parse(Buffer.concat(chunks).toString('utf8'));
     }finally{reader.releaseLock();}
 }
-export function createIndexedNotificationSource({network,issuer,origin,apiKey='',fetchImpl=fetch,now=Date.now}) {
+export function createIndexedNotificationSource({network,issuer,origin,provider=null,primary=true,apiKey='',fetchImpl=fetch,now=Date.now}) {
     if(!['farcaster','hypersnap'].includes(network)||
         (network==='hypersnap'?issuer!=='hypersnap:native-registry':issuer!==trustedOrigin(issuer,'notification_issuer')))
         throw Error('notification_source_principal');
+    if(provider!==null&&!['farcaster','hypersnap'].includes(provider))throw Error('invalid_notification_provider');
     const base=trustedOrigin(origin,'notification_source_origin');
     if(typeof apiKey!=='string'||apiKey.length>4096||/[\x00-\x20\x7f]/.test(apiKey))throw Error('notification_source_key');
-    return {name:network+'-indexed-v2',network,issuer,
+    return {name:network+'-indexed-v2'+(primary?'':'-'+provider),network,issuer,provider,
         async read(owner,{signal}={}) {
             const viewer=owner.subject?.split(':')[1];
             if(owner.issuer!==issuer||owner.subject!==network+':'+viewer||!fid(viewer))throw Error('notification_source_principal');
@@ -112,7 +113,7 @@ export async function runNotificationIngestion(store,sources,{signal,onMetric=()
         for(const source of sources) {
             if(signal.aborted)break;
             try {
-                const owners=await store.sourceOwners(source.issuer,source.network,source.name,after.get(source.name)||'',16);
+                const owners=await store.sourceOwners(source.issuer,source.network,source.name,after.get(source.name)||'',16,source.provider??null);
                 // Bound source concurrency and process all fetched rows, not
                 // only the newest 100. Advance the cursor only on the last
                 // committed batch of a completely covered freshness window.
@@ -133,7 +134,7 @@ export async function runNotificationIngestion(store,sources,{signal,onMetric=()
                                 const rows=events.slice(i,i+100);
                                 const cursor=i+100>=events.length?next:owner.cursor;
                                 if(!rows.length&&cursor==='')break;
-                                if(!await store.ingest(owner,source.name,owner.cursor,cursor,rows)){complete=false;break;}
+                                if(!await store.ingest(owner,source.name,owner.cursor,cursor,rows,source.provider??null)){complete=false;break;}
                                 committed+=rows.length;
                             }
                             onMetric({source:source.name,events:committed,covered:result.covered&&complete&&committed===events.length});

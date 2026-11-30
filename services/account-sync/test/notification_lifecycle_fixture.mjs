@@ -99,6 +99,30 @@ export async function exerciseNotificationLifecycle(pool) {
             assert.equal(await ledger.active(owner,fresh,nativeId),true);
             await assert.rejects(ledger.register(owner,fresh,native,valid,challenge),/invalid_endpoint_proof/);
         }
+        if(ledger.sourceReady){
+            const mode=await ledger.current(owner,fresh,'linux-session');
+            assert.equal(mode.source,'all');
+            assert.equal(await ledger.setSource(owner,old,'linux-session','hypersnap'),false);
+            assert.equal(await ledger.setSource(owner,fresh,'linux-session','hypersnap'),true);
+            const newEvent={...event,eventId:'source-filtered',occurredAt:Date.now()+500};
+            await ledger.ingest(owner,'source-fc','','1',[newEvent],'farcaster');
+            assert.equal((await ledger.sessionPoll(capability)).wake,null);
+            await ledger.ingest(owner,'source-hs','','1',[newEvent],'hypersnap');
+            const hs=await ledger.sessionPoll(capability);
+            assert.equal(hs.wake.eventId,newEvent.eventId);
+            await ledger.sessionPoll(capability,{eventId:newEvent.eventId,leaseId:hs.leaseId});
+            assert.equal(await ledger.setSource(owner,fresh,'linux-session','all'),true);
+            const both={...event,eventId:'source-both',occurredAt:Date.now()+500};
+            await ledger.ingest(owner,'source-fc','1','2',[both],'farcaster');
+            await ledger.ingest(owner,'source-hs','1','2',[both],'hypersnap');
+            const once=await ledger.sessionPoll(capability);
+            assert.equal(once.wake.eventId,both.eventId);
+            assert.equal((await ledger.sessionPoll(capability,{eventId:both.eventId,leaseId:once.leaseId})).wake,null);
+            const queued={...event,eventId:'source-pending',occurredAt:Date.now()+500};
+            await ledger.ingest(owner,'source-fc','2','3',[queued],'farcaster');
+            assert.equal(await ledger.setSource(owner,fresh,'linux-session','hypersnap'),true);
+            assert.equal((await ledger.sessionPoll(capability)).wake,null);
+        }
         await account.revokeCloudDevice(owner,deviceKey);
         assert.equal(await ledger.sessionPoll(capability),null);
         assert.equal(await ledger.active(owner,fresh,rotated),false);

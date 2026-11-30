@@ -630,7 +630,7 @@ export function createCloudHandler({store, issuer, fetchImpl=globalThis.fetch,
       'streak','streak/cast','streak/preferences','streak/leaderboard','profile_activity',
       'muted_profiles','sticker_packs','feedback','buzz','buzz/preferences','buzz/inbox','buzz/ack',
       'pro/wallet/challenge','pro/wallet/verify','pro/wallets',
-      'session','session/challenge','session/proof','session/device/challenge','session/device/proof','session/device/revoke','swap/quote','push/subscriptions','push/active','push/config','push/current','push/target','push/confirm','push/session/poll'].includes(entity)) {
+      'session','session/challenge','session/proof','session/device/challenge','session/device/proof','session/device/revoke','swap/quote','push/subscriptions','push/active','push/config','push/current','push/target','push/confirm','push/source','push/session/poll'].includes(entity)) {
       respond(response,404,{error:'not_found'});return true;
     }
     // The independent desktop agent carries only an opaque, narrowly
@@ -838,7 +838,7 @@ export function createCloudHandler({store, issuer, fetchImpl=globalThis.fetch,
     try {
       // A device-scoped cloud cookie is mandatory. The transport is disabled
       // until the deployment supplies both the store and a validated adapter.
-      if(entity==='push/subscriptions' || entity==='push/active' || entity==='push/config' || entity==='push/current' || entity==='push/target' || entity==='push/confirm') {
+      if(entity==='push/subscriptions' || entity==='push/active' || entity==='push/config' || entity==='push/current' || entity==='push/target' || entity==='push/confirm' || entity==='push/source') {
         if(!owner.cookieAuth || owner.authSource!=='device' || !owner.deviceKey) {
           respond(response,403,{error:'verified_device_required'});return true;
         }
@@ -854,8 +854,22 @@ export function createCloudHandler({store, issuer, fetchImpl=globalThis.fetch,
         const enrollmentAllowed=notificationDelivery.canEnroll?.(owner)!==false;
         if(entity==='push/config' && request.method==='GET') {
           respond(response,200,{transports:enrollmentAllowed?(notificationDelivery.transports||[]):[],
-            webPushPublicKey:enrollmentAllowed?(notificationDelivery.webPushPublicKey||null):null});
+            webPushPublicKey:enrollmentAllowed?(notificationDelivery.webPushPublicKey||null):null,
+            ...(ledger.sourceReady?{sources:enrollmentAllowed?(notificationDelivery.sourcesFor?.(owner)||[]):[]}:{})});
           return true;
+        }
+        if(entity==='push/source' && request.method==='POST') {
+          if(!String(request.headers['content-type']||'').startsWith('application/json')){respond(response,415,{error:'unsupported_media_type'});return true;}
+          const raw=await readBody(request,1024);
+          const allowed=notificationDelivery.sourcesFor?.(owner)||[];
+          if(!enrollmentAllowed||!ledger.sourceReady||!allowed.length||!raw||
+            Object.keys(raw).sort().join(',')!=='source,transport'||
+            !['fcm','apns','wns','webpush','linux-session'].includes(raw.transport)||
+            !(raw.source==='all'||allowed.includes(raw.source))){
+            respond(response,400,{error:'invalid_notification_source'});return true;
+          }
+          const changed=await ledger.setSource(owner,sessionHash,raw.transport,raw.source);
+          respond(response,changed?200:404,changed?{source:raw.source}:{error:'notification_not_found'});return true;
         }
         if(entity==='push/current' && request.method==='GET') {
           const transport=new URL(request.url,'http://localhost').searchParams.get('transport');

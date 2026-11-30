@@ -24,6 +24,7 @@ public:
     static void cancelAcquisition();
     static void clear();
     static bool ensureReceiver();
+    static void suspendReceiver();
     [[nodiscard]] static bool ownsTray();
     static void watchTrayOwnership(QObject* context,std::function<void(bool)> changed);
     static void publishBadge(int count,qlonglong seenAt,bool authoritative);

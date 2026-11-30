@@ -14,13 +14,21 @@ export async function loadNotificationConfiguration(path,accountStore,deployment
         ||!Array.isArray(config.sources)||!Array.isArray(config.enrollment))
         throw Error('invalid_notification_config');
     const runtime=createNotificationRuntime(accountStore,{encryptionKey:Buffer.from(config.encryptionKey,'hex'),transports:config.transports});
-    const names=new Set();
+    const names=new Set(), primaryNetworks=new Set();
     const sources=config.sources.map(source=>{
-        if(!['farcaster','hypersnap'].includes(source.network)||names.has(source.network))throw Error('duplicate_notification_source');
-        names.add(source.network);
+        const provider=source.provider??null;
+        const name=source.network+':'+(provider??'legacy');
+        if(!['farcaster','hypersnap'].includes(source.network)||names.has(name)||
+            (provider!==null&&(!runtime.store.sourceReady||!['farcaster','hypersnap'].includes(provider)))||
+            (source.network==='hypersnap'&&provider==='farcaster'))throw Error('invalid_notification_source');
+        if([...names].some(n=>n.startsWith(source.network+':')&&(n.endsWith(':legacy')||provider===null)))
+            throw Error('mixed_legacy_notification_source');
+        names.add(name);
+        const primary=!primaryNetworks.has(source.network);
+        primaryNetworks.add(source.network);
         return createIndexedNotificationSource({network:source.network,
             issuer:source.network==='farcaster'?deployment.openProofIssuer:'hypersnap:native-registry',
-            origin:source.origin,apiKey:source.apiKey??''});
+            origin:source.origin,provider,primary,apiKey:source.apiKey??''});
     });
     if(new Set(config.enrollment).size!==config.enrollment.length||config.enrollment.some(t=>!['fcm','webpush','linux-session','apns','wns'].includes(t)||!runtime.transports.includes(t)))
         throw Error('invalid_notification_enrollment');
@@ -37,6 +45,7 @@ export async function loadNotificationConfiguration(path,accountStore,deployment
     const canEnroll=owner=>subjects===null||subjects.has(owner.subject);
     // Enrollment can remain disabled while testing transport credentials.
     return {runtime,sources,api:Object.freeze({store:runtime.store,canEnroll,
+        sourcesFor:owner=>sources.filter(s=>s.provider&&owner.issuer===s.issuer&&owner.subject.startsWith(s.network+':')).map(s=>s.provider),
         validateEndpoint:(transport,endpoint)=>enabled.includes(transport)&&runtime.validateEndpoint(transport,endpoint),
         sendProof:async(transport,endpoint,wake)=>{
             if(!enabled.includes(transport))return 'terminal';

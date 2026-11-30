@@ -147,3 +147,19 @@ read protection. The three edited QML files compile in an isolated Qt QML
 cache fixture; full native GUI and Windows/macOS device validation are still
 required. The desktop helper is not a Dock/taskbar application after Quit.
 There is no new server deployment or schema migration.
+
+
+### Stage 12 — Provider selection and explicit tray exit
+
+Settings groups use neutral surfaces and shared switches. Source options
+are derived from configured, authenticated-owner-compatible indexed providers.
+All is the default. Migration 022 adds subscription source mode and source
+change time, and records the provider of queued social deliveries. Identical
+canonical event IDs are deduplicated per subscription even when observed
+by both providers. The existing primary inbox badge remains independent of
+push source filtering; GenyBuzz is a Genycaster event independent of provider.
+An explicit tray Quit suspends the desktop receiver until the next GUI launch,
+without revoking the subscription or changing the saved push preference.
+Close-to-background and GUI-only Quit remain distinct. Revision 5 upgrades
+older helpers. Production migration 022 and a qualified independent Farcaster
+indexed source are required before both source choices can be offered.

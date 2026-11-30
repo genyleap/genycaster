@@ -6,14 +6,15 @@ const issuer='https://identity.test',origin='https://genycaster.xyz';
 const id='11111111-2222-4333-8444-555555555555';
 const token='A'.repeat(43),csrf='B'.repeat(43),hash=createHash('sha256').update(token).digest('hex');
 const data={transport:'fcm',endpoint:'test-opaque',kinds:['reply']};
-async function exercise(enabled,run,canEnroll) {
+async function exercise(enabled,run,canEnroll,sourceReady=false) {
     const calls=[];
     const store={
         cloudDevicesReady:()=>true,
         getSession:async h=>h===hash?{issuer,subject:'farcaster:42',csrf_token:csrf,auth_source:'device',device_key:'c'.repeat(64)}:null
     };
     const secret='C'.repeat(43);let challengeIssued=false;
-    const delivery={canEnroll,transports:['fcm'],store:{
+    const delivery={canEnroll,sourcesFor:()=>['hypersnap'],transports:['fcm'],store:{
+        sourceReady,setSource:async(o,h,t,s)=>{calls.push(['source',o.subject,h,t,s]);return true;},
         register:async(o,h,v,validate,proof)=>{
             assert.equal(validate(v.transport,v.endpoint),true);
             if(!proof)throw Error('endpoint_proof_required');
@@ -101,4 +102,16 @@ test('pilot enrollment is scoped to the authenticated principal and does not blo
         assert.deepEqual((await (await req('push/config')).json()).transports,['fcm']);
         assert.equal((await req('push/subscriptions','POST',data)).status,202);
     },owner=>owner.subject==='farcaster:42');
+});
+
+test('source mode is verified-device scoped, validated and limited to configured providers',async()=>{
+    await exercise(true,async(req,calls)=>{
+        assert.deepEqual((await (await req('push/config')).json()).sources,['hypersnap']);
+        const body={transport:'fcm',source:'hypersnap'};
+        assert.equal((await req('push/source','POST',body,{'x-genycaster-csrf':'wrong'})).status,401);
+        assert.equal((await req('push/source','POST',{...body,source:'farcaster'})).status,400);
+        assert.equal((await req('push/source','POST',{...body,subject:'hypersnap:42'})).status,400);
+        assert.deepEqual(await (await req('push/source','POST',body)).json(),{source:'hypersnap'});
+        assert.deepEqual(calls,[['source','farcaster:42',hash,'fcm','hypersnap']]);
+    },undefined,true);
 });
