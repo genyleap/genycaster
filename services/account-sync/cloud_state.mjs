@@ -630,8 +630,40 @@ export function createCloudHandler({store, issuer, fetchImpl=globalThis.fetch,
       'streak','streak/cast','streak/preferences','streak/leaderboard','profile_activity',
       'muted_profiles','sticker_packs','feedback','buzz','buzz/preferences','buzz/inbox','buzz/ack',
       'pro/wallet/challenge','pro/wallet/verify','pro/wallets',
-      'session','session/challenge','session/proof','session/device/challenge','session/device/proof','session/device/revoke','swap/quote','push/subscriptions','push/active','push/config','push/current','push/target','push/confirm'].includes(entity)) {
+      'session','session/challenge','session/proof','session/device/challenge','session/device/proof','session/device/revoke','swap/quote','push/subscriptions','push/active','push/config','push/current','push/target','push/confirm','push/session/poll'].includes(entity)) {
       respond(response,404,{error:'not_found'});return true;
+    }
+    // The independent desktop agent carries only an opaque, narrowly
+    // scoped capability; no account cookie, signer or user data is accepted.
+    if(entity==='push/session/poll') {
+      if(request.method!=='POST'){respond(response,405,{error:'method_not_allowed'});return true;}
+      if(!notificationDelivery?.transports?.includes('linux-session')||!notificationDelivery.store?.sessionPoll){
+        respond(response,503,{error:'push_not_configured'});return true;
+      }
+      if(request.headers.origin||request.headers.cookie||request.headers['sec-fetch-site']){
+        respond(response,403,{error:'origin_not_allowed'});return true;
+      }
+      const match=/^GenycasterSession ([A-Za-z0-9_-]{43})$/.exec(request.headers.authorization||'');
+      if(!match){respond(response,401,{error:'invalid_session_capability'});return true;}
+      try {
+        if(!String(request.headers['content-type']||'').startsWith('application/json')){
+          respond(response,415,{error:'unsupported_media_type'});return true;
+        }
+        const raw=await readBody(request,1024);
+        if(!raw||typeof raw!=='object'||Array.isArray(raw)||Object.keys(raw).some(k=>k!=='ack')){
+          respond(response,400,{error:'invalid_session_request'});return true;
+        }
+        const ack=raw.ack;
+        if(ack!==undefined){
+          if(!ack||Object.keys(ack).sort().join(',')!=='eventId,leaseId'||typeof ack.eventId!=='string'||ack.eventId.startsWith('prove:')){
+            respond(response,400,{error:'invalid_session_request'});return true;
+          }
+          try{wakeEnvelope(ack.leaseId,ack.eventId);}catch{respond(response,400,{error:'invalid_session_request'});return true;}
+        }
+        const result=await notificationDelivery.store.sessionPoll(match[1],ack);
+        respond(response,result?200:401,result||{error:'invalid_session_capability'});
+      }catch{respond(response,503,{error:'push_unavailable'});}
+      return true;
     }
     // Internal signed, read-only entitlement check for the separate Media
     // Gateway. The verified FID comes from that gateway's Farcaster signer

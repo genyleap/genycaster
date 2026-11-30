@@ -4,8 +4,8 @@
 #include "cloud_device_retirement.hpp"
 
 #include <QCoreApplication>
-#if defined(Q_OS_ANDROID) && defined(GENYCASTER_ANDROID_FCM)
-using genycaster::push::AndroidPushBridge;
+#if defined(GENYCASTER_NATIVE_PUSH)
+using genycaster::push::NativePushBridge;
 #endif
 #include <QDateTime>
 #include <QDebug>
@@ -180,13 +180,17 @@ OpenProofConnectionsController::OpenProofConnectionsController(QObject* parent, 
     retirementTimer->start();
     QTimer::singleShot(0,this,&OpenProofConnectionsController::flushCloudRevocations);
 #endif
-#if defined(Q_OS_WASM) || (defined(Q_OS_ANDROID) && defined(GENYCASTER_ANDROID_FCM))
+#if defined(Q_OS_WASM) || defined(GENYCASTER_NATIVE_PUSH)
     m_pushPoll.setInterval(1000);
     connect(&m_pushPoll,&QTimer::timeout,this,&OpenProofConnectionsController::pollPushOperation);
-#if defined(Q_OS_ANDROID) && defined(GENYCASTER_ANDROID_FCM)
-    m_androidPush=std::make_unique<AndroidPushBridge>([this](AndroidPushBridge::Wake reason){
+#if defined(GENYCASTER_NATIVE_PUSH)
+    m_nativePush=std::make_unique<NativePushBridge>(
+#if defined(GENYCASTER_LINUX_SESSION_PUSH)
+        m_cloudUrl,
+#endif
+        [this](NativePushBridge::Wake reason){
         if(!m_viewerFid || !m_cloudSessionVerified || !m_cloudDeviceVerified)return;
-        if(reason==AndroidPushBridge::Wake::rotation)m_pushRotationWake=true;
+        if(reason==NativePushBridge::Wake::rotation)m_pushRotationWake=true;
         if(QGuiApplication::applicationState()!=Qt::ApplicationActive)return;
         if(m_pushOperation.isEmpty()&&m_pushRotationWake){
             m_pushRotationWake=false;
@@ -200,9 +204,9 @@ OpenProofConnectionsController::OpenProofConnectionsController(QObject* parent, 
             if(state!=Qt::ApplicationActive){m_pushPoll.stop();return;}
             if(m_viewerFid && m_cloudSessionVerified && m_cloudDeviceVerified){
                 if(m_pushOperation.isEmpty())refreshPushPreferences();
-#if defined(Q_OS_ANDROID) && defined(GENYCASTER_ANDROID_FCM)
+#if defined(GENYCASTER_NATIVE_PUSH)
                 if(!m_pushOperation.isEmpty() || (m_pushPreferences.value(QStringLiteral("supported")).toBool()
-                    && (!m_androidPush || !m_androidPush->eventDriven())))
+                    && (!m_nativePush || !m_nativePush->eventDriven())))
                     if(!m_pushPoll.isActive())m_pushPoll.start();
                 pollPushOperation();
 #else
@@ -1036,11 +1040,11 @@ void OpenProofConnectionsController::restoreAccountSession()
         m_cloudSessionVerified=true;
         m_cloudDeviceVerified=data.value(QStringLiteral("auth_source")).toString()==QStringLiteral("device");
         m_cloudCsrf=csrf;
-#if defined(Q_OS_ANDROID) && defined(GENYCASTER_ANDROID_FCM)
+#if defined(GENYCASTER_NATIVE_PUSH)
         if(m_cloudDeviceVerified) {
             if(!unchanged)refreshPushPreferences();
             if(!m_pushOperation.isEmpty() || (m_pushPreferences.value(QStringLiteral("supported")).toBool()
-                    && (!m_androidPush || !m_androidPush->eventDriven())))
+                    && (!m_nativePush || !m_nativePush->eventDriven())))
                 if(!m_pushPoll.isActive())m_pushPoll.start();
             pollPushOperation();
         }
@@ -1214,9 +1218,9 @@ void OpenProofConnectionsController::pushCloudRequest(const QString& path, const
 
 void OpenProofConnectionsController::finishNativePush(const QString& error)
 {
-#if defined(Q_OS_ANDROID) && defined(GENYCASTER_ANDROID_FCM)
-    AndroidPushBridge::cancelAcquisition();
-    if(m_androidPush && m_androidPush->eventDriven())m_pushPoll.stop();
+#if defined(GENYCASTER_NATIVE_PUSH)
+    NativePushBridge::cancelAcquisition();
+    if(m_nativePush && m_nativePush->eventDriven())m_pushPoll.stop();
 #endif
     m_pushChallengeId.clear();
     m_pushPendingRegistration.fill('\0');
@@ -1225,7 +1229,7 @@ void OpenProofConnectionsController::finishNativePush(const QString& error)
     m_pushPreferences.insert(QStringLiteral("busy"),false);
     m_pushPreferences.insert(QStringLiteral("error"),error);
     emit pushPreferencesChanged();
-#if defined(Q_OS_ANDROID) && defined(GENYCASTER_ANDROID_FCM)
+#if defined(GENYCASTER_NATIVE_PUSH)
     // Drain a receipt or rotation that arrived while a request was running.
     QTimer::singleShot(0,this,[this]{
         if(m_pushOperation.isEmpty()&&m_pushRotationWake&&QGuiApplication::applicationState()==Qt::ApplicationActive){
@@ -1253,9 +1257,9 @@ void OpenProofConnectionsController::startPushOperation(const QString& action, c
     m_pushPreferences.insert(QStringLiteral("busy"),true);
     emit pushPreferencesChanged();
     if(!m_pushPoll.isActive())m_pushPoll.start();
-#elif defined(Q_OS_ANDROID) && defined(GENYCASTER_ANDROID_FCM)
+#elif defined(GENYCASTER_NATIVE_PUSH)
     if(!m_viewerFid || !m_cloudSessionVerified || !m_cloudDeviceVerified || !m_pushOperation.isEmpty())return;
-    const bool supported=AndroidPushBridge::available();
+    const bool supported=NativePushBridge::available();
     m_pushPreferences.insert(QStringLiteral("supported"),supported);
     if(!supported){m_pushPoll.stop();emit pushPreferencesChanged();return;}
     m_pushOperation=action;
@@ -1267,18 +1271,18 @@ void OpenProofConnectionsController::startPushOperation(const QString& action, c
     if(!m_pushPoll.isActive())m_pushPoll.start();
     if(action==QStringLiteral("refresh")) {
         pushCloudRequest(QStringLiteral("config"),QStringLiteral("GET"),{},[this](int status,const QJsonObject& body){
-            const bool available=status==200&&body.value(QStringLiteral("transports")).toArray().contains(QJsonValue(QStringLiteral("fcm")));
+            const bool available=status==200&&body.value(QStringLiteral("transports")).toArray().contains(QJsonValue(NativePushBridge::transport()));
             m_pushPreferences.insert(QStringLiteral("available"),available);
             if(!available){finishNativePush(QStringLiteral("unavailable"));return;}
-            pushCloudRequest(QStringLiteral("current?transport=fcm"),QStringLiteral("GET"),{},[this](int code,const QJsonObject& result){
+            pushCloudRequest(QStringLiteral("current?transport=")+NativePushBridge::transport(),QStringLiteral("GET"),{},[this](int code,const QJsonObject& result){
                 if(code!=200){finishNativePush(QStringLiteral("unavailable"));return;}
                 const auto sub=result.value(QStringLiteral("subscription")).toObject();
                 m_pushSubscriptionId=sub.value(QStringLiteral("id")).toString();
-                const auto local=AndroidPushBridge::binding();
+                const auto local=NativePushBridge::binding();
                 // A definitive server response that retired our subscription
                 // invalidates the local gate as well. Network failure alone does not.
-                if(!local.isEmpty()&&local!=m_pushSubscriptionId)AndroidPushBridge::clear();
-                const bool allowed=AndroidPushBridge::permitted();
+                if(!local.isEmpty()&&local!=m_pushSubscriptionId)NativePushBridge::clear();
+                const bool allowed=NativePushBridge::permitted();
                 const bool registered=!local.isEmpty()&&local==m_pushSubscriptionId;
                 const bool enabled=allowed&&registered;
                 m_pushPreferences.insert(QStringLiteral("registered"),registered);
@@ -1286,7 +1290,14 @@ void OpenProofConnectionsController::startPushOperation(const QString& action, c
                 m_pushPreferences.insert(QStringLiteral("permission"),allowed?QStringLiteral("granted"):QStringLiteral("default"));
                 m_pushPreferences.insert(QStringLiteral("kinds"),sub.value(QStringLiteral("kinds")).toArray().toVariantList());
                 finishNativePush();
-                if(enabled&&AndroidPushBridge::rotationPending()){
+#if defined(GENYCASTER_LINUX_SESSION_PUSH)
+                if(enabled&&!NativePushBridge::ensureReceiver()){
+                    m_pushPreferences.insert(QStringLiteral("enabled"),false);
+                    m_pushPreferences.insert(QStringLiteral("error"),QStringLiteral("unavailable"));
+                    emit pushPreferencesChanged();
+                }
+#endif
+                if(enabled&&NativePushBridge::rotationPending()){
                     QStringList selected;
                     for(const auto& item:sub.value(QStringLiteral("kinds")).toArray())selected.append(item.toString());
                     startPushOperation(QStringLiteral("preferences"),selected);
@@ -1294,7 +1305,7 @@ void OpenProofConnectionsController::startPushOperation(const QString& action, c
             });
         });
     }else if(action==QStringLiteral("disable")) {
-        AndroidPushBridge::clear();
+        NativePushBridge::clear();
         m_pushPreferences.insert(QStringLiteral("enabled"),false);
         m_pushPreferences.insert(QStringLiteral("registered"),false);
         const auto id=std::exchange(m_pushSubscriptionId,QString{});
@@ -1302,8 +1313,11 @@ void OpenProofConnectionsController::startPushOperation(const QString& action, c
         pushCloudRequest(QStringLiteral("subscriptions?id=")+id,QStringLiteral("DELETE"),{},
             [this](int status,const QJsonObject&){finishNativePush(status==200?QString{}:QStringLiteral("unavailable"));});
     }else if(action==QStringLiteral("enable")||action==QStringLiteral("preferences")) {
-        if(kinds.isEmpty()||!AndroidPushBridge::acquire(action==QStringLiteral("enable")))
+        if(kinds.isEmpty()||!NativePushBridge::acquire(action==QStringLiteral("enable")))
             finishNativePush(QStringLiteral("registration_failed"));
+#if defined(GENYCASTER_LINUX_SESSION_PUSH)
+        else QTimer::singleShot(0,this,&OpenProofConnectionsController::pollPushOperation);
+#endif
     }else finishNativePush();
 #else
     Q_UNUSED(action);
@@ -1313,7 +1327,7 @@ void OpenProofConnectionsController::startPushOperation(const QString& action, c
 
 void OpenProofConnectionsController::pollPushOperation()
 {
-#if defined(Q_OS_WASM) || (defined(Q_OS_ANDROID) && defined(GENYCASTER_ANDROID_FCM))
+#if defined(Q_OS_WASM) || defined(GENYCASTER_NATIVE_PUSH)
     if(QGuiApplication::applicationState()!=Qt::ApplicationActive){m_pushPoll.stop();return;}
 #endif
 #if defined(Q_OS_WASM)
@@ -1344,11 +1358,11 @@ void OpenProofConnectionsController::pollPushOperation()
     else m_pushPreferences.insert(QStringLiteral("error"),QStringLiteral("unavailable"));
     m_pushPreferences.insert(QStringLiteral("busy"),false);
     emit pushPreferencesChanged();
-#elif defined(Q_OS_ANDROID) && defined(GENYCASTER_ANDROID_FCM)
+#elif defined(GENYCASTER_NATIVE_PUSH)
     if(!m_viewerFid || !m_cloudSessionVerified || !m_cloudDeviceVerified){m_pushPoll.stop();return;}
     if(m_pushRequest)return;
     if(m_pushOperation.isEmpty()) {
-        const auto receipt=QJsonDocument::fromJson(AndroidPushBridge::takeActivation().toUtf8()).object();
+        const auto receipt=QJsonDocument::fromJson(NativePushBridge::takeActivation().toUtf8()).object();
         if(!receipt.isEmpty()) {
             const auto id=receipt.value(QStringLiteral("subscriptionId")).toString();
             const auto event=receipt.value(QStringLiteral("eventId")).toString();
@@ -1371,7 +1385,7 @@ void OpenProofConnectionsController::pollPushOperation()
     if(m_pushOperation!=QStringLiteral("enable")&&m_pushOperation!=QStringLiteral("preferences"))return;
     if(!m_pushChallengeId.isEmpty()){
         if(QDateTime::currentMSecsSinceEpoch()>=m_pushDeadline){finishNativePush(QStringLiteral("registration_failed"));return;}
-        const auto secret=AndroidPushBridge::takeProof(m_pushChallengeId);
+        const auto secret=NativePushBridge::takeProof(m_pushChallengeId);
         if(secret.isEmpty())return;
         const auto subscription=QJsonDocument::fromJson(m_pushPendingRegistration).object();
         const QJsonObject body{{QStringLiteral("id"),m_pushChallengeId},{QStringLiteral("secret"),secret},{QStringLiteral("subscription"),subscription}};
@@ -1380,7 +1394,7 @@ void OpenProofConnectionsController::pollPushOperation()
             [this](int status,const QJsonObject& result){finishPushRegistration(status,result);});
         return;
     }
-    const auto raw=AndroidPushBridge::takeToken();
+    const auto raw=NativePushBridge::takeToken();
     if(raw.isEmpty()){
         if(QDateTime::currentMSecsSinceEpoch()>=m_pushDeadline)finishNativePush(QStringLiteral("registration_failed"));
         return;
@@ -1392,7 +1406,7 @@ void OpenProofConnectionsController::pollPushOperation()
             m_pushPreferences.insert(QStringLiteral("permission"),QStringLiteral("denied"));
         finishNativePush(QStringLiteral("registration_failed"));return;
     }
-    const QJsonObject subscription{{QStringLiteral("transport"),QStringLiteral("fcm")},
+    const QJsonObject subscription{{QStringLiteral("transport"),NativePushBridge::transport()},
         {QStringLiteral("endpoint"),endpoint},{QStringLiteral("kinds"),QJsonArray::fromStringList(m_pushRequestedKinds)}};
     m_pushPendingRegistration=QJsonDocument(subscription).toJson(QJsonDocument::Compact);
     pushCloudRequest(QStringLiteral("subscriptions"),QStringLiteral("POST"),subscription,
@@ -1402,7 +1416,7 @@ void OpenProofConnectionsController::pollPushOperation()
 
 void OpenProofConnectionsController::finishPushRegistration(int status,const QJsonObject& result)
 {
-#if defined(Q_OS_ANDROID) && defined(GENYCASTER_ANDROID_FCM)
+#if defined(GENYCASTER_NATIVE_PUSH)
     if(status==202) {
         static const QRegularExpression uuid{QStringLiteral("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")};
         const auto id=result.value(QStringLiteral("challengeId")).toString();
@@ -1413,7 +1427,7 @@ void OpenProofConnectionsController::finishPushRegistration(int status,const QJs
         }
     }
     const auto id=result.value(QStringLiteral("id")).toString();
-    const bool bound=status==200&&!id.isEmpty()&&AndroidPushBridge::bind(id);
+    const bool bound=status==200&&!id.isEmpty()&&NativePushBridge::bind(id);
     if(bound){
         m_pushSubscriptionId=id;
         m_pushPreferences.insert(QStringLiteral("enabled"),true);
@@ -1441,9 +1455,9 @@ void OpenProofConnectionsController::clearPushPreferences()
     m_pushPreferences.clear();
 #if defined(Q_OS_WASM)
     if(m_viewerFid)EM_ASM({window.__genycasterPush?.clear();});
-#elif defined(Q_OS_ANDROID) && defined(GENYCASTER_ANDROID_FCM)
+#elif defined(GENYCASTER_NATIVE_PUSH)
     m_pushRotationWake=false;
-    if(m_viewerFid)AndroidPushBridge::clear();
+    if(m_viewerFid)NativePushBridge::clear();
 #endif
     emit pushPreferencesChanged();
 }

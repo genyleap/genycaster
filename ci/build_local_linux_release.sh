@@ -86,7 +86,7 @@ if [[ -d "$appdir" ]]; then rm -rf -- "$appdir"; fi
 mkdir -p "$appdir/usr/bin" "$appdir/usr/share/applications" \
   "$appdir/usr/share/icons/hicolor/512x512/apps" "$appdir/usr/share/doc/genycaster" \
   "$deploy_dir" "$outdir"
-cp "$build_dir/bin/Genycaster" "$appdir/usr/bin/"
+cp "$build_dir/bin/Genycaster" "$build_dir/bin/GenycasterNotify" "$appdir/usr/bin/"
 python3 ci/stage_linux_webengine.py "$appdir" --qt-root "$QT_ROOT_DIR"
 install -m 755 /usr/bin/zsync "$appdir/usr/bin/zsync"
 cp /usr/share/doc/zsync/copyright "$appdir/usr/share/doc/genycaster/zsync-copyright"

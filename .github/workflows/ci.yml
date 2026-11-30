@@ -446,7 +446,7 @@ jobs:
           set -euo pipefail
           mkdir -p dist AppDir/usr/bin AppDir/usr/share/applications \
             AppDir/usr/share/icons/hicolor/512x512/apps build/ci-linuxdeploy
-          cp build/native/bin/Genycaster AppDir/usr/bin/
+          cp build/native/bin/Genycaster build/native/bin/GenycasterNotify AppDir/usr/bin/
           # Copy Chromium's subprocess and immutable resources into the AppDir
           # before linuxdeploy so its ELF dependency walker can see them.
           python3 ci/stage_linux_webengine.py AppDir --qt-root "$QT_ROOT_DIR"

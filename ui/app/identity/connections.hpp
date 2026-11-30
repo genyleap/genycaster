@@ -29,6 +29,12 @@
 #include <memory>
 #if defined(Q_OS_ANDROID) && defined(GENYCASTER_ANDROID_FCM)
 #include "../platform/push/android_push_bridge.hpp"
+#define GENYCASTER_NATIVE_PUSH 1
+namespace genycaster::push { using NativePushBridge = AndroidPushBridge; }
+#elif defined(Q_OS_LINUX) && !defined(Q_OS_ANDROID) && defined(GENYCASTER_LINUX_SESSION_PUSH)
+#include "../platform/push/linux_push_bridge.hpp"
+#define GENYCASTER_NATIVE_PUSH 1
+namespace genycaster::push { using NativePushBridge = LinuxPushBridge; }
 #endif
 
 #include "browser_auth.hpp"
@@ -518,9 +524,9 @@ private:
     quint64 m_pushSerial{};
     QVariantMap m_pushPreferences{};
     QTimer m_pushPoll{this};
-#if defined(Q_OS_ANDROID) && defined(GENYCASTER_ANDROID_FCM)
+#if defined(GENYCASTER_NATIVE_PUSH)
     bool m_pushRotationWake{};
-    std::unique_ptr<genycaster::push::AndroidPushBridge> m_androidPush{};
+    std::unique_ptr<genycaster::push::NativePushBridge> m_nativePush{};
 #endif
     QString m_pushOperation{};
     qint64 m_pushDeadline{};

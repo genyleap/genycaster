@@ -1702,11 +1702,11 @@ int main(int argc, char* argv[])
         presentationBridge.setDesktopNotificationAvailable(desktopBackground->notificationAvailable());
         QObject::connect(&presentationBridge, &PresentationBridge::notificationActivityObserved,
             desktopBackground.get(),
-            [&presentationBridge, controller = desktopBackground.get()](qlonglong latestUnreadAt) {
+            [&presentationBridge, controller = desktopBackground.get(), &openProofConnections](qlonglong latestUnreadAt) {
                 const auto epoch = presentationBridge.notificationAccountEpoch();
                 presentationBridge.setDesktopNotificationAvailable(controller->notificationAvailable());
                 controller->observeNotificationActivity(epoch, latestUnreadAt,
-                    presentationBridge.desktopNotificationEnabled(), [&presentationBridge, epoch] {
+                    presentationBridge.desktopNotificationEnabled() && !openProofConnections.pushPreferences().value(QStringLiteral("enabled")).toBool(), [&presentationBridge, epoch] {
                         if (presentationBridge.notificationAccountEpoch() == epoch
                             && presentationBridge.desktopNotificationEnabled())
                             presentationBridge.activateNotificationInbox();

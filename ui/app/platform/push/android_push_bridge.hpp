@@ -10,6 +10,7 @@ public:
     enum class Wake { progress, rotation, activation };
     explicit AndroidPushBridge(std::function<void(Wake)> onWake);
     ~AndroidPushBridge() override;
+    [[nodiscard]] static QString transport() { return QStringLiteral("fcm"); }
     [[nodiscard]] bool eventDriven() const noexcept { return m_eventDriven; }
     [[nodiscard]] static bool available();
     [[nodiscard]] static bool permitted();

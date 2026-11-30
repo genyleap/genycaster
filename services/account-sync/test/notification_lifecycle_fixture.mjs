@@ -62,7 +62,28 @@ export async function exerciseNotificationLifecycle(pool) {
         const rotated=await ledger.register(owner,fresh,replacement,validate,newProof);
         assert.notEqual(rotated,id);assert.equal(await ledger.active(owner,fresh,id),false);
         assert.equal(await ledger.active(owner,fresh,rotated),true);
+        // A Linux agent receives only its scoped queue. It cannot consume a
+        // remote transport's lease or acknowledge another session's delivery.
+        const capability=csrf();
+        const local={transport:'linux-session',endpoint:capability,kinds:['reply']};
+        const validateLocal=(t,e)=>t==='linux-session'&&e===capability;
+        const localId=await ledger.register(owner,fresh,local,validateLocal);
+        assert.equal((await ledger.current(owner,fresh,'linux-session')).id,localId);
+        assert.equal(await ledger.sessionPoll(csrf()),null);
+        await ledger.ingest(owner,'source','3','4',[{...event,eventId:'reply:local',occurredAt:Date.now()}]);
+        const remote=await ledger.lease();assert.equal(remote.subscription_id,rotated);
+        await ledger.settle(remote,'delivered');
+        assert.equal(await ledger.lease(),null);
+        const delivery=await ledger.sessionPoll(capability);
+        assert.equal(delivery.subscriptionId,localId);
+        assert.equal(delivery.wake.eventId,'reply:local');
+        assert.deepEqual(await ledger.target(owner,fresh,localId,'reply:local'),{kind:'cast',id:event.targetId});
+        assert.deepEqual(await ledger.sessionPoll(capability,{eventId:'reply:local',leaseId:remote.lease_id}),{subscriptionId:localId,wake:null});
+        assert.deepEqual(await ledger.sessionPoll(capability,{eventId:'reply:local',leaseId:delivery.leaseId}),{subscriptionId:localId,wake:null});
+        const delivered=await pool.query('SELECT delivered_at FROM notification_deliveries WHERE subscription_id=$1 AND event_id=$2',[localId,'reply:local']);
+        assert.ok(delivered.rows[0].delivered_at);
         await account.revokeCloudDevice(owner,deviceKey);
+        assert.equal(await ledger.sessionPoll(capability),null);
         assert.equal(await ledger.active(owner,fresh,rotated),false);
         await ledger.prune();
     }finally {

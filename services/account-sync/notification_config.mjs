@@ -22,7 +22,7 @@ export async function loadNotificationConfiguration(path,accountStore,deployment
             issuer:source.network==='farcaster'?deployment.openProofIssuer:'hypersnap:native-registry',
             origin:source.origin,apiKey:source.apiKey??''});
     });
-    if(new Set(config.enrollment).size!==config.enrollment.length||config.enrollment.some(t=>!['fcm','webpush'].includes(t)||!runtime.transports.includes(t)))
+    if(new Set(config.enrollment).size!==config.enrollment.length||config.enrollment.some(t=>!['fcm','webpush','linux-session'].includes(t)||!runtime.transports.includes(t)))
         throw Error('invalid_notification_enrollment');
     const enabled=Object.freeze([...config.enrollment]);
     // Enrollment can remain disabled while testing transport credentials.

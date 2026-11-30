@@ -63,6 +63,10 @@ const digest=(transport,endpoint)=>createHash('sha256').update(JSON.stringify([
 const sha=value=>createHash('sha256').update(value).digest('hex');
 const requestDigest=sub=>sha(JSON.stringify([sub.transport,sub.endpoint,sub.kinds]));
 const proofFormat=value=>typeof value==='string'&&/^[A-Za-z0-9_-]{43}$/.test(value);
+// A local session endpoint is a randomly generated read-only capability,
+// not a network destination. There is no external token to prove.
+export const sessionCapability=value=>proofFormat(value)&&Buffer.from(value,'base64url').length===32
+    &&Buffer.from(value,'base64url').toString('base64url')===value;
 
 export function createDeliveryStore(pool,cipher,{buzzReady=false,proofReady=false}={}) {
     return {
@@ -122,7 +126,9 @@ export function createDeliveryStore(pool,cipher,{buzzReady=false,proofReady=fals
                 const previous=prior.rows[0];
                 const same=previous?.endpoint_digest===endpointDigest &&
                     cipher.decrypt(previous.endpoint_encrypted,binding({...row,id:previous.id}))===sub.endpoint;
-                if(proofReady&&(!same||proof!==undefined)) {
+                if(sub.transport==='linux-session'&&(!sessionCapability(sub.endpoint)||proof!==undefined))
+                    throw Error('invalid_subscription');
+                if(proofReady&&sub.transport!=='linux-session'&&(!same||proof!==undefined)) {
                     if(!proof||!proofFormat(proof.secret))throw Error('endpoint_proof_required');
                     wakeEnvelope(proof.id);
                     const consumed=await client.query(`DELETE FROM notification_endpoint_proofs
@@ -219,9 +225,37 @@ export function createDeliveryStore(pool,cipher,{buzzReady=false,proofReady=fals
             await pool.query("DELETE FROM notification_events e WHERE (issuer,subject,event_id) IN (SELECT issuer,subject,event_id FROM notification_events WHERE created_at<now()-interval '7 days' LIMIT 256)");
             await pool.query("UPDATE notification_deliveries SET terminal_at=now(),lease_id=NULL,lease_until=NULL WHERE (subscription_id,event_id) IN (SELECT d.subscription_id,d.event_id FROM notification_deliveries d JOIN notification_events e ON e.issuer=d.issuer AND e.subject=d.subject AND e.event_id=d.event_id WHERE d.delivered_at IS NULL AND d.terminal_at IS NULL AND (d.lease_until IS NULL OR d.lease_until<now()) AND (d.attempts>=8 OR e.occurred_at<=now()-interval '5 minutes') LIMIT 256)");
         },
-        async lease() {
+        async sessionPoll(capability,ack=null) {
+            if(!sessionCapability(capability))return null;
+            const key=digest('linux-session',capability);
+            const active=await pool.query(`SELECT n.id FROM notification_subscriptions n JOIN account_sessions s
+                ON s.token_hash=n.session_hash AND s.issuer=n.issuer AND s.subject=n.subject
+                WHERE n.transport='linux-session' AND n.endpoint_digest=$1 AND s.expires_at>now()`,[key]);
+            if(active.rowCount!==1)return null;
+            const subscription=active.rows[0].id;
+            if(ack){
+                // A lease receipt authorizes only this subscription's delivery.
+                await pool.query(`UPDATE notification_deliveries d SET delivered_at=now(),lease_id=NULL,lease_until=NULL
+                    FROM notification_subscriptions n JOIN account_sessions s
+                    ON s.token_hash=n.session_hash AND s.issuer=n.issuer AND s.subject=n.subject
+                    WHERE d.subscription_id=n.id AND n.id=$1 AND n.endpoint_digest=$2
+                    AND s.expires_at>now() AND d.event_id=$3 AND d.lease_id=$4
+                    AND d.lease_until>now() AND d.delivered_at IS NULL AND d.terminal_at IS NULL`,
+                    [subscription,key,ack.eventId,ack.leaseId]);
+            }
+            const lease=await this.lease(subscription);
+            if(!lease)return {subscriptionId:subscription,wake:null};
+            // Reuse the same current-consent/category/age checks as outbound transports.
+            const destination=await this.destination(lease);
+            if(!destination||destination.transport!=='linux-session'||destination.endpoint!==capability){
+                await this.settle(lease,'terminal');
+                return {subscriptionId:subscription,wake:null};
+            }
+            return {subscriptionId:subscription,wake:wakeEnvelope(subscription,lease.event_id),leaseId:lease.lease_id};
+        },
+        async lease(sessionId=null) {
             const id=randomUUID();
-            const r=await pool.query("WITH candidate AS (SELECT d.subscription_id,d.event_id FROM notification_deliveries d JOIN notification_subscriptions n ON n.id=d.subscription_id AND n.issuer=d.issuer AND n.subject=d.subject JOIN account_sessions s ON s.token_hash=n.session_hash AND s.issuer=n.issuer AND s.subject=n.subject JOIN notification_events e ON e.issuer=d.issuer AND e.subject=d.subject AND e.event_id=d.event_id WHERE e.occurred_at>now()-interval '5 minutes' AND d.delivered_at IS NULL AND d.terminal_at IS NULL AND d.attempts<8 AND d.next_attempt_at<=now() AND (d.lease_until IS NULL OR d.lease_until<now()) AND s.expires_at>now() ORDER BY d.next_attempt_at LIMIT 1 FOR UPDATE OF d SKIP LOCKED) UPDATE notification_deliveries d SET lease_id=$1,lease_until=now()+interval '60 seconds',attempts=d.attempts+1 FROM candidate c WHERE d.subscription_id=c.subscription_id AND d.event_id=c.event_id RETURNING d.subscription_id,d.event_id,d.attempts,d.lease_id",[id]);
+            const r=await pool.query("WITH candidate AS (SELECT d.subscription_id,d.event_id FROM notification_deliveries d JOIN notification_subscriptions n ON n.id=d.subscription_id AND n.issuer=d.issuer AND n.subject=d.subject JOIN account_sessions s ON s.token_hash=n.session_hash AND s.issuer=n.issuer AND s.subject=n.subject JOIN notification_events e ON e.issuer=d.issuer AND e.subject=d.subject AND e.event_id=d.event_id WHERE (($2::uuid IS NULL AND n.transport<>'linux-session') OR ($2::uuid IS NOT NULL AND n.transport='linux-session' AND n.id=$2)) AND e.occurred_at>now()-interval '5 minutes' AND d.delivered_at IS NULL AND d.terminal_at IS NULL AND d.attempts<8 AND d.next_attempt_at<=now() AND (d.lease_until IS NULL OR d.lease_until<now()) AND s.expires_at>now() ORDER BY d.next_attempt_at LIMIT 1 FOR UPDATE OF d SKIP LOCKED) UPDATE notification_deliveries d SET lease_id=$1,lease_until=now()+interval '60 seconds',attempts=d.attempts+1 FROM candidate c WHERE d.subscription_id=c.subscription_id AND d.event_id=c.event_id RETURNING d.subscription_id,d.event_id,d.attempts,d.lease_id",[id,sessionId]);
             return r.rows[0]||null;
         },
         async destination(lease) {

@@ -1,0 +1,30 @@
+#pragma once
+#include <QObject>
+#include <QUrl>
+#include <functional>
+#include <QString>
+
+namespace genycaster::push {
+class LinuxPushBridge final : public QObject {
+public:
+    enum class Wake { progress,rotation,activation };
+    explicit LinuxPushBridge(const QUrl& origin,std::function<void(Wake)> wake);
+    ~LinuxPushBridge() override;
+    [[nodiscard]] static QString transport() { return QStringLiteral("linux-session"); }
+    [[nodiscard]] bool eventDriven() const noexcept { return m_eventDriven; }
+    [[nodiscard]] static bool available();
+    [[nodiscard]] static bool permitted();
+    [[nodiscard]] static bool rotationPending() { return false; }
+    [[nodiscard]] static QString binding();
+    [[nodiscard]] static bool acquire(bool);
+    [[nodiscard]] static QString takeToken();
+    [[nodiscard]] static QString takeProof(const QString&) { return {}; }
+    [[nodiscard]] static QString takeActivation();
+    [[nodiscard]] static bool bind(const QString&);
+    static void cancelAcquisition();
+    static void clear();
+    static bool ensureReceiver();
+private:
+    bool m_eventDriven{};
+};
+}

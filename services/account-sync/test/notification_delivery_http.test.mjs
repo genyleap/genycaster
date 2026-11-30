@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createHash} from 'node:crypto';
+import {createHash,randomBytes} from 'node:crypto';
 import {createAccountApi} from '../server.mjs';
 const issuer='https://identity.test',origin='https://genycaster.xyz';
 const id='11111111-2222-4333-8444-555555555555';
@@ -59,4 +59,31 @@ test('push HTTP resolves owner only from device cookie, requires CSRF and same o
         assert.deepEqual(await (await req('push/subscriptions?id='+id,'DELETE')).json(),{revoked:true});
         assert.deepEqual(calls,[['register','farcaster:42',hash],['active','farcaster:42',hash],['revoke','farcaster:42',hash]]);
     });
+});
+
+
+test('local agent capability is isolated from ordinary account APIs and checks lease receipts',async()=>{
+    const capability=randomBytes(32).toString('base64url');
+    const calls=[];
+    const delivery={transports:['linux-session'],validateEndpoint:()=>false,store:{
+        sessionPoll:async(value,ack)=>{calls.push(ack);return value===capability?{subscriptionId:id,wake:null}:null;}
+    }};
+    const server=createAccountApi({catalogUrl:issuer+'/catalog',issuer,store:{getSession:async()=>null},publicOrigin:origin,
+        notificationDelivery:delivery,fetchImpl:async()=>new Response('{}',{status:401})});
+    await new Promise(r=>server.listen(0,'127.0.0.1',r));
+    const request=(path,body={},headers={})=>fetch('http://127.0.0.1:'+server.address().port+'/api/v1/cloud/'+path,{
+        method:'POST',headers:{authorization:'GenycasterSession '+capability,'content-type':'application/json',...headers},body:JSON.stringify(body)
+    });
+    try{
+        assert.equal((await request('push/session/poll',{}, {cookie:'account=bad'})).status,403);
+        assert.equal((await request('push/session/poll',{}, {origin})).status,403);
+        assert.equal((await request('push/session/poll',{ack:{eventId:'prove:secret',leaseId:id}})).status,400);
+        assert.equal((await request('push/session/poll',{subject:'farcaster:42'})).status,400);
+        assert.equal((await request('push/session/poll',{}, {authorization:'Bearer '+capability})).status,401);
+        assert.equal((await request('push/subscriptions',data)).status,401);
+        assert.deepEqual(await (await request('push/session/poll')).json(),{subscriptionId:id,wake:null});
+        assert.equal((await request('push/session/poll',{}, {authorization:'GenycasterSession '+'A'.repeat(43)})).status,401);
+        assert.deepEqual(await (await request('push/session/poll',{ack:{eventId:'social:1',leaseId:id}})).json(),{subscriptionId:id,wake:null});
+        assert.equal(calls.length,3);
+    }finally{await new Promise(r=>server.close(r));}
 });

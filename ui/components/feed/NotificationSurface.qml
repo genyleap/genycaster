@@ -662,7 +662,7 @@ Item {
         }
 
         RowLayout {
-            visible: root.authenticated && root.desktopAlertsAvailable
+            visible: root.authenticated && root.desktopAlertsAvailable && root.pushPreferences.enabled !== true
             Layout.fillWidth: true
             Layout.leftMargin: root.gutter
             Layout.rightMargin: root.gutter

@@ -1,17 +1,20 @@
 // Explicitly configured server-side notification composition.
 import {setTimeout as delay} from 'node:timers/promises';
 import {createFcmAdapter,createApnsAdapter,createWebPushAdapter,createWnsAdapter} from './notification_transports.mjs';
-import {dispatchOne} from './notification_delivery.mjs';
+import {dispatchOne,sessionCapability} from './notification_delivery.mjs';
 
 export function createNotificationRuntime(accountStore,{encryptionKey,transports}={}) {
     if(!Buffer.isBuffer(encryptionKey)||encryptionKey.length!==32||
         !transports||typeof transports!=='object'||Array.isArray(transports))
         throw Error('invalid_notification_configuration');
-    const factories={fcm:createFcmAdapter,apns:createApnsAdapter,webpush:createWebPushAdapter,wns:createWnsAdapter};
+    const factories={fcm:createFcmAdapter,apns:createApnsAdapter,webpush:createWebPushAdapter,wns:createWnsAdapter,'linux-session':options=>{
+        if(!options||Object.keys(options).length)throw Error('invalid_session_transport_config');
+        return {validate:sessionCapability};
+    }};
     const adapters=Object.create(null),senders=Object.create(null);
     for(const [name,options] of Object.entries(transports)) {
         if(!Object.hasOwn(factories,name))throw Error('unsupported_notification_transport');
-        adapters[name]=factories[name](options);senders[name]=adapters[name].send;
+        adapters[name]=factories[name](options);if(adapters[name].send)senders[name]=adapters[name].send;
     }
     if(!Object.keys(adapters).length)throw Error('notification_transports_required');
     const store=accountStore?.createNotificationDelivery?.(encryptionKey);
