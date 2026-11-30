@@ -406,6 +406,11 @@ def main() -> None:
     assert "genycaster_ios_setup_boost_headers()" in root_cmake
     ios_package = Path("properties/iOS/Configure.cmake").read_text(encoding="utf-8")
     assert 'include("${CMAKE_CURRENT_LIST_DIR}/FFmpeg.cmake")' in ios_package
+    assert 'include("${CMAKE_CURRENT_LIST_DIR}/AppIcon.cmake")' in ios_package
+    assert ios_package.index("AppIcon.cmake") < ios_package.index("FFmpeg.cmake")
+    icon_cmake = Path("properties/iOS/AppIcon.cmake").read_text(encoding="utf-8")
+    assert "actool" in icon_cmake and "--output-partial-info-plist" in icon_cmake
+    assert "install_app_icon.py" in icon_cmake and "POST_BUILD" in icon_cmake
     assert "<key>UILaunchScreen</key><dict/>" in ios_package
     assert '<key>UILaunchStoryboardName</key>' in ios_package
     assert 'include("${CMAKE_CURRENT_LIST_DIR}/SimulatorEntitlements.cmake")' in ios_package

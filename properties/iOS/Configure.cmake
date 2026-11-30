@@ -8,9 +8,11 @@ set_target_properties(genycaster PROPERTIES
     XCODE_ATTRIBUTE_ASSETCATALOG_COMPILER_APPICON_NAME "AppIcon")
 
 set(_genycasterIOSCatalog "${CMAKE_SOURCE_DIR}/properties/iOS/Assets.xcassets")
-target_sources(genycaster PRIVATE "${_genycasterIOSCatalog}")
-set_source_files_properties("${_genycasterIOSCatalog}"
-    PROPERTIES MACOSX_PACKAGE_LOCATION "Resources")
+if(NOT CMAKE_GENERATOR MATCHES "^Ninja( Multi-Config)?$")
+    target_sources(genycaster PRIVATE "${_genycasterIOSCatalog}")
+    set_source_files_properties("${_genycasterIOSCatalog}"
+        PROPERTIES MACOSX_PACKAGE_LOCATION "Resources")
+endif()
 unset(_genycasterIOSCatalog)
 
 # The isolated wallet approval WebView stays in-process on mobile.
@@ -55,4 +57,5 @@ set_target_properties(genycaster PROPERTIES
     MACOSX_BUNDLE_INFO_PLIST "${CMAKE_CURRENT_BINARY_DIR}/GenycasterMobileInfo.plist.in")
 
 include("${CMAKE_CURRENT_LIST_DIR}/SimulatorEntitlements.cmake")
+include("${CMAKE_CURRENT_LIST_DIR}/AppIcon.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/FFmpeg.cmake")

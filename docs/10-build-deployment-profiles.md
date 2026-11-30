@@ -92,6 +92,8 @@ launch configuration exists, avoiding legacy iPhone viewport letterboxing.
 Ninja simulator builds also embed XML and DER simulated entitlements in the
 executable, using only the app's own Keychain group. These are not device
 provisioning entitlements. Physical device signing remains profile-managed.
+Ninja compiles AppIcon with Apple actool and merges the generated icon metadata
+into the bundle before framework/app signing. No manually generated icons are required.
 No host FFmpeg installation is used. Device distribution
 still requires signing the embedded frameworks and the application bundle.
 
@@ -120,7 +122,7 @@ Info.plist and executable, then use Xcode's simulator tools:
 `xcrun simctl launch booted com.genyleap.genycaster`.
 The simulator runtime must match the app architecture. Device installation
 requires valid signing and provisioning; the unsigned CI archive is not
-installable. Asset catalog compilation, signing, and on-device launch still
+installable. Native asset catalog output, signing, and on-device launch still
 require native qualification; a successful Ninja configure/build alone does
 not establish those results.
 
