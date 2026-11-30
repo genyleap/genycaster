@@ -390,13 +390,20 @@ def main() -> None:
         assert {"type": "notEquals", "lhs": "$env{GENYCASTER_QT_MACOS_ROOT}", "rhs": ""} in conditions
         if name.startswith("ios-"):
             suffix = "DEVICE" if name == "ios-device" else "SIMULATOR"
-            for env_name in (f"GENYCASTER_QT_IOS_{suffix}_ROOT", f"GENYCASTER_OPENSSL_IOS_{suffix}_ROOT"):
+            for env_name in (f"GENYCASTER_QT_IOS_{suffix}_ROOT",):
                 assert {"type": "notEquals", "lhs": f"$env{{{env_name}}}", "rhs": ""} in conditions
     assert configure["ios-device"]["toolchainFile"] != configure["ios-simulator"]["toolchainFile"]
-    assert configure["ios-device"]["cacheVariables"]["OPENSSL_ROOT_DIR"] != configure["ios-simulator"]["cacheVariables"]["OPENSSL_ROOT_DIR"]
+    for name in ("ios-device", "ios-simulator"):
+        assert "OPENSSL_ROOT_DIR" not in configure[name]["cacheVariables"]
+        assert not any("GENYCASTER_OPENSSL_" in c.get("lhs", "") for c in configure[name]["condition"]["conditions"])
     ios_platform = Path("cmake/platform/iOS/configure.cmake").read_text(encoding="utf-8")
     assert "CMAKE_TRY_COMPILE_TARGET_TYPE EXECUTABLE" in ios_platform
-    assert "LINK_LIBRARIES OpenSSL::Crypto" in ios_platform
+    assert "LINK_LIBRARIES OpenSSL::Crypto OpenSSL::SSL" in ios_platform
+    assert "genycaster_ios_provision_openssl(_root)" in ios_platform
+    assert "EXPECTED_HASH" in ios_platform and "TLS_VERIFY ON" in ios_platform
+    assert "SDKROOT=" in ios_platform and "-isysroot" in ios_platform
+    assert "add_library(OpenSSL::Crypto STATIC IMPORTED GLOBAL)" in ios_platform
+    assert "genycaster_ios_setup_boost_headers()" in root_cmake
     assert "name: NixOS" in workflow
     assert "GenyCaster-linux-arm64" in workflow
     assert "GenyCaster-windows-arm64" in workflow

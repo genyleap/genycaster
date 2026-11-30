@@ -1515,30 +1515,6 @@ jobs:
           arch: ios
           modules: qtmultimedia
           cache: true
-      - name: Build pinned static OpenSSL for iOS arm64
-        shell: bash
-        run: |
-          set -euo pipefail
-          version=3.5.9
-          url="https://github.com/openssl/openssl/releases/download/openssl-${version}/openssl-${version}.tar.gz"
-          mkdir -p build/ios-openssl
-          curl --fail --location --retry 3 --silent --show-error "${url}" -o build/ios-openssl/openssl.tar.gz
-          curl --fail --location --retry 3 --silent --show-error "${url}.sha256" -o build/ios-openssl/openssl.tar.gz.sha256
-          expected="$(awk 'NR==1 {print $1}' build/ios-openssl/openssl.tar.gz.sha256)"
-          [[ "$expected" =~ ^[0-9a-fA-F]{64}$ ]]
-          echo "$expected  build/ios-openssl/openssl.tar.gz" | shasum -a 256 -c
-          tar -xzf build/ios-openssl/openssl.tar.gz -C build/ios-openssl
-          export CROSS_TOP="$(xcode-select -p)/Platforms/iPhoneOS.platform/Developer"
-          export CROSS_SDK="$(xcrun --sdk iphoneos --show-sdk-version)"
-          export CC="$(xcrun --find clang)"
-          export CFLAGS="-arch arm64 -mios-version-min=18.0"
-          (
-            cd "build/ios-openssl/openssl-${version}"
-            ./Configure ios64-cross no-shared no-tests --prefix="$GITHUB_WORKSPACE/build/ios-openssl/install"
-            make -j 3
-            make install_sw
-          )
-          test -s build/ios-openssl/install/lib/libcrypto.a
       - name: Compile and inspect unsigned iOS device bundle
         shell: bash
         env:
@@ -1556,7 +1532,6 @@ jobs:
             -DCMAKE_OSX_ARCHITECTURES=arm64 \
             -DCMAKE_OSX_DEPLOYMENT_TARGET=18.0 \
             -DCMAKE_XCODE_ATTRIBUTE_CODE_SIGNING_ALLOWED=NO \
-            "-DOPENSSL_ROOT_DIR=$PWD/build/ios-openssl/install" \
             -DFARCASTER_ENABLE_MINIAPPS=ON \
             -DFARCASTER_ENABLE_BROWSER_WALLET_BRIDGE=ON \
             -DFARCASTER_BUILD_TESTS=OFF \

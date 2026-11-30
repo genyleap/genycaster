@@ -537,7 +537,9 @@ set_tests_properties(ui.openproof_connections PROPERTIES TIMEOUT 10
 
 # Explicit opt-in: run against a real OS-backed keychain, never production keys.
 if(NOT EMSCRIPTEN AND NOT ANDROID AND TARGET farcaster_platform_signer)
-    find_package(OpenSSL 3 REQUIRED COMPONENTS Crypto)
+    if(NOT TARGET OpenSSL::Crypto)
+        find_package(OpenSSL 3 REQUIRED COMPONENTS Crypto)
+    endif()
     add_executable(genycaster_secure_vault_tests secure_vault_tests.cpp)
     target_link_libraries(genycaster_secure_vault_tests PRIVATE
         Qt6::Core farcaster::platform_signer OpenSSL::Crypto)

@@ -65,7 +65,7 @@ include(Sanitizers)
 # Keep the flag opt-in on Android; explicit cache overrides are respected for
 # developers intentionally cross-compiling device tests.
 set(_farcasterBuildTestsDefault ON)
-if(ANDROID)
+if(ANDROID OR IOS)
     set(_farcasterBuildTestsDefault OFF)
 endif()
 option(FARCASTER_BUILD_TESTS "Build unit, contract, integration and architecture tests"
@@ -436,8 +436,14 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 if(ANDROID)
     genycaster_android_apply_toolchain_options()
-elseif(IOS AND FARCASTER_ENABLE_PROTOCOL_SIGNING)
-    genycaster_ios_validate_crypto()
+elseif(IOS)
+    if(FARCASTER_ENABLE_PROTOCOL_SIGNING OR FARCASTER_ENABLE_COMPATIBILITY_PROVIDERS
+       OR FARCASTER_ENABLE_BROWSER_WALLET_AUTHORIZER OR FARCASTER_ENABLE_BROWSER_WALLET_BRIDGE)
+        genycaster_ios_validate_crypto()
+    endif()
+    if(FARCASTER_BUILD_UI)
+        genycaster_ios_setup_boost_headers()
+    endif()
 endif()
 
 include(CTest)

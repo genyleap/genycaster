@@ -30,7 +30,9 @@ set(_farcasterSecureSignerVaultBackend "unavailable")
 if(APPLE)
     # Security.framework is shared by macOS and iOS. Keep the Apple path free of
     # Qt so the headless secure-signer profile remains useful as well.
-    find_package(OpenSSL 3 REQUIRED COMPONENTS Crypto)
+    if(NOT TARGET OpenSSL::Crypto)
+        find_package(OpenSSL 3 REQUIRED COMPONENTS Crypto)
+    endif()
     find_library(FARCASTER_SECURITY_FRAMEWORK Security REQUIRED)
     find_library(FARCASTER_COREFOUNDATION_FRAMEWORK CoreFoundation REQUIRED)
     target_sources(farcaster_platform_signer
