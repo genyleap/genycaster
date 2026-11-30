@@ -50,16 +50,13 @@ unchanged.
 
 For the optional local Apple presets, install Ninja and LLVM (for example
 `brew install ninja llvm`), select the installed Xcode, and export the paths to
-your own Qt SDK and target-specific dependencies:
+your own Qt SDK:
 
 ```sh
 export GENYCASTER_LLVM_ROOT="$(brew --prefix llvm)"
 export GENYCASTER_QT_MACOS_ROOT="$HOME/Qt/6.12.1/macos"
 export GENYCASTER_QT_IOS_DEVICE_ROOT="$HOME/Qt/6.12.1/ios"
 export GENYCASTER_QT_IOS_SIMULATOR_ROOT="$HOME/Qt/6.12.1/ios_simulator"
-# Set these to separate prebuilt OpenSSL 3 static prefixes for each target:
-export GENYCASTER_OPENSSL_IOS_DEVICE_ROOT="/path/to/ios-arm64-openssl"
-export GENYCASTER_OPENSSL_IOS_SIMULATOR_ROOT="/path/to/ios-simulator-openssl"
 ```
 
 The presets are opt-in: they are enabled only when their required environment
@@ -72,10 +69,14 @@ selection of the imported preset. The native Qt Creator iOS kit still uses
 Xcode and is not made Ninja-compatible by importing presets.
 
 Adjust Qt paths to the actual installation (the host Qt tools must match the
-target Qt version). For iOS, each OpenSSL prefix must contain target headers
-and a static libcrypto.a for that specific SDK and CPU. Configuration links a
-small executable without running it, to reject a wrong target archive.
-macOS OpenSSL and iOS device OpenSSL are not valid simulator substitutes.
+target Qt version). On the first iOS configure, CMake automatically downloads
+SHA-256-pinned OpenSSL 3.5.9 and builds static libraries with the selected Apple
+SDK and architecture. The build directory caches completed dependencies by SDK,
+architecture, compiler and deployment target. Configure again reuses the cache.
+An optional complete OPENSSL_ROOT_DIR override remains supported; incomplete
+legacy paths fall back to the private cache. A link probe rejects a wrong target
+archive. Boost headers are discovered or fetched automatically; host binaries
+are never linked. macOS OpenSSL is not a valid iOS substitute.
 
 ```sh
 cmake --preset macos-arm64
@@ -90,8 +91,7 @@ cmake --build --preset ios-simulator
 
 The simulator preset defaults to x86_64, as documented for Qt 6.12's official
 simulator SDK. For an arm64 simulator Qt build use
-`cmake --preset ios-simulator -DCMAKE_OSX_ARCHITECTURES=arm64` with matching
-OpenSSL and a fresh build tree. Choose the architecture from the actual Qt
+`cmake --preset ios-simulator -DCMAKE_OSX_ARCHITECTURES=arm64` with a fresh build tree (OpenSSL is selected automatically). Choose the architecture from the actual Qt
 libraries, not the host CPU alone. A generator, compiler, SDK or architecture
 change requires a fresh binary directory; do not reuse an Xcode cache.
 
