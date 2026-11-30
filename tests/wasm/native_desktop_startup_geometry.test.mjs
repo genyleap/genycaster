@@ -64,7 +64,7 @@ test("iOS expands the native scene without hiding system chrome", () => {
 
 test("only iOS requests maximized expanded client area by default", () => {
     const expression = extract("    visibility: ", "\n    color:");
-    const flagExpression = extract("    flags: ", "\n    visibility:");
+    const flagExpression = extract("    flags: ", "\n    // AutomaticVisibility");
     const flags = new Function("Qt", "return (" + flagExpression + ")");
     const Window = { Maximized: 4, AutomaticVisibility: 1 };
     const visibility = new Function("Qt", "Window", "return (" + expression + ")");
@@ -74,4 +74,8 @@ test("only iOS requests maximized expanded client area by default", () => {
         assert.equal(visibility({ platform: { os } }, Window),
             os === "ios" ? Window.Maximized : Window.AutomaticVisibility);
     }
+});
+
+test("the root explicitly requests visibility even with AutomaticVisibility", () => {
+    assert.match(qml, /^    visible: true$/m);
 });

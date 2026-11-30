@@ -34,6 +34,9 @@ ApplicationWindow {
     // ApplicationWindow owns the safe-area padding for its contentItem.
     // UIKit remains responsible for iPadOS scene size and multitasking.
     flags: Qt.platform.os === "ios" ? Qt.Window | Qt.ExpandedClientAreaHint : Qt.Window
+    // AutomaticVisibility selects the platform window state, but does not
+    // replace the explicit visible request during QML construction.
+    visible: true
     visibility: Qt.platform.os === "ios" ? Window.Maximized : Window.AutomaticVisibility
     color: Theme.background
     title: qsTrId("genycaster.app.genycaster")
