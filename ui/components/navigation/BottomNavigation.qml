@@ -31,11 +31,13 @@ Item {
     // Six destinations need compact glyph slots on phones. The selected
     // label is an enhancement reserved for wide handsets.
     readonly property bool smallHandset: width < 390
-    // Use Qt's logical viewport and actual gesture inset, not physical
-    // framebuffer pixels (720px on the emulator is usually 360dp).
+    // ApplicationWindow already insets its contentItem on iOS. Use only
+    // the remaining item-local safe area there; a window-level inset would
+    // count the home-indicator region twice. Preserve other platform policy.
     readonly property real gestureInset: Math.max(0,
         root.SafeArea.margins.bottom,
-        root.Window.window ? root.Window.window.SafeArea.margins.bottom : 0)
+        Qt.platform.os !== "ios" && root.Window.window
+            ? root.Window.window.SafeArea.margins.bottom : 0)
     readonly property bool showSelectedLabel: width >= 450
     // The footer owns touch targets only: no full-width painted backdrop.
     // Page content keeps its bottom reservation so lists never end beneath
@@ -52,8 +54,11 @@ Item {
     signal profileRequested()
     signal routeRequested(string route)
 
+    // iOS dock row has 8dp above and below the capsule, in addition to
+    // any unconsumed safe area. Keep the existing touch targets and artwork.
     implicitHeight: (Qt.platform.os === "android"
                      ? (root.smallHandset ? 70 : 74)
+                     : Qt.platform.os === "ios" ? (root.smallHandset ? 66 : 72)
                      : (root.smallHandset ? 80 : 88)) + root.gestureInset
     clip: false
 

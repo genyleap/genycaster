@@ -52,22 +52,26 @@ test("Android and browser keep their previous platform-controlled viewport", () 
     assert.match(qml, /minimumHeight: nativeDesktop \? 640 : 0/);
 });
 
-test("iOS requests fullscreen in the native scene rather than a fixed phone rectangle", () => {
+test("iOS expands the native scene without hiding system chrome", () => {
     const Qt = { platform: { os: "ios" } };
     for (const [width, height] of [[402, 874], [820, 1180], [1180, 820]]) {
         assert.equal(initialWidth(false, { width }, Qt), width);
         assert.equal(initialHeight(false, { height }, Qt), height);
     }
-    assert.match(qml, /visibility: Qt\.platform\.os === "ios" \? Window\.FullScreen : Window\.AutomaticVisibility/);
+    assert.match(qml, /visibility: Qt\.platform\.os === "ios" \? Window\.Maximized : Window\.AutomaticVisibility/);
     assert.doesNotMatch(qml, /onWidthChanged\s*:|onHeightChanged\s*:/);
 });
 
-test("only iOS requests fullscreen by default", () => {
+test("only iOS requests maximized expanded client area by default", () => {
     const expression = extract("    visibility: ", "\n    color:");
-    const Window = { FullScreen: 5, AutomaticVisibility: 1 };
+    const flagExpression = extract("    flags: ", "\n    visibility:");
+    const flags = new Function("Qt", "return (" + flagExpression + ")");
+    const Window = { Maximized: 4, AutomaticVisibility: 1 };
     const visibility = new Function("Qt", "Window", "return (" + expression + ")");
     for (const os of ["ios", "android", "osx", "windows", "linux", "wasm"]) {
+        assert.equal(flags({ platform: { os }, Window: 1, ExpandedClientAreaHint: 0x00400000 }),
+            os === "ios" ? 0x00400001 : 1);
         assert.equal(visibility({ platform: { os } }, Window),
-            os === "ios" ? Window.FullScreen : Window.AutomaticVisibility);
+            os === "ios" ? Window.Maximized : Window.AutomaticVisibility);
     }
 });

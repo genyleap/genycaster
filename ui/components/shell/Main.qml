@@ -29,10 +29,12 @@ ApplicationWindow {
     // software keyboard can reduce mobile and browser viewports below 640dp.
     minimumWidth: nativeDesktop ? 360 : 0
     minimumHeight: nativeDesktop ? 640 : 0
-    // Prefer an immersive native iOS window at startup. UIKit still owns
-    // the containing scene on iPadOS; retain adaptive layout and the
-    // ApplicationWindow safe-area padding when the system resizes it.
-    visibility: Qt.platform.os === "ios" ? Window.FullScreen : Window.AutomaticVisibility
+    // On iOS FullScreen explicitly hides the native status bar. Request
+    // the full scene client area instead, keeping the native system chrome.
+    // ApplicationWindow owns the safe-area padding for its contentItem.
+    // UIKit remains responsible for iPadOS scene size and multitasking.
+    flags: Qt.platform.os === "ios" ? Qt.Window | Qt.ExpandedClientAreaHint : Qt.Window
+    visibility: Qt.platform.os === "ios" ? Window.Maximized : Window.AutomaticVisibility
     color: Theme.background
     title: qsTrId("genycaster.app.genycaster")
     font.family: Theme.fontFamily
