@@ -9,7 +9,12 @@ if(TARGET Qt6::QFFmpegMediaPlugin)
             message(FATAL_ERROR "Qt iOS FFmpeg plugin requires its deployed XCFrameworks")
         endif()
         set(_genyFFmpegEmbedScript "${CMAKE_CURRENT_LIST_DIR}/embed_ffmpeg.py")
-        set_property(TARGET genycaster APPEND PROPERTY BUILD_RPATH "@executable_path/Frameworks")
+        # Qt's FFmpeg install names may already contain Frameworks/.
+        # Support both layouts without embedding host SDK search paths.
+        set_target_properties(genycaster PROPERTIES
+            BUILD_WITH_INSTALL_RPATH TRUE
+            INSTALL_RPATH "@executable_path;@executable_path/Frameworks"
+            INSTALL_RPATH_USE_LINK_PATH FALSE)
         set_property(TARGET genycaster APPEND PROPERTY LINK_DEPENDS "${_genyFFmpegEmbedScript}")
         add_custom_command(TARGET genycaster POST_BUILD
             COMMAND "${Python3_EXECUTABLE}" "${_genyFFmpegEmbedScript}"

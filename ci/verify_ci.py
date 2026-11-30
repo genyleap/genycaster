@@ -410,6 +410,9 @@ def main() -> None:
     assert "qt6_add_ios_ffmpeg_libraries(genycaster)" in ios_ffmpeg
     assert "XCODE_EMBED_FRAMEWORKS" in ios_ffmpeg
     assert "POST_BUILD" in ios_ffmpeg and "TARGET_BUNDLE_DIR:genycaster" in ios_ffmpeg
+    assert "BUILD_WITH_INSTALL_RPATH TRUE" in ios_ffmpeg
+    assert 'INSTALL_RPATH "@executable_path;@executable_path/Frameworks"' in ios_ffmpeg
+    assert "INSTALL_RPATH_USE_LINK_PATH FALSE" in ios_ffmpeg
     transport_cmake = Path("src/transport/CMakeLists.txt").read_text(encoding="utf-8")
     assert "if(FARCASTER_ENABLE_HYPERSNAP_PROVIDER AND NOT EMSCRIPTEN AND NOT ANDROID AND NOT IOS)" in transport_cmake
     assert "add_subdirectory(qt_network)" in transport_cmake

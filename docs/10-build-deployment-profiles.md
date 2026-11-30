@@ -83,7 +83,9 @@ not built for iOS; no libcurl installation is required.
 For Qt Multimedia builds with the FFmpeg plugin, the executable links the Qt SDK's
 five FFmpeg XCFrameworks using Qt's own CMake helper. With Ninja, an explicit
 post-link step embeds only the iOS device or simulator slice selected by the
-XCFramework manifest. No host FFmpeg installation is used. Device distribution
+XCFramework manifest. The executable uses bundle-relative runpaths for both
+Qt FFmpeg install-name layouts, without automatically generated SDK build-tree
+paths. No host FFmpeg installation is used. Device distribution
 still requires signing the embedded frameworks and the application bundle.
 
 ```sh
