@@ -18,7 +18,7 @@ PLATFORM = frozenset(("libc.so", "libm.so", "libdl.so", "liblog.so",
     "libmediandk.so", "libvulkan.so", "libnativewindow.so", "libcamera2ndk.so",
     "libsync.so", "libbinder_ndk.so"))
 PRIVATE_PREFIXES = ("_ZN", "_ZT", "av_", "avcodec_", "avformat_", "avutil_",
-    "sws_", "swr_", "SSL_", "OPENSSL_", "CRYPTO_", "EVP_")
+    "sws_", "swr_", "BN_", "SSL_", "OPENSSL_", "CRYPTO_", "EVP_")
 
 def readelf(tool, path, *args):
     return subprocess.check_output([str(tool), *args, str(path)], text=True, timeout=30)
@@ -46,6 +46,22 @@ def dynamic(tool, path):
     needed = re.findall(r"\(NEEDED\).*?\[(.*?)\]", output)
     soname = re.findall(r"\(SONAME\).*?\[(.*?)\]", output)
     return needed, soname[0] if soname else path.name
+
+def audit_ffmpeg_openssl(tool, candidate, libs):
+    """Check versioned imports and direct TLS dependencies against the selected prefix."""
+    needed, _ = dynamic(tool, candidate)
+    allowed = ("libcrypto_3.so", "libssl_3.so")
+    exports = set().union(*(symbols(tool, libs / name)[0] for name in allowed))
+    _, imports = symbols(tool, candidate)
+    crypto = {name for name in imports if "@OPENSSL_" in name or
+              name.split("@")[0].startswith(("BN_", "SSL_", "OPENSSL_", "CRYPTO_", "EVP_"))}
+    missing = crypto - exports
+    foreign = [name for name in needed if name.startswith(("libcrypto", "libssl"))
+               and name not in allowed]
+    if missing or foreign:
+        raise ValueError(f"FFmpeg/OpenSSL ABI mismatch: {candidate.name}: "
+                         f"unresolved={sorted(missing)} foreign={foreign}")
+
 
 def build_id(tool, path):
     match = re.search(r"Build ID:\s*([a-fA-F0-9]+)", readelf(tool, path, "-n"))

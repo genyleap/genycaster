@@ -326,13 +326,30 @@ OpenSSL 3.5.9 or newer when building its native Qt Android client; do not use
 Homebrew/macOS OpenSSL, a host `Boost_DIR`, or an unversioned system Android
 `libcrypto.so`. The Android job in `.github/workflows/ci.yml` downloads
 the pinned OpenSSL 3.5.9 source and its SHA-256 checksum, cross-compiles
-against NDK 27/API 28, packages `libcrypto_3.so` and `libssl_3.so`,
+against the pinned NDK 30/API 28, packages `libcrypto_3.so` and `libssl_3.so`,
 verifies AArch64 ELF headers and dependencies, and deploys them through
 `QT_ANDROID_EXTRA_LIBS`. This is part of the authoritative CI build;
 there is no separate project-maintained OpenSSL bootstrap script.
 `GENYCASTER_ANDROID_OPENSSL_ROOT` remains an optional input for local
 Android cross-builds that already have a correctly prepared target OpenSSL
 prefix. The required package is assembled automatically by GitHub Actions.
+
+For a local Qt 6.12.1 Android kit, the vendor FFmpeg libraries may import a
+different OpenSSL symbol version even when both renamed TLS libraries load.
+A startup failure such as `libavformat.so: cannot locate symbol BN_free`
+requires rebuilding FFmpeg against the exact target OpenSSL prefix, not
+renaming or patching ELF files. Use the existing
+`ci/build_android_ffmpeg_16k.sh` from the repository root with
+`GENYCASTER_LOCAL_FFMPEG_REBUILD=1`, `QT_ROOT_DIR` pointing to the Android
+kit, `ANDROID_NDK_ROOT` pointing to its matching NDK, `ANDROID_API=28`,
+`GITHUB_WORKSPACE` pointing to the checkout, and `RUNNER_TEMP` pointing to
+a new retained working directory. The script expects OpenSSL under
+`build/android-deps`. It validates SONAME, 16 KiB alignment and versioned
+OpenSSL imports before replacing FFmpeg, and stores the original SDK
+libraries in the work directory's `genycaster-ffmpeg-16k/original-sdk`.
+Reconfigure the same Android kit and rebuild/repackage the APK. The
+script does not change the desktop Qt kit. Local macOS execution still
+requires device verification.
 
 ### Android test configuration
 

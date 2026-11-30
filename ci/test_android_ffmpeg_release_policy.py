@@ -7,6 +7,8 @@ import struct
 import subprocess
 import tempfile
 import unittest
+from unittest.mock import patch
+from ci.audit_android_native_linkage import audit_ffmpeg_openssl
 
 from ci.verify_platform_package import validate_android_elf_alignment
 
@@ -14,6 +16,44 @@ ROOT = Path(__file__).resolve().parent.parent
 
 
 class AndroidFFmpegReleasePolicyTests(unittest.TestCase):
+    def test_ffmpeg_rejects_mismatched_versioned_bn_free(self):
+        def fake_symbols(tool, path):
+            if path.name == "libavformat.so":
+                return set(), {"BN_free@OPENSSL_3.0.0"}
+            if path.name == "libcrypto_3.so":
+                return {"BN_free", "BN_free@OPENSSL_3.0.0_3"}, set()
+            return set(), set()
+
+        with patch("ci.audit_android_native_linkage.symbols", side_effect=fake_symbols), \
+             patch("ci.audit_android_native_linkage.dynamic", return_value=(["libcrypto_3.so"], "libavformat.so")):
+            with self.assertRaisesRegex(ValueError, "BN_free@OPENSSL_3.0.0"):
+                audit_ffmpeg_openssl("readelf", Path("libavformat.so"), Path("ssl"))
+
+        def compatible(tool, path):
+            if path.name == "libavformat.so":
+                return set(), {"BN_free@OPENSSL_3.0.0_3"}
+            return fake_symbols(tool, path)
+
+        with patch("ci.audit_android_native_linkage.symbols", side_effect=compatible), \
+             patch("ci.audit_android_native_linkage.dynamic", return_value=(["libcrypto_3.so"], "libavformat.so")):
+            audit_ffmpeg_openssl("readelf", Path("libavformat.so"), Path("ssl"))
+        with patch("ci.audit_android_native_linkage.symbols", side_effect=compatible), \
+             patch("ci.audit_android_native_linkage.dynamic", return_value=(["libcrypto.so.3"], "libavformat.so")):
+            with self.assertRaisesRegex(ValueError, "foreign"):
+                audit_ffmpeg_openssl("readelf", Path("libavformat.so"), Path("ssl"))
+
+    def test_local_rebuild_script_is_portable_and_explicit(self):
+        script = ROOT / "ci/build_android_ffmpeg_16k.sh"
+        result = subprocess.run(["bash", "-n", str(script)], capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        source = script.read_text()
+        self.assertIn("Darwin) host_tag=darwin-x86_64", source)
+        self.assertIn("GENYCASTER_LOCAL_FFMPEG_REBUILD", source)
+        self.assertIn("original-sdk", source)
+        self.assertNotIn("mapfile -t", source)
+        self.assertNotIn("realpath -e", source)
+        self.assertIn("audit_ffmpeg_openssl", source)
+
     def test_actual_release_validator_rejects_incongruent_pt_load(self):
         blob = bytearray(160)
         blob[:6] = b"\x7fELF\x02\x01"
