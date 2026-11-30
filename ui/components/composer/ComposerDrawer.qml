@@ -21,6 +21,7 @@ GenyDrawer {
         : (root.compact ? mobilePlainEditor : visualEditor.formattingEditor)
     property string mentionQuery: ""
     property bool mentionApplying: false
+    property bool mentionDismissed: false
     property int mentionIndex: 0
 
     function mobileDocumentText() {
@@ -47,8 +48,14 @@ GenyDrawer {
         if (mentionPopup) mentionPopup.close()
         presentationBridge.clearMentionSuggestions()
     }
+    function dismissMentionLookup() {
+        // Keyboard dismissal may leave Qt focus and caret intact. Do not
+        // reopen from subsequent geometry/cursor notifications alone.
+        root.mentionDismissed = true
+        root.clearMentionLookup()
+    }
     function updateMentionLookup() {
-        if (root.mentionApplying) return
+        if (root.mentionApplying || root.mentionDismissed) return
         const token = root.currentMentionToken()
         if (!token || !token.query.length) {
             if (root.mentionQuery.length || mentionPopup.opened) root.clearMentionLookup()
@@ -83,7 +90,11 @@ GenyDrawer {
     function handleMentionKey(event) {
         if (!mentionPopup.opened) return false
         const count = presentationBridge.mentionSuggestions.length
-        if (event.key === Qt.Key_Escape) { root.clearMentionLookup(); return true }
+        if (event.key === Qt.Key_Escape || event.key === Qt.Key_Back) {
+            root.dismissMentionLookup()
+            if (root.compact && Qt.inputMethod.visible) Qt.inputMethod.hide()
+            return true
+        }
         if (event.key === Qt.Key_Down && count) {
             root.mentionIndex = (root.mentionIndex + 1) % count
             return true
@@ -98,14 +109,20 @@ GenyDrawer {
         }
         return false
     }
-    onMentionEditorChanged: root.clearMentionLookup()
+    onMentionEditorChanged: {
+        root.mentionDismissed = false
+        root.clearMentionLookup()
+    }
     Connections {
         target: presentationBridge
         function onAuthenticationStateChanged() { root.clearMentionLookup() }
     }
     Connections {
         target: root.mentionEditor
-        function onTextChanged() { root.updateMentionLookup() }
+        function onTextChanged() {
+            if (!root.mentionApplying) root.mentionDismissed = false
+            root.updateMentionLookup()
+        }
         function onCursorPositionChanged() { root.updateMentionLookup() }
         function onEditingFocusChanged() {
             if (root.mentionEditor && root.mentionEditor.editingFocus) root.updateMentionLookup()
@@ -170,7 +187,11 @@ GenyDrawer {
         ? Math.min(4096, Math.max(1024, Number(
             root.proEntitlements.limits?.cast_characters || 4096)))
         : 1024
-    readonly property int authoredCharacters: ProCastPolicy.characterCount(richComposer.safeText)
+    // Count the visible mobile draft, not the asynchronously serialized
+    // protocol text (which also omits resolved mention labels).
+    readonly property int authoredCharacters: ProCastPolicy.characterCount(
+        root.compact && root.editorMode === "visual" ? mobilePlainEditor.text
+        : richComposer.safeText)
     readonly property bool withinAccountCharacterLimit: authoredCharacters <= maxComposerCharacters
     readonly property int maxMediaUploads: verifiedGenyPro
         ? Math.min(4, Math.max(1, Number(
@@ -408,8 +429,22 @@ GenyDrawer {
         })
     }
     onKeyboardVisibleChanged: {
-        if (root.keyboardVisible && root.focusedComposerEditor)
+        if (!root.keyboardVisible && root.compact && root.opened) {
+            root.dismissMentionLookup()
+            root.commitMobileInput()
+        } else if (root.keyboardVisible && root.focusedComposerEditor) {
             root.ensureEditorVisible(root.focusedComposerEditor)
+        }
+    }
+    Connections {
+        target: Qt.inputMethod
+        function onVisibleChanged() {
+            if (!root.opened || !root.compact) return
+            if (!Qt.inputMethod.visible) {
+                root.dismissMentionLookup()
+                root.commitMobileInput()
+            }
+        }
     }
     function openLinkFromSelection() {
         const editor = visualEditor.formattingEditor
@@ -498,6 +533,8 @@ GenyDrawer {
         if (presentationBridge.writeBusy || presentationBridge.writePhase === "queued")
             return
         root.closeComposerPopups()
+        mobileInputCommit.stop()
+        if (root.compact && root.editorMode === "visual") Qt.inputMethod.reset()
         root.clearPendingMediaQueue()
         if (mediaUpload.busy)
             mediaUpload.cancel()
@@ -524,6 +561,8 @@ GenyDrawer {
         if (root.compact) {
             mobilePlainEditor.resetSelection()
             mobilePlainEditor.clear()
+            mobileInputCommit.stop()
+            root.dismissMentionLookup()
             mobilePlainEditor.focusEditing()
         }
     }
@@ -800,16 +839,18 @@ GenyDrawer {
         }
     }
 
+    function commitMobileInput() {
+        if (!root.opened || !root.compact || root.editorMode !== "visual"
+                || mobilePlainEditor.preeditText.length !== 0) return
+        mobileInputCommit.stop()
+        if (root.mobileDocumentText() !== mobilePlainEditor.text)
+            richComposer.setBlockPlainEditorText(0, mobilePlainEditor.text)
+    }
     Timer {
         id: mobileInputCommit
         interval: 110
         repeat: false
-        onTriggered: {
-            if (root.opened && root.compact && root.editorMode === "visual"
-                    && mobilePlainEditor.preeditText.length === 0
-                    && root.mobileDocumentText() !== mobilePlainEditor.text)
-                richComposer.setBlockPlainEditorText(0, mobilePlainEditor.text)
-        }
+        onTriggered: root.commitMobileInput()
     }
 
     Connections {
@@ -833,6 +874,7 @@ GenyDrawer {
     }
 
     onOpened: {
+        root.mentionDismissed = false
         richComposer.setComposerActive(true)
         // Reused Drawer scroll position must not hide the next reply target.
         if (composerScroll.contentItem)
@@ -937,6 +979,7 @@ GenyDrawer {
         root.focusedComposerEditor = null
         channelPicker.close()
         initialComposerFocus.stop()
+        mobileInputCommit.stop()
         root.closeComposerPopups()
         root.initialAction = ""
         root.clearPendingMediaQueue()
@@ -1768,7 +1811,10 @@ GenyDrawer {
         enabled: root.opened && !emojiPicker.opened && !stickerPicker.opened
                  && !channelPicker.opened && !topicPicker.opened
                  && !clearContentConfirmation.opened
-        onActivated: root.close()
+        onActivated: {
+            if (mentionPopup.opened) root.dismissMentionLookup()
+            else root.close()
+        }
     }
     Shortcut { sequence: "Ctrl+Return"; enabled: root.opened && !emojiPicker.opened && !stickerPicker.opened; onActivated: root.publishCurrent() }
     Shortcut { sequence: "Meta+Return"; enabled: root.opened && !emojiPicker.opened && !stickerPicker.opened; onActivated: root.publishCurrent() }
@@ -2338,6 +2384,7 @@ GenyDrawer {
                         onEditingFocusChanged: {
                             if (editingFocus)
                                 root.ensureEditorVisible(mobilePlainEditor)
+                            else root.commitMobileInput()
                         }
                         onCursorRectangleChanged: {
                             if (editingFocus)
@@ -2933,7 +2980,8 @@ GenyDrawer {
                     iconGlyph: Theme.iconTrash
                     text: qsTrId("genycaster.composer.clear_content")
                     enabled: !presentationBridge.writeBusy &&
-                             (richComposer.safeText.length > 0
+                             (root.hasLiveEditorText() || richComposer.safeText.length > 0
+                              || richComposer.mentionFids.length > 0
                               || richComposer.protocolEmbeds.length > 0
                               || threadTailModel.count > 0
                               || root.selectedParentUrl.length > 0)
