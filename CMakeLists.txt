@@ -10,6 +10,12 @@ if(CMAKE_GENERATOR STREQUAL "Xcode")
         "Use a fresh build directory when changing generators.")
 endif()
 
+# Explicit target selection for a Qt Creator custom device kit.
+option(GENYCASTER_LOCAL_IOS_DEVICE "Resolve the local physical iOS SDK before project()" OFF)
+if(GENYCASTER_LOCAL_IOS_DEVICE)
+    include("${CMAKE_CURRENT_LIST_DIR}/cmake/platform/iOS/select-local-device.cmake")
+endif()
+
 project(Genycaster
     VERSION 1.1.0
     DESCRIPTION "GenyCaster is a native, high-performance decentralized social client with Modern C++ and Qt."

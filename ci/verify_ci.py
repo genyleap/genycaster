@@ -401,6 +401,10 @@ def main() -> None:
     assert 'Qt6MultimediaConfig.cmake' in local_toolchain
     assert 'set(CMAKE_SYSTEM_NAME iOS' in local_toolchain
     assert 'set(Qt6_DIR' in local_toolchain
+    assert root_cmake.index('if(GENYCASTER_LOCAL_IOS_DEVICE)') < root_cmake.index('project(Genycaster')
+    assert 'select-local-device.cmake' in root_cmake
+    assert 'CACHE STRING "Target Qt prefix" FORCE' in local_toolchain
+    assert 'CACHE FILEPATH "Target Qt qmake" FORCE' in local_toolchain
     for name in ("ios-device", "ios-simulator"):
         assert "OPENSSL_ROOT_DIR" not in configure[name]["cacheVariables"]
         assert not any("GENYCASTER_OPENSSL_" in c.get("lhs", "") for c in configure[name]["condition"]["conditions"])

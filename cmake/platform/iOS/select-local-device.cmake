@@ -1,0 +1,13 @@
+# A signing team alone is not a target selector.
+if(NOT CMAKE_HOST_SYSTEM_NAME STREQUAL "Darwin")
+    message(FATAL_ERROR "GENYCASTER_LOCAL_IOS_DEVICE requires a macOS host.")
+endif()
+set(_genyLocalDeviceToolchain "${CMAKE_CURRENT_LIST_DIR}/local-device-toolchain.cmake")
+if(CMAKE_TOOLCHAIN_FILE AND NOT CMAKE_TOOLCHAIN_FILE STREQUAL _genyLocalDeviceToolchain)
+    message(FATAL_ERROR "GENYCASTER_LOCAL_IOS_DEVICE cannot replace another toolchain. Use a fresh iOS build directory.")
+endif()
+if(CMAKE_SYSTEM_NAME AND NOT CMAKE_SYSTEM_NAME STREQUAL "iOS")
+    message(FATAL_ERROR "The current build tree targets ${CMAKE_SYSTEM_NAME}, not iOS. Use a fresh build directory.")
+endif()
+set(CMAKE_TOOLCHAIN_FILE "${_genyLocalDeviceToolchain}" CACHE FILEPATH "Local iOS toolchain" FORCE)
+unset(_genyLocalDeviceToolchain)

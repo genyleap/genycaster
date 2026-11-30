@@ -344,8 +344,11 @@ GenyDrawer {
     contentPadding: 0
     // Qt Drawer anchors against the overlay and maps parent coordinates.
     // An inset host can move the footer below the visible window.
-    parent: (root.compact || Qt.platform.os === "ios") && root.Overlay.overlay
-            ? root.Overlay.overlay : root.hostItem
+    // Resolve the overlay from the stable host, never from this popup:
+    // Popup.Overlay.overlay depends on its own parent/window association.
+    readonly property Item composerOverlayHost: root.hostItem ? root.hostItem.Overlay.overlay : null
+    parent: (root.compact || Qt.platform.os === "ios") && root.composerOverlayHost
+            ? root.composerOverlayHost : root.hostItem
     topPadding: root.compact ? root.topSafeInset : sheetTopInset
     bottomPadding: root.compact ? Math.max(root.bottomSafeInset, root.keyboardBottomInset)
                    : (parent ? parent.SafeArea.margins.bottom : 0)

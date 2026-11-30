@@ -112,6 +112,12 @@ For a standard local Qt installation, `cmake --preset ios-device-local` and
 `cmake --build --preset ios-device-local` automatically locate the device SDK,
 matching host tools and Homebrew LLVM. Use a fresh preset build directory;
 setting a development team on a macOS kit does not make it an iOS kit.
+For Qt Creator custom device kits, set `GENYCASTER_LOCAL_IOS_DEVICE:BOOL=ON`
+in the initial CMake configuration, with Ninja or Ninja Multi-Config and a
+fresh build directory. Do not add this option to a macOS or simulator kit.
+The explicit switch selects the same local toolchain before `project()` even
+if Qt Creator passes empty Qt prefix and qmake cache values. A development
+team is signing metadata, not a target selector.
 For a nonstandard Qt installation, set `GENYCASTER_QT_IOS_DEVICE_ROOT`.
 The local preset does not select a signing identity or provisioning profile.
 

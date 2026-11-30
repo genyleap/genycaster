@@ -3,7 +3,9 @@ import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 const qml=readFileSync(new URL("../../ui/components/composer/ComposerDrawer.qml",import.meta.url),"utf8");
 test("compact composer and Drawer positioner use the same overlay",()=>{
-  assert.match(qml,/parent: \(root.compact \|\| Qt.platform.os === "ios"\) && root.Overlay.overlay\s*\? root.Overlay.overlay : root.hostItem/);
+  assert.match(qml,/readonly property Item composerOverlayHost: root.hostItem \? root.hostItem.Overlay.overlay : null/);
+  assert.match(qml,/parent: \(root.compact \|\| Qt.platform.os === "ios"\) && root.composerOverlayHost\s*\? root.composerOverlayHost : root.hostItem/);
+  assert.doesNotMatch(qml,/parent: [^\n]*root\.Overlay\.overlay/);
   assert.match(qml,/height: parent \? \(root.compact \? parent.height/);
   assert.match(qml,/topPadding: root.compact \? root.topSafeInset/);
   assert.match(qml,/bottomPadding: root.compact \? Math.max\(root.bottomSafeInset, root.keyboardBottomInset\)/);
