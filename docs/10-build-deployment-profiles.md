@@ -119,7 +119,16 @@ The explicit switch selects the same local toolchain before `project()` even
 if Qt Creator passes empty Qt prefix and qmake cache values. A development
 team is signing metadata, not a target selector.
 For a nonstandard Qt installation, set `GENYCASTER_QT_IOS_DEVICE_ROOT`.
-The local preset does not select a signing identity or provisioning profile.
+Local device builds sign with a valid Apple Development identity in the local
+Keychain and a matching non-expired development profile from the Xcode profile
+cache. The existing kit development team is honored. Set
+`GENYCASTER_IOS_DEVELOPMENT_TEAM`, `GENYCASTER_IOS_DEVICE_UDID` or
+`GENYCASTER_IOS_PROVISIONING_PROFILE` only to disambiguate local credentials.
+If no suitable profile exists, use Xcode automatic signing once for the same
+bundle ID and registered device; the build never creates or revokes account
+credentials. Nested frameworks are signed before the application, after all
+bundle resources are installed. An unsigned CI build remains supported via
+`GENYCASTER_IOS_SIGN_DEVICE=OFF`.
 
 The simulator preset defaults to x86_64, as documented for Qt 6.12's official
 simulator SDK. For an arm64 simulator Qt build use

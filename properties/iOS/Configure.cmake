@@ -59,3 +59,5 @@ set_target_properties(genycaster PROPERTIES
 include("${CMAKE_CURRENT_LIST_DIR}/SimulatorEntitlements.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/AppIcon.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/FFmpeg.cmake")
+
+include("${CMAKE_CURRENT_LIST_DIR}/DeviceSigning.cmake")

@@ -420,6 +420,11 @@ def main() -> None:
     assert 'include("${CMAKE_CURRENT_LIST_DIR}/FFmpeg.cmake")' in ios_package
     assert 'include("${CMAKE_CURRENT_LIST_DIR}/AppIcon.cmake")' in ios_package
     assert ios_package.index("AppIcon.cmake") < ios_package.index("FFmpeg.cmake")
+    assert ios_package.index("FFmpeg.cmake") < ios_package.index("DeviceSigning.cmake")
+    device_sign = Path("properties/iOS/DeviceSigning.cmake").read_text(encoding="utf-8")
+    assert "GENYCASTER_IOS_SIGN_DEVICE" in device_sign and "POST_BUILD" in device_sign
+    assert "CMAKE_XCODE_ATTRIBUTE_CODE_SIGNING_ALLOWED" in device_sign
+    assert "genycaster_ios_device_sign ALL" in device_sign
     icon_cmake = Path("properties/iOS/AppIcon.cmake").read_text(encoding="utf-8")
     assert "actool" in icon_cmake and "--output-partial-info-plist" in icon_cmake
     assert "install_app_icon.py" in icon_cmake and "POST_BUILD" in icon_cmake
