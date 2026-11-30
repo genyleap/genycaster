@@ -264,6 +264,7 @@ public:
     [[nodiscard]] QString notificationsErrorText() const;
     [[nodiscard]] bool notificationsHasMore() const noexcept;
     [[nodiscard]] int notificationUnreadCount() const noexcept;
+    [[nodiscard]] qlonglong notificationSeenAtMs() const noexcept { return m_notificationSeenAtMs; }
     [[nodiscard]] bool hasUnreadNotifications() const noexcept;
     [[nodiscard]] bool desktopNotificationAvailable() const noexcept { return m_desktopNotificationAvailable; }
     [[nodiscard]] bool desktopNotificationEnabled() const;

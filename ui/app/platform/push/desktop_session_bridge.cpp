@@ -6,6 +6,8 @@
 #include <QSystemTrayIcon>
 #endif
 #include <QFileSystemWatcher>
+#include <QDateTime>
+#include <algorithm>
 #include <QProcess>
 #include <QLockFile>
 #include <QRandomGenerator>
@@ -17,6 +19,7 @@ namespace {
 QUrl configuredOrigin;
 QString pendingCapability;
 QString tokenResult;
+QString mainPresenceNonce;
 QString helperPath()
 {
     return QDir(QCoreApplication::applicationDirPath()).filePath(QStringLiteral(
@@ -46,10 +49,23 @@ QString capability()
 DesktopSessionBridge::DesktopSessionBridge(const QUrl& origin,std::function<void(Wake)> wake)
 {
     configuredOrigin=origin.adjusted(QUrl::RemovePath|QUrl::RemoveQuery|QUrl::RemoveFragment);
+    mainPresenceNonce=capability();
     auto* watcher=new QFileSystemWatcher(this);
     const auto dir=session::directory();
     if(!dir.isEmpty())m_eventDriven=watcher->addPath(dir);
     connect(watcher,&QFileSystemWatcher::directoryChanged,this,[wake=std::move(wake)]{
+        const auto quit=session::read(QStringLiteral("quit-request"));
+        if(!quit.isEmpty()){
+            session::remove(QStringLiteral("quit-request"));
+            const auto issued=quit.value(QStringLiteral("issuedAt")).toInteger(-1);
+            const auto now=QDateTime::currentMSecsSinceEpoch();
+            if(quit.value(QStringLiteral("subscriptionId")).toString()==binding()&&
+                !binding().isEmpty()&&quit.value(QStringLiteral("pid")).toInteger(-1)==QCoreApplication::applicationPid()&&
+                quit.value(QStringLiteral("nonce")).toString()==mainPresenceNonce&&issued>0&&issued<=now&&now-issued<=10000){
+                QCoreApplication::quit();
+                return;
+            }
+        }
         if(wake&&QFileInfo::exists(session::path(QStringLiteral("activation"))))wake(Wake::activation);
     });
 }
@@ -87,7 +103,8 @@ bool DesktopSessionBridge::bind(const QString& id)
 {
     if(pendingCapability.isEmpty()||!subscriptionId(id.toStdString()))return false;
     const QJsonObject state{{QStringLiteral("id"),id},{QStringLiteral("origin"),configuredOrigin.toString()},
-        {QStringLiteral("capability"),pendingCapability},{QStringLiteral("launcher"),launcher()}};
+        {QStringLiteral("capability"),pendingCapability},{QStringLiteral("launcher"),launcher()},
+        {QStringLiteral("receiverRevision"),2}};
     const auto previous=session::read(QStringLiteral("binding"));
     if(!session::valid(state)||!session::write(QStringLiteral("binding"),state))return false;
     // A replaced binding must launch a successor even while the old agent
@@ -99,6 +116,15 @@ bool DesktopSessionBridge::bind(const QString& id)
 bool DesktopSessionBridge::ensureReceiver()
 {
     if(binding().isEmpty()||!available())return false;
+    // A newly installed receiver must replace a still-running older binary.
+    auto state=session::read(QStringLiteral("binding"));
+    if(state.value(QStringLiteral("receiverRevision")).toInt()!=2||
+       state.value(QStringLiteral("launcher")).toString()!=launcher()){
+        state.insert(QStringLiteral("receiverRevision"),2);
+        state.insert(QStringLiteral("launcher"),launcher());
+        if(!session::write(QStringLiteral("binding"),state))return false;
+        return QProcess::startDetached(helperPath(),{});
+    }
     // Avoid spawning a redundant agent on every foreground refresh.
     // The agent itself still owns the real lock.
     QLockFile lock(session::path(QStringLiteral("receiver.lock")));
@@ -118,7 +144,53 @@ void DesktopSessionBridge::clear()
     session::remove(QStringLiteral("binding"));
     session::remove(QStringLiteral("activation"));
     session::remove(QStringLiteral("last-event"));
+    session::remove(QStringLiteral("badge"));
+    session::remove(QStringLiteral("quit-request"));
 }
+bool DesktopSessionBridge::ownsTray()
+{
+#if defined(Q_OS_MACOS) || defined(Q_OS_WIN)
+    if(binding().isEmpty())return false;
+    QLockFile lock(session::path(QStringLiteral("receiver.lock")));
+    qint64 pid{};QString host,app;
+    return lock.getLockInfo(&pid,&host,&app)&&session::processAlive(pid);
+#else
+    return false; // Linux companion uses D-Bus, not a status item.
+#endif
+}
+
+void DesktopSessionBridge::watchTrayOwnership(QObject* context,std::function<void(bool)> changed)
+{
+#if defined(Q_OS_MACOS) || defined(Q_OS_WIN)
+    if(!context||!changed)return;
+    auto* watcher=new QFileSystemWatcher(context);
+    const auto dir=session::directory();
+    if(!dir.isEmpty())watcher->addPath(dir);
+    QObject::connect(watcher,&QFileSystemWatcher::directoryChanged,context,[changed]{
+        changed(ownsTray());
+    });
+    changed(ownsTray());
+#else
+    Q_UNUSED(context);Q_UNUSED(changed);
+#endif
+}
+void DesktopSessionBridge::publishBadge(int count,qlonglong seenAt,bool authoritative)
+{
+    const auto id=binding();
+    if(id.isEmpty()||seenAt<0)return;
+    count=std::clamp(count,0,100);
+    const auto prior=session::read(QStringLiteral("badge"));
+    if(!authoritative&&prior.value(QStringLiteral("subscriptionId")).toString()==id&&
+       prior.value(QStringLiteral("count")).toInt(-1)==count&&
+       prior.value(QStringLiteral("seenAt")).toInteger(-1)==seenAt&&
+       prior.value(QStringLiteral("pid")).toInteger(-1)==QCoreApplication::applicationPid()&&
+       prior.value(QStringLiteral("nonce")).toString()==mainPresenceNonce)return;
+    static_cast<void>(session::write(QStringLiteral("badge"),QJsonObject{
+        {QStringLiteral("subscriptionId"),id},{QStringLiteral("count"),count},
+        {QStringLiteral("seenAt"),seenAt},{QStringLiteral("observedAt"),QDateTime::currentMSecsSinceEpoch()},
+        {QStringLiteral("pid"),QCoreApplication::applicationPid()},{QStringLiteral("nonce"),mainPresenceNonce}}));
+}
+
 QString DesktopSessionBridge::takeActivation()
 {
     const auto receipt=session::read(QStringLiteral("activation"));

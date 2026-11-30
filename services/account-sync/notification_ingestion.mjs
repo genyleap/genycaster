@@ -82,7 +82,7 @@ export function createIndexedNotificationSource({network,issuer,origin,apiKey=''
             const viewer=owner.subject?.split(':')[1];
             if(owner.issuer!==issuer||owner.subject!==network+':'+viewer||!fid(viewer))throw Error('notification_source_principal');
             const time=now(),cutoff=time-300000,seen=new Set(),events=new Map();
-            let cursor=null,covered=false;
+            let cursor=null,covered=false,badgeTimes=[];
             for(let page=0;page<5;page++){
                 const url=new URL('/v2/farcaster/notifications',base);
                 url.searchParams.set('fid',viewer);url.searchParams.set('limit','100');
@@ -91,6 +91,7 @@ export function createIndexedNotificationSource({network,issuer,origin,apiKey=''
                 const r=await fetchImpl(url,{redirect:'error',signal:signal?AbortSignal.any([signal,timeout]):timeout,
                     headers:{accept:'application/json',...(apiKey?{'x-api-key':apiKey}:{})}});
                 const normalized=normalizeIndexedNotifications(await boundedJson(r),viewer,time);
+                if(page===0)badgeTimes=normalized.events.map(e=>e.occurredAt);
                 for(const e of normalized.events)if(e.occurredAt>cutoff)events.set(e.eventId,e);
                 if(!normalized.cursor||normalized.oldest<=cutoff){covered=true;break;}
                 if(seen.has(normalized.cursor))throw Error('notification_source_cursor_loop');
@@ -99,7 +100,7 @@ export function createIndexedNotificationSource({network,issuer,origin,apiKey=''
             // Never acknowledge an incomplete fresh window as fully reconciled.
             // A saturated source still yields bounded best-effort wakes; next
             // cycle rescans the window, with ledger deduplication.
-            return {events:[...events.values()].sort((a,b)=>b.occurredAt-a.occurredAt),covered};
+            return {events:[...events.values()].sort((a,b)=>b.occurredAt-a.occurredAt),covered,badgeTimes};
         }};
 }
 
@@ -123,7 +124,11 @@ export async function runNotificationIngestion(store,sources,{signal,onMetric=()
                             if(signal.aborted)return;
                             const events=result.events.filter(e=>e.occurredAt>now()-300000 && e.occurredAt>=Number(owner.first_subscribed_ms));
                             let committed=0,complete=true;
-                            const next=result.covered?String(now()):owner.cursor;
+                            // The cursor is local CAS state, not a provider continuation. Preserve
+                            // the same first-page badge window as the client (up to 100).
+                            const next=result.covered?(Array.isArray(result.badgeTimes)
+                                ?JSON.stringify({v:1,at:now(),times:result.badgeTimes.slice(0,100)})
+                                :String(now())):owner.cursor;
                             for(let i=0;i<Math.max(1,events.length)&&!signal.aborted;i+=100) {
                                 const rows=events.slice(i,i+100);
                                 const cursor=i+100>=events.length?next:owner.cursor;

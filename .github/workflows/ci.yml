@@ -177,7 +177,7 @@ jobs:
           for migration in 001_bookmarks 002_cloud_state 003_profile_extras 004_account_sessions 014_genybuzz 017_cloud_device_credentials 018_cloud_device_revocation 019_notification_delivery 020_notification_endpoint_proof 021_native_notification_proof; do
             psql -v ON_ERROR_STOP=1 -f "services/account-sync/migrations/${migration}.sql"
           done
-          psql -v ON_ERROR_STOP=1 -c "GRANT SELECT ON schema_migrations, notifications TO genycaster_api"
+          psql -v ON_ERROR_STOP=1 -c "GRANT SELECT ON schema_migrations TO genycaster_api; GRANT SELECT, INSERT, UPDATE, DELETE ON notifications TO genycaster_api"
           GENYCASTER_QA_DATABASE_URL="postgresql://genycaster_api:fixture_api_only@127.0.0.1:${PGPORT}/genycaster_qa" node --test --test-concurrency=1 services/account-sync/test/notification_delivery.test.mjs services/account-sync/test/notification_lifecycle_pg.test.mjs
       # Gate is the only job that must pass before Qt/toolchain installations.
       # Catch known source regressions while they cost seconds, not macOS hours.

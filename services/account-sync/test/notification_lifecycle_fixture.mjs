@@ -77,9 +77,17 @@ export async function exerciseNotificationLifecycle(pool) {
         const delivery=await ledger.sessionPoll(capability);
         assert.equal(delivery.subscriptionId,localId);
         assert.equal(delivery.wake.eventId,'reply:local');
+        assert.equal(delivery.category,'reply');
         assert.deepEqual(await ledger.target(owner,fresh,localId,'reply:local'),{kind:'cast',id:event.targetId});
         assert.deepEqual(await ledger.sessionPoll(capability,{eventId:'reply:local',leaseId:remote.lease_id}),{subscriptionId:localId,wake:null});
         assert.deepEqual(await ledger.sessionPoll(capability,{eventId:'reply:local',leaseId:delivery.leaseId}),{subscriptionId:localId,wake:null});
+        const badgeAt=Date.now();
+        await ledger.ingest(owner,'farcaster-indexed-v2','',JSON.stringify({v:1,at:badgeAt,times:[badgeAt-1000,badgeAt-2000]}),[]);
+        assert.equal((await ledger.sessionPoll(capability)).badge.count,2);
+        await account.putNotificationSeen(owner,badgeAt-1500);
+        assert.equal((await ledger.sessionPoll(capability)).badge.count,1);
+        await account.putNotificationSeen(owner,badgeAt);
+        assert.equal((await ledger.sessionPoll(capability)).badge.count,0);
         const delivered=await pool.query('SELECT delivered_at FROM notification_deliveries WHERE subscription_id=$1 AND event_id=$2',[localId,'reply:local']);
         assert.ok(delivered.rows[0].delivered_at);
         for(const native of [{transport:'apns',endpoint:'ab'.repeat(32),kinds:['reply']},
@@ -97,6 +105,7 @@ export async function exerciseNotificationLifecycle(pool) {
         await ledger.prune();
     }finally {
         // Scoped cleanup. The real CI database itself is disposable.
+        await pool.query('DELETE FROM notifications WHERE issuer=$1 AND subject=$2',[owner.issuer,owner.subject]);
         await pool.query('DELETE FROM notification_events WHERE issuer=$1 AND subject=$2',[owner.issuer,owner.subject]);
         await pool.query('DELETE FROM notification_source_cursors WHERE issuer=$1 AND subject=$2',[owner.issuer,owner.subject]);
         await pool.query('DELETE FROM genybuzz_events WHERE recipient_issuer=$1 AND recipient_subject=$2',[owner.issuer,owner.subject]);

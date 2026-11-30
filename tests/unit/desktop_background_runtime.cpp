@@ -1,6 +1,7 @@
 // Actual Qt event-loop test. Linux/X11 with optional simulated tray owner.
 // This does not claim Cocoa, Windows Explorer or Android device coverage.
 #include "desktop_background.hpp"
+#include "notification_badge_icon.hpp"
 #include <QApplication>
 #include <QIcon>
 #include <QPixmap>
@@ -48,6 +49,21 @@ int main(int argc, char** argv)
         window.show();
         genycaster::ui::DesktopBackgroundController controller(app,window);
         assert(!QApplication::quitOnLastWindowClosed());
+        const auto base=app.windowIcon();
+        assert(genycaster::ui::notificationBadgeIcon(base,0).cacheKey()==base.cacheKey());
+        const auto marked=genycaster::ui::notificationBadgeIcon(base,12);
+        assert(!marked.isNull()&&!marked.isMask());
+        const auto image=marked.pixmap(48,48).toImage();
+        int red=0;
+        for(int y=0;y<image.height();++y)for(int x=0;x<image.width();++x){
+            const auto c=image.pixelColor(x,y);
+            if(c.red()>180&&c.green()<100&&c.blue()<130&&c.alpha()>200)++red;
+        }
+        assert(red>0);
+        controller.setUnreadCount(12);
+        controller.setUnreadCount(0);
+        controller.setExternalTray(true);
+        controller.setExternalTray(false);
         assert(QSystemTrayIcon::isSystemTrayAvailable() == tray);
         int phase = 0;
         int ticks = 0;

@@ -35,6 +35,16 @@ export function wakeEnvelope(subscriptionId,eventId) {
         throw Error('invalid_notification_event_id');
     return {version:2,kind:'inbox-wake',subscriptionId,eventId};
 }
+// Only a bounded numeric summary crosses the desktop capability boundary.
+export function notificationBadge(row) {
+    if(!row||typeof row.cursor!=='string'||row.cursor.length>4096)return null;
+    let value;try{value=JSON.parse(row.cursor);}catch{return null;}
+    const seenAt=Number(row.seen);
+    if(value?.v!==1||!Number.isSafeInteger(value.at)||value.at<=0||
+        !Number.isSafeInteger(seenAt)||seenAt<0||!Array.isArray(value.times)||value.times.length>100||
+        value.times.some(t=>!Number.isSafeInteger(t)||t<0||t>value.at+300000))return null;
+    return {count:value.times.filter(t=>t>seenAt).length,observedAt:value.at,seenAt};
+}
 export function retryDelay(attempt) {
     if(!Number.isInteger(attempt)||attempt<1||attempt>8)throw new Error('invalid_attempt');
     return Math.min(3600,30*2**(attempt-1));
@@ -196,7 +206,7 @@ export function createDeliveryStore(pool,cipher,{buzzReady=false,proofReady=fals
                   ON s.token_hash=n.session_hash AND s.issuer=n.issuer AND s.subject=n.subject
                 LEFT JOIN notification_source_cursors c ON c.issuer=n.issuer AND c.subject=n.subject AND c.source=$3
                 WHERE n.issuer=$1 AND n.subject LIKE $2 AND n.subject>$4 AND s.expires_at>now()
-                AND EXISTS(SELECT 1 FROM unnest(n.kinds) k WHERE k<>'buzz')
+                AND (n.transport='linux-session' OR EXISTS(SELECT 1 FROM unnest(n.kinds) k WHERE k<>'buzz'))
                 GROUP BY n.issuer,n.subject,c.cursor ORDER BY n.subject LIMIT $5`,
                 [issuer,network+':%',source,after,limit]);
             return r.rows;
@@ -228,11 +238,19 @@ export function createDeliveryStore(pool,cipher,{buzzReady=false,proofReady=fals
         async sessionPoll(capability,ack=null) {
             if(!sessionCapability(capability))return null;
             const key=digest('linux-session',capability);
-            const active=await pool.query(`SELECT n.id FROM notification_subscriptions n JOIN account_sessions s
+            const active=await pool.query(`SELECT n.id,n.issuer,n.subject FROM notification_subscriptions n JOIN account_sessions s
                 ON s.token_hash=n.session_hash AND s.issuer=n.issuer AND s.subject=n.subject
                 WHERE n.transport='linux-session' AND n.endpoint_digest=$1 AND s.expires_at>now()`,[key]);
             if(active.rowCount!==1)return null;
-            const subscription=active.rows[0].id;
+            const row=active.rows[0],subscription=row.id;
+            const snapshot=await pool.query(`SELECT c.cursor,
+                COALESCE((SELECT floor(extract(epoch FROM x.read_at)*1000)::bigint::text FROM notifications x
+                  WHERE x.issuer=$1 AND x.subject=$2 AND x.id='00000000-0000-4000-8000-000000000001'::uuid
+                  AND x.source='genycaster' AND x.kind='seen_watermark' AND x.deleted_at IS NULL),'0') AS seen
+                FROM notification_source_cursors c WHERE c.issuer=$1 AND c.subject=$2 AND c.source=$3`,
+                [row.issuer,row.subject,row.subject.split(':')[0]+'-indexed-v2']);
+            const badge=notificationBadge(snapshot.rows[0]);
+            const idle={subscriptionId:subscription,wake:null,...(badge?{badge}:{})};
             if(ack){
                 // A lease receipt authorizes only this subscription's delivery.
                 await pool.query(`UPDATE notification_deliveries d SET delivered_at=now(),lease_id=NULL,lease_until=NULL
@@ -244,14 +262,14 @@ export function createDeliveryStore(pool,cipher,{buzzReady=false,proofReady=fals
                     [subscription,key,ack.eventId,ack.leaseId]);
             }
             const lease=await this.lease(subscription);
-            if(!lease)return {subscriptionId:subscription,wake:null};
+            if(!lease)return idle;
             // Reuse the same current-consent/category/age checks as outbound transports.
             const destination=await this.destination(lease);
             if(!destination||destination.transport!=='linux-session'||destination.endpoint!==capability){
                 await this.settle(lease,'terminal');
-                return {subscriptionId:subscription,wake:null};
+                return idle;
             }
-            return {subscriptionId:subscription,wake:wakeEnvelope(subscription,lease.event_id),leaseId:lease.lease_id};
+            return {...idle,wake:wakeEnvelope(subscription,lease.event_id),leaseId:lease.lease_id,category:destination.category};
         },
         async lease(sessionId=null) {
             const id=randomUUID();
@@ -259,7 +277,7 @@ export function createDeliveryStore(pool,cipher,{buzzReady=false,proofReady=fals
             return r.rows[0]||null;
         },
         async destination(lease) {
-            const r=await pool.query('SELECT n.id,n.issuer,n.subject,n.transport,n.endpoint_encrypted FROM notification_deliveries d JOIN notification_subscriptions n ON n.id=d.subscription_id AND n.issuer=d.issuer AND n.subject=d.subject JOIN account_sessions s ON s.token_hash=n.session_hash AND s.issuer=n.issuer AND s.subject=n.subject JOIN notification_events e ON e.issuer=d.issuer AND e.subject=d.subject AND e.event_id=d.event_id WHERE d.subscription_id=$1 AND d.event_id=$2 AND d.lease_id=$3 AND d.lease_until>now() AND s.expires_at>now() AND e.kind=ANY(n.kinds) AND e.occurred_at>now()-interval \'5 minutes\'',[lease.subscription_id,lease.event_id,lease.lease_id]);
+            const r=await pool.query('SELECT n.id,n.issuer,n.subject,n.transport,n.endpoint_encrypted,e.kind AS category FROM notification_deliveries d JOIN notification_subscriptions n ON n.id=d.subscription_id AND n.issuer=d.issuer AND n.subject=d.subject JOIN account_sessions s ON s.token_hash=n.session_hash AND s.issuer=n.issuer AND s.subject=n.subject JOIN notification_events e ON e.issuer=d.issuer AND e.subject=d.subject AND e.event_id=d.event_id WHERE d.subscription_id=$1 AND d.event_id=$2 AND d.lease_id=$3 AND d.lease_until>now() AND s.expires_at>now() AND e.kind=ANY(n.kinds) AND e.occurred_at>now()-interval \'5 minutes\'',[lease.subscription_id,lease.event_id,lease.lease_id]);
             const row=r.rows[0];
             if(!row)return null;
             if(lease.event_id.startsWith('buzz:')) {
@@ -281,7 +299,8 @@ export function createDeliveryStore(pool,cipher,{buzzReady=false,proofReady=fals
                     [lease.event_id.slice(5),row.issuer,row.subject]);
                 if(consent.rowCount!==1)return null;
             }
-            return {transport:row.transport,endpoint:cipher.decrypt(row.endpoint_encrypted,binding(row))};
+            return {transport:row.transport,endpoint:cipher.decrypt(row.endpoint_encrypted,binding(row)),
+                ...(row.transport==='linux-session'?{category:row.category}:{})};
         },
         async settle(lease,outcome) {
             if(!['delivered','retry','expired','terminal'].includes(outcome))throw new Error('invalid_delivery_outcome');

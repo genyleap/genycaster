@@ -1,4 +1,5 @@
 #include "desktop_background.hpp"
+#include "notification_badge_icon.hpp"
 
 #include <QAction>
 #include <QApplication>
@@ -14,10 +15,11 @@
 
 namespace genycaster::ui {
 DesktopBackgroundController::DesktopBackgroundController(QApplication& application,
-                                                         QWindow& window)
+                                                         QWindow& window, bool externalTray)
     : m_application(application), m_window(&window),
       m_menu(std::make_unique<QMenu>()),
       m_tray(std::make_unique<QSystemTrayIcon>(QGuiApplication::windowIcon())),
+      m_externalTray(externalTray),
       m_quitShortcut(new QShortcut(QKeySequence::Quit, &window))
 {
     QApplication::setQuitOnLastWindowClosed(false);
@@ -30,6 +32,7 @@ DesktopBackgroundController::DesktopBackgroundController(QApplication& applicati
     m_quitAction = m_menu->addAction(QString{});
     retranslate();
     connect(m_quitAction, &QAction::triggered, this, &DesktopBackgroundController::quitApplication);
+    m_trayBaseIcon=QGuiApplication::windowIcon();
     m_tray->setToolTip(QStringLiteral("Genycaster"));
     m_tray->setContextMenu(m_menu.get());
     connect(m_tray.get(), &QSystemTrayIcon::activated, this,
@@ -43,7 +46,7 @@ DesktopBackgroundController::DesktopBackgroundController(QApplication& applicati
         if (activation) activation();
     });
     // show() also allows Qt to register if a tray becomes available later.
-    m_tray->show();
+    if(!m_externalTray)m_tray->show();
     if (m_quitShortcut->keys().isEmpty())
         m_quitShortcut->setKey(QKeySequence{Qt::CTRL | Qt::Key_Q});
     m_quitShortcut->setContext(Qt::ApplicationShortcut);
@@ -87,6 +90,22 @@ bool DesktopBackgroundController::notificationAvailable() const
     return QSystemTrayIcon::isSystemTrayAvailable() && QSystemTrayIcon::supportsMessages();
 }
 
+void DesktopBackgroundController::setExternalTray(bool owned)
+{
+    if(m_externalTray==owned||m_quitting)return;
+    m_externalTray=owned;
+    m_tray->setVisible(!owned);
+}
+
+void DesktopBackgroundController::setUnreadCount(int count)
+{
+    count=std::clamp(count,0,100);
+    if(m_unreadCount==count)return;
+    m_unreadCount=count;
+    m_application.setBadgeNumber(count);
+    m_tray->setIcon(notificationBadgeIcon(m_trayBaseIcon,count));
+}
+
 void DesktopBackgroundController::observeNotificationActivity(
     qulonglong accountEpoch, qlonglong latestUnreadAt, bool enabled, std::function<void()> activate)
 {
@@ -104,7 +123,7 @@ void DesktopBackgroundController::observeNotificationActivity(
     }
     if (latestUnreadAt <= m_latestNotificationAt) return;
     m_latestNotificationAt = latestUnreadAt;
-    if (!enabled || !notificationAvailable() || !m_window || m_quitting) return;
+    if (!enabled || m_externalTray || !notificationAvailable() || !m_window || m_quitting) return;
     if (m_window->isVisible() && m_window->visibility() != QWindow::Minimized && m_window->isActive()) return;
     m_notificationActivation = std::move(activate);
     // Privacy-first fallback: never expose account, actor, cast or text.

@@ -24,7 +24,7 @@ test('source is fixed to configured protocol and paginates only a bounded fresh 
         }});
     await assert.rejects(source.read({...owner,subject:'hypersnap:42'}),/principal/);
     const result=await source.read(owner);
-    assert.equal(result.events.length,1);assert.equal(result.covered,true);assert.equal(calls.length,2);
+    assert.equal(result.events.length,1);assert.deepEqual(result.badgeTimes,[time*1000]);assert.equal(result.covered,true);assert.equal(calls.length,2);
     assert.match(calls[1],/cursor=next/);
 });
 test('ingestion scopes enrollment and respects cancellation',async()=>{

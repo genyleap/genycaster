@@ -11,8 +11,12 @@
 #include <QSystemTrayIcon>
 #include <QIcon>
 #include <QStyle>
+#include <QMenu>
+#include <QAction>
+#include "../notification_badge_icon.hpp"
 #endif
 #include <QFileSystemWatcher>
+#include <QDateTime>
 #include <QTextStream>
 #include <QSslSocket>
 #include <QLockFile>
@@ -71,7 +75,7 @@ int diagnostics(bool display)
     tray.show();
     QTimer::singleShot(750,&tray,[&tray]{
         tray.showMessage(QStringLiteral("Genycaster"),QStringLiteral("Local notification test — no server connection."),
-            QSystemTrayIcon::Information,5000);
+            QSystemTrayIcon::NoIcon,5000);
     });
     QTimer::singleShot(12000,QCoreApplication::instance(),&QCoreApplication::quit);
     out<<"display-request-scheduled; verify the banner visually"<<Qt::endl;
@@ -92,13 +96,30 @@ public:
 #if defined(Q_OS_LINUX)
         m_notifications.setTimeout(3000);
 #else
-        m_tray.setIcon(QIcon(QStringLiteral(":/notify/genycaster.png")));
-        if(m_tray.icon().isNull())m_tray.setIcon(QApplication::style()->standardIcon(QStyle::SP_MessageBoxInformation));
+        m_trayBaseIcon=QIcon(QStringLiteral(":/notify/genycaster.png"));
+        if(m_trayBaseIcon.isNull())m_trayBaseIcon=QApplication::style()->standardIcon(QStyle::SP_MessageBoxInformation);
+        m_tray.setIcon(m_trayBaseIcon);
+        auto* open=m_menu.addAction(tr("Open Genycaster"));
+        connect(open,&QAction::triggered,this,[this]{openApplication();});
+        auto* quit=m_menu.addAction(tr("Quit Genycaster"));
+        connect(&m_menu,&QMenu::aboutToShow,this,[this,quit]{
+            quit->setEnabled(!mainPresence().isEmpty());
+        });
+        connect(quit,&QAction::triggered,this,[this]{
+            const auto presence=mainPresence();
+            if(presence.isEmpty())return;
+            static_cast<void>(session::write(QStringLiteral("quit-request"),QJsonObject{
+                {QStringLiteral("subscriptionId"),presence.value(QStringLiteral("subscriptionId"))},
+                {QStringLiteral("pid"),presence.value(QStringLiteral("pid"))},
+                {QStringLiteral("nonce"),presence.value(QStringLiteral("nonce"))},
+                {QStringLiteral("issuedAt"),QDateTime::currentMSecsSinceEpoch()}}));
+        });
+        m_tray.setContextMenu(&m_menu);
         m_tray.setToolTip(QStringLiteral("Genycaster"));
         m_tray.show();
         connect(&m_tray,&QSystemTrayIcon::messageClicked,this,[this]{openReceipt();});
         connect(&m_tray,&QSystemTrayIcon::activated,this,[this](QSystemTrayIcon::ActivationReason reason){
-            if(reason==QSystemTrayIcon::Trigger)openReceipt();
+            if(reason==QSystemTrayIcon::Trigger||reason==QSystemTrayIcon::DoubleClick)openApplication();
         });
 #endif
         m_timer.setSingleShot(true);
@@ -112,6 +133,7 @@ public:
             QString::fromLatin1(interfaceName),QStringLiteral("NotificationClosed"),this,SLOT(closed(uint,uint)));
 #endif
         m_binding=session::read(QStringLiteral("binding"));
+        refreshLocalBadge();
         QTimer::singleShot(0,this,&SessionReceiver::poll);
     }
 #if defined(Q_OS_LINUX)
@@ -127,14 +149,19 @@ private slots:
     }
 #endif
 private:
+    void openApplication()
+    {
+        if(!sameBinding())return;
+        const auto launcher=m_binding.value(QStringLiteral("launcher")).toString();
+        const QFileInfo info(launcher);
+        if(info.isAbsolute()&&info.isExecutable())
+            static_cast<void>(QProcess::startDetached(launcher,{}));
+    }
     void openReceipt()
     {
         if(!sameBinding()||m_receipt.isEmpty())return;
-        const auto launcher=m_binding.value(QStringLiteral("launcher")).toString();
-        const QFileInfo info(launcher);
-        if(!info.isAbsolute()||!info.isExecutable())return;
         if(!session::write(QStringLiteral("activation"),m_receipt))return;
-        static_cast<void>(QProcess::startDetached(launcher,{}));
+        openApplication();
     }
     bool sameBinding() const
     {
@@ -158,6 +185,48 @@ private:
         closeNotification();
         QCoreApplication::quit();
     }
+    void applyBadge(const QJsonObject& badge)
+    {
+#if defined(Q_OS_MACOS) || defined(Q_OS_WIN)
+        const auto count=badge.value(QStringLiteral("count")).toInteger(-1);
+        const auto seen=badge.value(QStringLiteral("seenAt")).toInteger(-1);
+        const auto at=badge.value(QStringLiteral("observedAt")).toInteger(-1);
+        if(count<0||count>100||seen<0||at<=0||at>QDateTime::currentMSecsSinceEpoch()+300000||
+            seen<m_badgeSeen||(seen==m_badgeSeen&&at<m_badgeAt))return;
+        m_badgeSeen=seen;m_badgeAt=at;
+        if(m_badgeCount==count)return;
+        m_badgeCount=static_cast<int>(count);
+        m_tray.setIcon(genycaster::ui::notificationBadgeIcon(m_trayBaseIcon,m_badgeCount));
+        m_tray.setToolTip(m_badgeCount?tr("Genycaster — %1 unread notifications").arg(m_badgeCount):QStringLiteral("Genycaster"));
+#else
+        Q_UNUSED(badge);
+#endif
+    }
+    [[nodiscard]] QJsonObject mainPresence() const
+    {
+        const auto state=session::read(QStringLiteral("badge"));
+        if(!sameBinding()||state.value(QStringLiteral("subscriptionId"))!=m_binding.value(QStringLiteral("id"))||
+           !session::processAlive(state.value(QStringLiteral("pid")).toInteger(-1))||
+           !proofSecret(state.value(QStringLiteral("nonce")).toString().toStdString()))return {};
+        return state;
+    }
+    void refreshLocalBadge()
+    {
+        const auto badge=session::read(QStringLiteral("badge"));
+        if(badge.value(QStringLiteral("subscriptionId"))==m_binding.value(QStringLiteral("id")))
+            applyBadge(badge);
+    }
+    [[nodiscard]] QString activityMessage(const QString& category) const
+    {
+        if(category==QStringLiteral("reply"))return tr("Someone replied to your cast.");
+        if(category==QStringLiteral("mention"))return tr("Someone mentioned you in a cast.");
+        if(category==QStringLiteral("reaction"))return tr("Someone reacted to your cast.");
+        if(category==QStringLiteral("recast"))return tr("Someone recast your cast.");
+        if(category==QStringLiteral("follow"))return tr("You have a new follower.");
+        if(category==QStringLiteral("quote"))return tr("Someone quoted your cast.");
+        if(category==QStringLiteral("buzz"))return tr("You received a GenyBuzz.");
+        return tr("You have new activity.");
+    }
     void checkBinding()
     {
         if(m_stopping)return;
@@ -165,7 +234,7 @@ private:
             // Retire this process on account/endpoint change. The app starts
             // another receiver after obtaining the lock, or on next refresh.
             stop();
-        }
+        }else refreshLocalBadge();
     }
     void schedule(bool fast=false)
     {
@@ -212,6 +281,7 @@ private:
             const auto binding=m_binding.value(QStringLiteral("id")).toString();
             if(result.value(QStringLiteral("subscriptionId")).toString()!=binding){m_failures=std::min(2,m_failures+1);schedule();return;}
             m_failures=0;m_ack={};
+            applyBadge(result.value(QStringLiteral("badge")).toObject());
             if(result.value(QStringLiteral("wake")).isNull()){schedule();return;}
             const auto wake=result.value(QStringLiteral("wake")).toObject();
             const auto id=wake.value(QStringLiteral("subscriptionId")).toString();
@@ -224,10 +294,10 @@ private:
             const QJsonObject receipt{{QStringLiteral("subscriptionId"),id},{QStringLiteral("eventId"),event}};
             const QJsonObject ack{{QStringLiteral("eventId"),event},{QStringLiteral("leaseId"),lease}};
             if(session::read(QStringLiteral("last-event"))==receipt){m_ack=ack;schedule(true);return;}
-            show(receipt,ack);
+            show(receipt,ack,activityMessage(result.value(QStringLiteral("category")).toString()));
         });
     }
-    void show(const QJsonObject& receipt,const QJsonObject& ack)
+    void show(const QJsonObject& receipt,const QJsonObject& ack,const QString& message)
     {
         if(!sameBinding()){stop();return;}
         // The notification daemon can be started after the session agent.
@@ -238,7 +308,7 @@ private:
         const QVariantMap hints{{QStringLiteral("desktop-entry"),QStringLiteral("genycaster")}};
         auto* watcher=new QDBusPendingCallWatcher(m_notifications.asyncCall(
             QStringLiteral("Notify"),QStringLiteral("Genycaster"),m_notification,
-            QStringLiteral("genycaster"),QStringLiteral("Genycaster"),tr("You have new activity."),
+            QStringLiteral("genycaster"),QStringLiteral("Genycaster"),message,
             actions,hints,static_cast<int>(-1)),this);
         connect(watcher,&QDBusPendingCallWatcher::finished,this,[this,watcher,receipt,ack]{
             const QDBusPendingReply<uint> response=*watcher;
@@ -256,8 +326,8 @@ private:
         // The Qt tray API does not report OS acceptance or user visibility.
         // Settle only as a best-effort local presentation attempt.
         m_receipt=receipt;
-        m_tray.showMessage(QStringLiteral("Genycaster"),tr("You have new activity."),
-            QSystemTrayIcon::Information,5000);
+        m_tray.showMessage(QStringLiteral("Genycaster"),message,
+            QSystemTrayIcon::NoIcon,5000);
         if(session::write(QStringLiteral("last-event"),receipt))m_ack=ack;
         schedule(true);
 #endif
@@ -267,7 +337,11 @@ private:
     QDBusInterface m_notifications;
     uint m_notification{};
 #else
+    QMenu m_menu;
     QSystemTrayIcon m_tray;
+    QIcon m_trayBaseIcon;
+    qint64 m_badgeSeen{},m_badgeAt{};
+    int m_badgeCount{};
 #endif
     QFileSystemWatcher m_watcher;
     QNetworkAccessManager m_network;

@@ -9,6 +9,9 @@
 #include <QDebug>
 #include <QFont>
 #include <QGuiApplication>
+#if defined(GENYCASTER_DESKTOP_SESSION_PUSH)
+#include "platform/push/desktop_session_bridge.hpp"
+#endif
 #if defined(GENYCASTER_APPLE_PUSH)
 #include "platform/push/apple_push_bridge.hpp"
 #endif
@@ -1713,12 +1716,41 @@ int main(int argc, char* argv[])
     std::unique_ptr<genycaster::ui::DesktopBackgroundController> desktopBackground;
     if (!isSmokeTest && !isVisualTest && !isRuntimeSmokeTest) {
         desktopBackground = std::make_unique<genycaster::ui::DesktopBackgroundController>(
-            application, *mainWindow);
+            application, *mainWindow
+#if defined(GENYCASTER_DESKTOP_SESSION_PUSH)
+            , genycaster::push::DesktopSessionBridge::ownsTray()
+#endif
+            );
         presentationBridge.setDesktopNotificationAvailable(desktopBackground->notificationAvailable());
+        auto* controller=desktopBackground.get();
+        const auto syncBadge=[&presentationBridge,controller]{
+            controller->setUnreadCount(presentationBridge.notificationUnreadCount());
+        };
+        QObject::connect(&presentationBridge,&PresentationBridge::notificationsChanged,controller,syncBadge);
+        syncBadge();
+#if defined(GENYCASTER_DESKTOP_SESSION_PUSH)
+        const auto syncTray=[&openProofConnections,controller,&presentationBridge]{
+            const bool enabled=openProofConnections.pushPreferences().value(QStringLiteral("enabled")).toBool();
+            controller->setExternalTray(genycaster::push::DesktopSessionBridge::ownsTray());
+            if(enabled)genycaster::push::DesktopSessionBridge::publishBadge(
+                presentationBridge.notificationUnreadCount(),presentationBridge.notificationSeenAtMs(),false);
+        };
+        QObject::connect(&openProofConnections,&OpenProofConnectionsController::pushPreferencesChanged,controller,syncTray);
+        QObject::connect(&presentationBridge,&PresentationBridge::notificationsChanged,controller,syncTray);
+        syncTray();
+        genycaster::push::DesktopSessionBridge::watchTrayOwnership(controller,[controller](bool owned){
+            controller->setExternalTray(owned);
+        });
+#endif
         QObject::connect(&presentationBridge, &PresentationBridge::notificationActivityObserved,
             desktopBackground.get(),
-            [&presentationBridge, controller = desktopBackground.get(), &openProofConnections](qlonglong latestUnreadAt) {
+            [&presentationBridge, controller, &openProofConnections](qlonglong latestUnreadAt) {
                 const auto epoch = presentationBridge.notificationAccountEpoch();
+#if defined(GENYCASTER_DESKTOP_SESSION_PUSH)
+                if(openProofConnections.pushPreferences().value(QStringLiteral("enabled")).toBool())
+                    genycaster::push::DesktopSessionBridge::publishBadge(
+                        presentationBridge.notificationUnreadCount(),presentationBridge.notificationSeenAtMs(),true);
+#endif
                 presentationBridge.setDesktopNotificationAvailable(controller->notificationAvailable());
                 controller->observeNotificationActivity(epoch, latestUnreadAt,
                     presentationBridge.desktopNotificationEnabled() && !openProofConnections.pushPreferences().value(QStringLiteral("enabled")).toBool(), [&presentationBridge, epoch] {
