@@ -1330,6 +1330,8 @@ GenyDrawer {
                     iconOnly: true
                     compact: true
                     quiet: true
+                    Layout.minimumWidth: root.compact ? Theme.touchTarget : implicitWidth
+                    Layout.minimumHeight: root.compact ? Theme.touchTarget : implicitHeight
                     iconGlyph: Theme.iconClose
                     text: qsTrId("genycaster.shell.cancel")
                     onClicked: channelPicker.close()
@@ -1337,7 +1339,7 @@ GenyDrawer {
             }
             NeonSurface {
                 Layout.fillWidth: true
-                Layout.preferredHeight: 40
+                Layout.preferredHeight: root.compact ? Theme.touchTarget : 40
                 interactive: true
                 ambientNeon: channelSearch.activeFocus
                 neonStrength: Theme.neonControlStrength
@@ -1625,6 +1627,8 @@ GenyDrawer {
                     compact: true
                     iconOnly: true
                     quiet: true
+                    Layout.minimumWidth: root.compact ? Theme.touchTarget : implicitWidth
+                    Layout.minimumHeight: root.compact ? Theme.touchTarget : implicitHeight
                     iconGlyph: Theme.iconClose
                     text: qsTrId("genycaster.shell.cancel")
                     onClicked: topicPicker.close()
