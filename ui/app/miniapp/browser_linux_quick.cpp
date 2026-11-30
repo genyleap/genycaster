@@ -192,6 +192,11 @@ public:
         if (m_callbacks.minimize) m_callbacks.minimize();
         else setVisible(false);
     }
+    Q_INVOKABLE void requestRetry()
+    {
+        if (m_callbacks.retry) m_callbacks.retry();
+    }
+
     Q_INVOKABLE void requestShare()
     {
         if (m_callbacks.share) m_callbacks.share();
