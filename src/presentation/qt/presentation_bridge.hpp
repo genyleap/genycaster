@@ -320,6 +320,7 @@ public:
     /** @brief Resolves one exact Farcaster username from Explore and opens its profile without retargeting Home. */
     Q_INVOKABLE void openProfileUsername(const QString& username);
     Q_INVOKABLE void openProfileFid(qulonglong fid);
+    Q_INVOKABLE void openProfileFidText(const QString& fid);
 
     /** @brief Contextual links preserve own-account custody and the origin breadcrumb.
      *  FIDs are scoped to a read protocol: equal numbers across Farcaster and

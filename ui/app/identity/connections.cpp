@@ -4,9 +4,13 @@
 #include "cloud_device_retirement.hpp"
 
 #include <QCoreApplication>
+#if defined(Q_OS_ANDROID) && defined(GENYCASTER_ANDROID_FCM)
+#include <QJniObject>
+#endif
 #include <QDateTime>
 #include <QDebug>
 #include <QDesktopServices>
+#include <QGuiApplication>
 #include <QFile>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -175,6 +179,18 @@ OpenProofConnectionsController::OpenProofConnectionsController(QObject* parent, 
     connect(retirementTimer,&QTimer::timeout,this,&OpenProofConnectionsController::flushCloudRevocations);
     retirementTimer->start();
     QTimer::singleShot(0,this,&OpenProofConnectionsController::flushCloudRevocations);
+#endif
+#if defined(Q_OS_WASM) || (defined(Q_OS_ANDROID) && defined(GENYCASTER_ANDROID_FCM))
+    m_pushPoll.setInterval(1000);
+    connect(&m_pushPoll,&QTimer::timeout,this,&OpenProofConnectionsController::pollPushOperation);
+    if(auto* app=qobject_cast<QGuiApplication*>(QCoreApplication::instance()))
+        connect(app,&QGuiApplication::applicationStateChanged,this,[this](Qt::ApplicationState state){
+            if(state!=Qt::ApplicationActive){m_pushPoll.stop();return;}
+            if(m_viewerFid && m_cloudSessionVerified && m_cloudDeviceVerified){
+                if(m_pushOperation.isEmpty())refreshPushPreferences();
+                if(!m_pushPoll.isActive())m_pushPoll.start();
+            }
+        });
 #endif
     m_swapAvailabilityPoll.setInterval(120'000);
     connect(&m_swapAvailabilityPoll,&QTimer::timeout,this,
@@ -1001,6 +1017,12 @@ void OpenProofConnectionsController::restoreAccountSession()
         m_cloudSessionVerified=true;
         m_cloudDeviceVerified=data.value(QStringLiteral("auth_source")).toString()==QStringLiteral("device");
         m_cloudCsrf=csrf;
+#if defined(Q_OS_ANDROID) && defined(GENYCASTER_ANDROID_FCM)
+        if(m_cloudDeviceVerified) {
+            if(!unchanged)refreshPushPreferences();
+            if(!m_pushPoll.isActive())m_pushPoll.start();
+        }
+#endif
         m_accountProofError.clear();
         if(unchanged){emit stateChanged();return;}
         fetchTopics();
@@ -1111,6 +1133,263 @@ void OpenProofConnectionsController::bootstrapAccountSession()
     });
 }
 
+void OpenProofConnectionsController::refreshPushPreferences()
+{
+    startPushOperation(QStringLiteral("refresh"));
+}
+
+void OpenProofConnectionsController::setPushEnabled(bool enabled)
+{
+    if (!m_pushPreferences.value(QStringLiteral("available")).toBool()) return;
+    startPushOperation(enabled ? QStringLiteral("enable") : QStringLiteral("disable"),
+        {QStringLiteral("reply"),QStringLiteral("mention"),QStringLiteral("reaction"),
+         QStringLiteral("recast"),QStringLiteral("follow"),QStringLiteral("quote"),QStringLiteral("buzz")});
+}
+
+void OpenProofConnectionsController::setPushKinds(const QStringList& kinds)
+{
+    if (!kinds.isEmpty() && m_pushPreferences.value(QStringLiteral("enabled")).toBool())
+        startPushOperation(QStringLiteral("preferences"), kinds);
+}
+
+void OpenProofConnectionsController::pushCloudRequest(const QString& path, const QString& verb,
+    const QJsonObject& body, std::function<void(int,const QJsonObject&)> done)
+{
+    if(!m_viewerFid || !m_cloudSessionVerified || !m_cloudDeviceVerified ||
+       !trustedHttpsEndpoint(m_cloudUrl) || m_pushRequest) {
+        done(0,{});return;
+    }
+    QUrl url=m_cloudUrl;
+    const QUrl relative{path};
+    url.setPath(QStringLiteral("/api/v1/cloud/push/")+relative.path());
+    url.setQuery(relative.query(QUrl::FullyEncoded),QUrl::StrictMode);
+    QNetworkRequest req{url};
+    req.setAttribute(QNetworkRequest::RedirectPolicyAttribute,QNetworkRequest::ManualRedirectPolicy);
+    req.setTransferTimeout(12'000);
+    req.setRawHeader("Accept","application/json");
+    authorizeCloudRequest(req);
+    QNetworkReply* reply=nullptr;
+    if(verb==QStringLiteral("POST")) {
+        req.setHeader(QNetworkRequest::ContentTypeHeader,QStringLiteral("application/json"));
+        reply=m_network.post(req,QJsonDocument(body).toJson(QJsonDocument::Compact));
+    }else if(verb==QStringLiteral("DELETE"))reply=m_network.deleteResource(req);
+    else reply=m_network.get(req);
+    m_pushRequest=reply;
+    const auto serial=m_pushSerial;
+    connect(reply,&QNetworkReply::finished,this,[this,reply,serial,done=std::move(done)]{
+        if(m_pushRequest==reply)m_pushRequest=nullptr;
+        const auto status=reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+        const auto bytes=reply->read(8193);
+        reply->deleteLater();
+        if(serial!=m_pushSerial || !m_cloudSessionVerified || !m_cloudDeviceVerified)return;
+        done(status,bytes.size()<=8192?QJsonDocument::fromJson(bytes).object():QJsonObject{});
+    });
+}
+
+void OpenProofConnectionsController::finishNativePush(const QString& error)
+{
+    m_pushOperation.clear();
+    m_pushPreferences.insert(QStringLiteral("busy"),false);
+    m_pushPreferences.insert(QStringLiteral("error"),error);
+    emit pushPreferencesChanged();
+}
+
+void OpenProofConnectionsController::startPushOperation(const QString& action, const QStringList& kinds)
+{
+#if defined(Q_OS_WASM)
+    if (!m_viewerFid || !m_cloudSessionVerified || !m_cloudDeviceVerified || !m_pushOperation.isEmpty()) return;
+    const auto verb=action.toUtf8(), network=m_viewerNetwork.toUtf8(), fid=QByteArray::number(m_viewerFid);
+    const auto categories=QJsonDocument(QJsonArray::fromStringList(kinds)).toJson(QJsonDocument::Compact);
+    const int started=EM_ASM_INT({
+        return window.__genycasterPush?.start(UTF8ToString($0),UTF8ToString($1),UTF8ToString($2),
+            JSON.parse(UTF8ToString($3))) ? 1 : 0;
+    },verb.constData(),network.constData(),fid.constData(),categories.constData());
+    if(!started)return;
+    m_pushOperation=action;
+    m_pushDeadline=QDateTime::currentMSecsSinceEpoch()+120'000;
+    m_pushPreferences.insert(QStringLiteral("busy"),true);
+    emit pushPreferencesChanged();
+    if(!m_pushPoll.isActive())m_pushPoll.start();
+#elif defined(Q_OS_ANDROID) && defined(GENYCASTER_ANDROID_FCM)
+    if(!m_viewerFid || !m_cloudSessionVerified || !m_cloudDeviceVerified || !m_pushOperation.isEmpty())return;
+    constexpr auto java="com/genyleap/genycaster/GenyPush";
+    const auto context=QNativeInterface::QAndroidApplication::context();
+    if(!context.isValid())return;
+    const bool supported=QJniObject::callStaticMethod<jboolean>(java,"available","(Landroid/content/Context;)Z",context.object());
+    m_pushPreferences.insert(QStringLiteral("supported"),supported);
+    if(!supported){emit pushPreferencesChanged();return;}
+    m_pushOperation=action;
+    m_pushRequestedKinds=kinds;
+    m_pushDeadline=QDateTime::currentMSecsSinceEpoch()+120'000;
+    ++m_pushSerial;
+    m_pushPreferences.insert(QStringLiteral("busy"),true);
+    emit pushPreferencesChanged();
+    if(!m_pushPoll.isActive())m_pushPoll.start();
+    if(action==QStringLiteral("refresh")) {
+        pushCloudRequest(QStringLiteral("config"),QStringLiteral("GET"),{},[this](int status,const QJsonObject& body){
+            const bool available=status==200&&body.value(QStringLiteral("transports")).toArray().contains(QJsonValue(QStringLiteral("fcm")));
+            m_pushPreferences.insert(QStringLiteral("available"),available);
+            if(!available){finishNativePush(QStringLiteral("unavailable"));return;}
+            pushCloudRequest(QStringLiteral("current?transport=fcm"),QStringLiteral("GET"),{},[this](int code,const QJsonObject& result){
+                if(code!=200){finishNativePush(QStringLiteral("unavailable"));return;}
+                const auto sub=result.value(QStringLiteral("subscription")).toObject();
+                m_pushSubscriptionId=sub.value(QStringLiteral("id")).toString();
+                const auto ctx=QNativeInterface::QAndroidApplication::context();
+                const auto local=QJniObject::callStaticObjectMethod("com/genyleap/genycaster/GenyPush","binding",
+                    "(Landroid/content/Context;)Ljava/lang/String;",ctx.object()).toString();
+                const bool allowed=QJniObject::callStaticMethod<jboolean>("com/genyleap/genycaster/GenyPush","permitted",
+                    "(Landroid/content/Context;)Z",ctx.object());
+                const bool registered=!local.isEmpty()&&local==m_pushSubscriptionId;
+                const bool enabled=allowed&&registered;
+                m_pushPreferences.insert(QStringLiteral("registered"),registered);
+                m_pushPreferences.insert(QStringLiteral("enabled"),enabled);
+                m_pushPreferences.insert(QStringLiteral("permission"),allowed?QStringLiteral("granted"):QStringLiteral("default"));
+                m_pushPreferences.insert(QStringLiteral("kinds"),sub.value(QStringLiteral("kinds")).toArray().toVariantList());
+                finishNativePush();
+                if(enabled&&QJniObject::callStaticMethod<jboolean>("com/genyleap/genycaster/GenyPush","rotationPending",
+                    "(Landroid/content/Context;)Z",ctx.object())){
+                    QStringList selected;
+                    for(const auto& item:sub.value(QStringLiteral("kinds")).toArray())selected.append(item.toString());
+                    startPushOperation(QStringLiteral("preferences"),selected);
+                }
+            });
+        });
+    }else if(action==QStringLiteral("disable")) {
+        QJniObject::callStaticMethod<void>(java,"clear","(Landroid/content/Context;)V",context.object());
+        m_pushPreferences.insert(QStringLiteral("enabled"),false);
+        m_pushPreferences.insert(QStringLiteral("registered"),false);
+        const auto id=std::exchange(m_pushSubscriptionId,QString{});
+        if(id.isEmpty()){finishNativePush();return;}
+        pushCloudRequest(QStringLiteral("subscriptions?id=")+id,QStringLiteral("DELETE"),{},
+            [this](int status,const QJsonObject&){finishNativePush(status==200?QString{}:QStringLiteral("unavailable"));});
+    }else if(action==QStringLiteral("enable")||action==QStringLiteral("preferences")) {
+        if(!QNativeInterface::QAndroidApplication::isActivityContext()||kinds.isEmpty()||
+            !QJniObject::callStaticMethod<jboolean>(java,"acquire","(Landroid/app/Activity;Z)Z",
+                context.object(),jboolean(action==QStringLiteral("enable"))))
+            finishNativePush(QStringLiteral("registration_failed"));
+    }else finishNativePush();
+#else
+    Q_UNUSED(action);
+    Q_UNUSED(kinds);
+#endif
+}
+
+void OpenProofConnectionsController::pollPushOperation()
+{
+#if defined(Q_OS_WASM) || (defined(Q_OS_ANDROID) && defined(GENYCASTER_ANDROID_FCM))
+    if(QGuiApplication::applicationState()!=Qt::ApplicationActive){m_pushPoll.stop();return;}
+#endif
+#if defined(Q_OS_WASM)
+    if(!m_viewerFid || !m_cloudSessionVerified || !m_cloudDeviceVerified){m_pushPoll.stop();return;}
+    if(m_pushOperation.isEmpty()) {
+        if(EM_ASM_INT({return window.__genycasterPush?.hasActivation()?1:0;}))
+            startPushOperation(QStringLiteral("activation"));
+        return;
+    }
+    QByteArray buffer(4096,'\0');
+    const int length=EM_ASM_INT({
+        const result=window.__genycasterPush?.take()||'';
+        const n=lengthBytesUTF8(result);
+        if(n>0 && n<$1)stringToUTF8(result,$0,$1);
+        return n<$1?n:0;
+    },buffer.data(),buffer.size());
+    if(length<=0 && QDateTime::currentMSecsSinceEpoch()<m_pushDeadline)return;
+    const auto operation=std::exchange(m_pushOperation,QString{});
+    const auto result=length>0?QJsonDocument::fromJson(buffer.left(length)).object():QJsonObject{};
+    if(operation==QStringLiteral("activation")){
+        m_pushPreferences.insert(QStringLiteral("busy"),false);
+        emit pushPreferencesChanged();
+        const auto target=result.value(QStringLiteral("activation")).toObject();
+        if(!target.isEmpty())emit pushTargetRequested(target.value(QStringLiteral("kind")).toString(),target.value(QStringLiteral("id")).toString());
+        return;
+    }
+    if(!result.isEmpty())m_pushPreferences=result.toVariantMap();
+    else m_pushPreferences.insert(QStringLiteral("error"),QStringLiteral("unavailable"));
+    m_pushPreferences.insert(QStringLiteral("busy"),false);
+    emit pushPreferencesChanged();
+#elif defined(Q_OS_ANDROID) && defined(GENYCASTER_ANDROID_FCM)
+    if(!m_viewerFid || !m_cloudSessionVerified || !m_cloudDeviceVerified){m_pushPoll.stop();return;}
+    if(m_pushRequest)return;
+    constexpr auto java="com/genyleap/genycaster/GenyPush";
+    const auto context=QNativeInterface::QAndroidApplication::context();
+    if(!context.isValid())return;
+    if(m_pushOperation.isEmpty()) {
+        const auto receipt=QJsonDocument::fromJson(QJniObject::callStaticObjectMethod(java,"takeActivation",
+            "(Landroid/content/Context;)Ljava/lang/String;",context.object()).toString().toUtf8()).object();
+        if(!receipt.isEmpty()) {
+            const auto id=receipt.value(QStringLiteral("subscriptionId")).toString();
+            const auto event=receipt.value(QStringLiteral("eventId")).toString();
+            static const QRegularExpression uuid{QStringLiteral("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")};
+            static const QRegularExpression eventFormat{QStringLiteral("^[A-Za-z0-9:_-]{1,192}$")};
+            if(uuid.match(id).hasMatch()&&eventFormat.match(event).hasMatch()){
+                m_pushOperation=QStringLiteral("activation");
+                QUrlQuery query;query.addQueryItem(QStringLiteral("id"),id);query.addQueryItem(QStringLiteral("event"),event);
+                pushCloudRequest(QStringLiteral("target?")+query.toString(QUrl::FullyEncoded),QStringLiteral("GET"),{},
+                    [this](int status,const QJsonObject& data){
+                        const auto target=data.value(QStringLiteral("target")).toObject();
+                        finishNativePush();
+                        if(status==200)emit pushTargetRequested(target.value(QStringLiteral("kind")).toString(),target.value(QStringLiteral("id")).toString());
+                        else emit pushTargetRequested(QStringLiteral("inbox"),{});
+                    });
+            }else emit pushTargetRequested(QStringLiteral("inbox"),{});
+        }
+        return;
+    }
+    if(m_pushOperation!=QStringLiteral("enable")&&m_pushOperation!=QStringLiteral("preferences"))return;
+    const auto raw=QJniObject::callStaticObjectMethod(java,"takeToken","()Ljava/lang/String;").toString();
+    if(raw.isEmpty()){
+        if(QDateTime::currentMSecsSinceEpoch()>=m_pushDeadline)finishNativePush(QStringLiteral("registration_failed"));
+        return;
+    }
+    const auto data=QJsonDocument::fromJson(raw.toUtf8()).object();
+    const auto endpoint=data.value(QStringLiteral("endpoint")).toString();
+    if(endpoint.isEmpty()){
+        if(data.value(QStringLiteral("permission")).toString()==QStringLiteral("denied"))
+            m_pushPreferences.insert(QStringLiteral("permission"),QStringLiteral("denied"));
+        finishNativePush(QStringLiteral("registration_failed"));return;
+    }
+    const auto selected=m_pushRequestedKinds;
+    pushCloudRequest(QStringLiteral("subscriptions"),QStringLiteral("POST"),
+        {{QStringLiteral("transport"),QStringLiteral("fcm")},{QStringLiteral("endpoint"),endpoint},
+         {QStringLiteral("kinds"),QJsonArray::fromStringList(selected)}},
+        [this,selected](int status,const QJsonObject& result){
+            const auto id=result.value(QStringLiteral("id")).toString();
+            const auto ctx=QNativeInterface::QAndroidApplication::context();
+            const auto value=QJniObject::fromString(id);
+            const bool bound=status==200&&!id.isEmpty()&&QJniObject::callStaticMethod<jboolean>(
+                "com/genyleap/genycaster/GenyPush","bind","(Landroid/content/Context;Ljava/lang/String;)Z",ctx.object(),value.object<jstring>());
+            if(bound){
+                m_pushSubscriptionId=id;
+                m_pushPreferences.insert(QStringLiteral("enabled"),true);
+                m_pushPreferences.insert(QStringLiteral("registered"),true);
+                m_pushPreferences.insert(QStringLiteral("permission"),QStringLiteral("granted"));
+                m_pushPreferences.insert(QStringLiteral("kinds"),selected);
+            }
+            finishNativePush(bound?QString{}:QStringLiteral("registration_failed"));
+        });
+#endif
+}
+
+void OpenProofConnectionsController::clearPushPreferences()
+{
+    m_pushPoll.stop();
+    ++m_pushSerial;
+    cancelNetworkReply(m_pushRequest,this);
+    m_pushSubscriptionId.clear();
+    m_pushOperation.clear();
+    m_pushPreferences.clear();
+#if defined(Q_OS_WASM)
+    if(m_viewerFid)EM_ASM({window.__genycasterPush?.clear();});
+#elif defined(Q_OS_ANDROID) && defined(GENYCASTER_ANDROID_FCM)
+    if(m_viewerFid) {
+        const auto context=QNativeInterface::QAndroidApplication::context();
+        if(context.isValid())QJniObject::callStaticMethod<void>("com/genyleap/genycaster/GenyPush",
+            "clear","(Landroid/content/Context;)V",context.object());
+    }
+#endif
+    emit pushPreferencesChanged();
+}
+
 void OpenProofConnectionsController::acceptBrowserAccountSession(
     const qulonglong fid, QByteArray csrf, const bool deviceBound)
 {
@@ -1126,6 +1405,12 @@ void OpenProofConnectionsController::acceptBrowserAccountSession(
     m_cloudSessionVerified=true;
     m_cloudDeviceVerified=deviceBound;
     m_cloudCsrf=std::move(csrf);
+#if defined(Q_OS_WASM)
+    if(deviceBound) {
+        refreshPushPreferences();
+        if(!m_pushPoll.isActive())m_pushPoll.start();
+    }
+#endif
     m_accountProofError.clear();
     fetchTopics();
     refreshBookmarkCollections();
@@ -4723,6 +5008,7 @@ void OpenProofConnectionsController::setViewerPrincipal(const qulonglong fid,con
 {
     if (m_viewerFid == fid && m_viewerNetwork==network) return;
     if(fid && network!=QStringLiteral("farcaster") && network!=QStringLiteral("hypersnap"))return;
+    clearPushPreferences();
     if(m_viewerFid) {
 #if !defined(Q_OS_WASM)
         // Write intent before cancelling requests and switching the viewer.

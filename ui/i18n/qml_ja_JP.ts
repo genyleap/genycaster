@@ -4300,6 +4300,22 @@ Company | https://company.com</source>
             <source>Replies, mentions, reactions, and new followers from Farcaster.</source>
             <translation>Farcaster の返信、メンション、リアクション、新しいフォロワー。</translation>
         </message>
+        <message id="genycaster.notifications.push_title">
+            <source>Push notifications</source>
+            <translation>プッシュ通知</translation>
+        </message>
+        <message id="genycaster.notifications.push_unavailable">
+            <source>Push service unavailable</source>
+            <translation>プッシュサービスを利用できません</translation>
+        </message>
+        <message id="genycaster.notifications.push_denied">
+            <source>Notification permission is denied in system settings</source>
+            <translation>システム設定で通知が拒否されています</translation>
+        </message>
+        <message id="genycaster.notifications.push_categories">
+            <source>Categories</source>
+            <translation>カテゴリ</translation>
+        </message>
         <message id="genycaster.notifications.desktop_running_only">
             <source>Desktop alerts while Genycaster is running</source>
             <translation>Genycaster の実行中にデスクトップ通知を表示</translation>

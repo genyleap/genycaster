@@ -1,0 +1,32 @@
+// Opt-in configuration shared by the API and standalone worker. No secrets
+// are read from public deployment configuration or command-line arguments.
+import {readFile,stat} from 'node:fs/promises';
+import {createNotificationRuntime} from './notification_worker.mjs';
+import {createIndexedNotificationSource} from './notification_ingestion.mjs';
+
+export async function loadNotificationConfiguration(path,accountStore,deployment) {
+    if(!path)return null;
+    const metadata=await stat(path);
+    if(!metadata.isFile()||metadata.size>65536||(metadata.mode&0o077)!==0)
+        throw Error('notification_config_permissions');
+    const config=JSON.parse(await readFile(path,'utf8'));
+    if(config.version!==1||typeof config.encryptionKey!=='string'||!/^[0-9a-f]{64}$/.test(config.encryptionKey)
+        ||!Array.isArray(config.sources)||!Array.isArray(config.enrollment))
+        throw Error('invalid_notification_config');
+    const runtime=createNotificationRuntime(accountStore,{encryptionKey:Buffer.from(config.encryptionKey,'hex'),transports:config.transports});
+    const names=new Set();
+    const sources=config.sources.map(source=>{
+        if(!['farcaster','hypersnap'].includes(source.network)||names.has(source.network))throw Error('duplicate_notification_source');
+        names.add(source.network);
+        return createIndexedNotificationSource({network:source.network,
+            issuer:source.network==='farcaster'?deployment.openProofIssuer:'hypersnap:native-registry',
+            origin:source.origin,apiKey:source.apiKey??''});
+    });
+    if(new Set(config.enrollment).size!==config.enrollment.length||config.enrollment.some(t=>!runtime.transports.includes(t)))
+        throw Error('invalid_notification_enrollment');
+    const enabled=Object.freeze([...config.enrollment]);
+    // Enrollment can remain disabled while testing transport credentials.
+    return {runtime,sources,api:Object.freeze({store:runtime.store,
+        validateEndpoint:(transport,endpoint)=>enabled.includes(transport)&&runtime.validateEndpoint(transport,endpoint),
+        transports:enabled,webPushPublicKey:enabled.includes('webpush')?runtime.webPushPublicKey:null})};
+}

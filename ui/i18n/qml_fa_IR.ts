@@ -4301,6 +4301,22 @@ Company | https://company.com</source>
             <source>Replies, mentions, reactions, and new followers from Farcaster.</source>
             <translation>پاسخ‌ها، اشاره‌ها، واکنش‌ها و دنبال‌کنندگان جدید در فارکستر.</translation>
         </message>
+        <message id="genycaster.notifications.push_title">
+            <source>Push notifications</source>
+            <translation>اعلان‌های پوش</translation>
+        </message>
+        <message id="genycaster.notifications.push_unavailable">
+            <source>Push service unavailable</source>
+            <translation>سرویس پوش در دسترس نیست</translation>
+        </message>
+        <message id="genycaster.notifications.push_denied">
+            <source>Notification permission is denied in system settings</source>
+            <translation>مجوز اعلان در تنظیمات سیستم رد شده است</translation>
+        </message>
+        <message id="genycaster.notifications.push_categories">
+            <source>Categories</source>
+            <translation>دسته‌ها</translation>
+        </message>
         <message id="genycaster.notifications.desktop_running_only">
             <source>Desktop alerts while Genycaster is running</source>
             <translation>اعلان‌های دسکتاپ هنگام اجرای جنی‌کستر</translation>

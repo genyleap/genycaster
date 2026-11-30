@@ -2108,6 +2108,14 @@ void PresentationBridge::resolveProfileUsername(const QString& username, const q
     openProfileFid(fid);
 }
 
+void PresentationBridge::openProfileFidText(const QString& value)
+{
+    // A protocol FID may exceed the exact JavaScript integer range.
+    bool ok=false;
+    const auto fid=value.toULongLong(&ok,10);
+    if(ok && fid>0 && QString::number(fid)==value)openProfileFid(fid);
+}
+
 void PresentationBridge::openProfileFid(const qulonglong fid)
 {
     if (fid == 0) {

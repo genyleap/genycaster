@@ -9,7 +9,7 @@ const modules=[
  'browser_setup_wallet.mjs','hypersnap_native_account.mjs','hypersnap_native_pow_worker.mjs',
  'farcaster_new_account.mjs','farcaster_recovery.mjs','farcaster_custody_recovery.mjs',
  'openproof_recovery.mjs','browser_protocol_signer.mjs','browser_device_session.mjs',
- 'browser_account_session.mjs','browser_media_upload.mjs','client_image_optimizer.mjs',
+ 'browser_account_session.mjs','browser_push.mjs','browser_media_upload.mjs','client_image_optimizer.mjs',
  'deployment_config.mjs','farcaster_protocol.mjs','secure_signer_vault.mjs',
  'recovery-phrase-dialog.mjs','vendor/noble-secp256k1.mjs','vendor/bip39-english.mjs'
 ];

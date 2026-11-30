@@ -1,0 +1,54 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createBrowserPushClient} from '../../ui/wasm/browser_push.mjs';
+import {deployment} from '../../ui/wasm/deployment_config.mjs';
+const id='11111111-2222-4333-8444-555555555555';
+function fixture() {
+    let local=null,remote=null,sub=null,permission='default',prompts=0,subject='farcaster:42';
+    const calls=[];
+    const environment={isSecureContext:true,location:{origin:deployment.publicOrigin,href:deployment.publicOrigin+'/genycaster.html'},
+        PushManager:function(){},indexedDB:{},atob:globalThis.atob,
+        Notification:{get permission(){return permission;},requestPermission(){prompts++;permission='granted';return Promise.resolve(permission);}},
+        navigator:{serviceWorker:{getRegistration:async()=>({active:{},pushManager:{
+            getSubscription:async()=>sub,
+            subscribe:async()=>sub={toJSON:()=>({endpoint:'https://fcm.googleapis.com/fcm/send/test',keys:{p256dh:'test',auth:'test'}}),
+                unsubscribe:async()=>{sub=null;return true;}}
+        }})}}};
+    const fetchImpl=async(path,options)=>{
+        calls.push(path);assert.equal(options.credentials,'same-origin');assert.equal(options.redirect,'error');
+        if(path.endsWith('/session'))return Response.json({fid:subject.split(':')[1],issuer:deployment.openProofIssuer,subject,auth_source:'device',csrf_token:'a'.repeat(43)});
+        if(path.endsWith('/push/config'))return Response.json({transports:['webpush'],webPushPublicKey:'A'.repeat(87)});
+        if(path.includes('/push/current'))return Response.json({subscription:remote});
+        if(path.endsWith('/push/subscriptions')&&options.method==='POST'){
+            assert.equal(options.headers['x-genycaster-csrf'],'a'.repeat(43));
+            const input=JSON.parse(options.body);assert.equal(input.transport,'webpush');
+            remote={id,kinds:input.kinds};return Response.json({id});
+        }
+        if(path.includes('/push/subscriptions?id=')){remote=null;return Response.json({revoked:true});}
+        if(path.includes('/push/target?'))return Response.json({target:{kind:'cast',id:'0x'+'a'.repeat(40)}});
+        throw Error('unexpected path');
+    };
+    const client=createBrowserPushClient({environment,fetchImpl,binding:{get:async()=>local,set:async value=>{local=value;}}});
+    return {client,calls,get prompts(){return prompts;},get local(){return local;},get sub(){return sub;},
+        setSubject:value=>subject=value,setPermission:value=>permission=value};
+}
+test('browser push is explicit, persists local opt-in, updates categories, and clears on disable',async()=>{
+    const f=fixture();
+    const initial=await f.client.refresh('farcaster','42');
+    assert.equal(initial.available,true);assert.equal(initial.enabled,false);assert.equal(f.prompts,0);
+    const pending=f.client.enable(['reply','mention']);
+    assert.equal(f.prompts,1);
+    assert.equal((await pending).enabled,true);assert.equal(f.local.id,id);
+    assert.deepEqual((await f.client.preferences(['reply'])).kinds,['reply']);
+    assert.equal((await f.client.refresh('farcaster','42')).enabled,true);
+    assert.deepEqual(await f.client.resolveActivation('farcaster','42',{subscriptionId:id,eventId:'social:event'}),{kind:'cast',id:'0x'+'a'.repeat(40)});
+    assert.equal((await f.client.disable()).enabled,false);assert.equal(f.local,null);assert.equal(f.sub,null);
+    assert.equal(await f.client.resolveActivation('farcaster','42',{subscriptionId:id,eventId:'social:event'}),null);
+});
+test('different principal cannot resolve old receipt or enroll using stale cookie',async()=>{
+    const f=fixture();await f.client.refresh('farcaster','42');await f.client.enable(['reply']);
+    f.setSubject('farcaster:7');
+    assert.equal(await f.client.resolveActivation('farcaster','42',{subscriptionId:id,eventId:'social:event'}),null);
+    assert.equal((await f.client.refresh('farcaster','42')).available,false);
+    await f.client.clear();assert.equal(f.local,null);assert.equal(f.sub,null);
+});

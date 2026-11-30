@@ -60,6 +60,7 @@ test('PostgreSQL: authenticated registration, cursor CAS, dedupe, lease, expiry 
         await assert.rejects(store.register(owner,hash,subscription,()=>false),/transport_unavailable/);
         const a=await store.register(owner,hash,subscription,validate);
         const b=await store.register(other,hash2,{...subscription,endpoint:'test-'+token()},validate);
+        const event={eventId:'reply:1',kind:'reply',occurredAt:Date.now(),targetKind:'cast',targetId:'0x'+'a'.repeat(40)};
         assert.equal(await store.active(owner,hash,a),true);
         assert.equal(await store.active(other,hash2,a),false);
         assert.equal(await store.revoke(other,hash2,a),false);

@@ -4300,6 +4300,22 @@ Company | https://company.com</source>
             <source>Replies, mentions, reactions, and new followers from Farcaster.</source>
             <translation>الردود والإشارات والتفاعلات والمتابعون الجدد من Farcaster.</translation>
         </message>
+        <message id="genycaster.notifications.push_title">
+            <source>Push notifications</source>
+            <translation>الإشعارات الفورية</translation>
+        </message>
+        <message id="genycaster.notifications.push_unavailable">
+            <source>Push service unavailable</source>
+            <translation>خدمة الإشعارات غير متاحة</translation>
+        </message>
+        <message id="genycaster.notifications.push_denied">
+            <source>Notification permission is denied in system settings</source>
+            <translation>إذن الإشعارات مرفوض في إعدادات النظام</translation>
+        </message>
+        <message id="genycaster.notifications.push_categories">
+            <source>Categories</source>
+            <translation>الفئات</translation>
+        </message>
         <message id="genycaster.notifications.desktop_running_only">
             <source>Desktop alerts while Genycaster is running</source>
             <translation>تنبيهات سطح المكتب أثناء تشغيل Genycaster</translation>

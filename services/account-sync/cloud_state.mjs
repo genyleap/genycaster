@@ -630,7 +630,7 @@ export function createCloudHandler({store, issuer, fetchImpl=globalThis.fetch,
       'streak','streak/cast','streak/preferences','streak/leaderboard','profile_activity',
       'muted_profiles','sticker_packs','feedback','buzz','buzz/preferences','buzz/inbox','buzz/ack',
       'pro/wallet/challenge','pro/wallet/verify','pro/wallets',
-      'session','session/challenge','session/proof','session/device/challenge','session/device/proof','session/device/revoke','swap/quote','push/subscriptions','push/active'].includes(entity)) {
+      'session','session/challenge','session/proof','session/device/challenge','session/device/proof','session/device/revoke','swap/quote','push/subscriptions','push/active','push/config','push/current','push/target'].includes(entity)) {
       respond(response,404,{error:'not_found'});return true;
     }
     // Internal signed, read-only entitlement check for the separate Media
@@ -806,7 +806,7 @@ export function createCloudHandler({store, issuer, fetchImpl=globalThis.fetch,
     try {
       // A device-scoped cloud cookie is mandatory. The transport is disabled
       // until the deployment supplies both the store and a validated adapter.
-      if(entity==='push/subscriptions' || entity==='push/active') {
+      if(entity==='push/subscriptions' || entity==='push/active' || entity==='push/config' || entity==='push/current' || entity==='push/target') {
         if(!owner.cookieAuth || owner.authSource!=='device' || !owner.deviceKey) {
           respond(response,403,{error:'verified_device_required'});return true;
         }
@@ -819,6 +819,25 @@ export function createCloudHandler({store, issuer, fetchImpl=globalThis.fetch,
         }
         const sessionHash=sessionDigest(owner.sessionToken);
         const ledger=notificationDelivery.store;
+        if(entity==='push/config' && request.method==='GET') {
+          respond(response,200,{transports:notificationDelivery.transports||[],
+            webPushPublicKey:notificationDelivery.webPushPublicKey||null});
+          return true;
+        }
+        if(entity==='push/current' && request.method==='GET') {
+          const transport=new URL(request.url,'http://localhost').searchParams.get('transport');
+          if(!['fcm','apns','wns','webpush','linux-session'].includes(transport)) {
+            respond(response,400,{error:'invalid_transport'});return true;
+          }
+          respond(response,200,{subscription:await ledger.current(owner,sessionHash,transport)});return true;
+        }
+        if(entity==='push/target' && request.method==='GET') {
+          const params=new URL(request.url,'http://localhost').searchParams;
+          const id=params.get('id'),eventId=params.get('event');
+          try {wakeEnvelope(id,eventId);} catch {respond(response,400,{error:'invalid_notification_id'});return true;}
+          const target=await ledger.target(owner,sessionHash,id,eventId);
+          respond(response,target?200:404,target?{target}:{error:'notification_not_found'});return true;
+        }
         if(entity==='push/active' && request.method==='GET') {
           const id=new URL(request.url,'http://localhost').searchParams.get('id');
           try {wakeEnvelope(id);} catch {respond(response,400,{error:'invalid_subscription_id'});return true;}

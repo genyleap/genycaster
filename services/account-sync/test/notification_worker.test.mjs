@@ -1,0 +1,49 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {normalizeIndexedNotifications,createIndexedNotificationSource,runNotificationIngestion} from '../notification_ingestion.mjs';
+import {drainNotificationQueue,runNotificationWorker} from '../notification_worker.mjs';
+const now=Date.now(),time=Math.floor(now/1000),hash='a'.repeat(40);
+const owner={issuer:'https://identity.example.test',subject:'farcaster:42',cursor:'',first_subscribed_ms:String(now-60000)};
+test('normalize provider notification aliases, stable identity, author mismatch and unsafe FIDs',()=>{
+    const reply={type:'cast-reply',timestamp:time,user:{fid:7},cast:{hash,author:{fid:7}}};
+    const reaction={type:'like',timestamp:time,cast:{hash,author:{fid:42}},reactions:[{user:{fid:8}},{user:{fid:7}}]};
+    const rows=[reply,{...reply,type:'reply'},reaction,{...reaction,reactions:[...reaction.reactions].reverse()},
+        {...reply,cast:{hash:'b'.repeat(40),author:{fid:42}}},{type:'follow',timestamp:time,user:{fid:9007199254740992}}];
+    const r=normalizeIndexedNotifications({notifications:rows},'42',now);
+    assert.equal(r.events.length,2);
+    assert.equal(r.events[0].targetId,'0x'+hash);
+    assert.equal(r.events[1].kind,'reaction');
+});
+test('source is fixed to configured protocol and paginates only a bounded fresh window',async()=>{
+    const calls=[];
+    const source=createIndexedNotificationSource({network:'farcaster',issuer:owner.issuer,origin:'https://read.example.test',apiKey:'test-key',now:()=>now,
+        fetchImpl:async(url,options)=>{
+            calls.push(String(url));assert.equal(options.redirect,'error');
+            assert.equal(options.headers['x-api-key'],'test-key');
+            return Response.json({notifications:[{type:'follow',timestamp:time,user:{fid:7}}],next:{cursor:calls.length===1?'next':null}});
+        }});
+    await assert.rejects(source.read({...owner,subject:'hypersnap:42'}),/principal/);
+    const result=await source.read(owner);
+    assert.equal(result.events.length,1);assert.equal(result.covered,true);assert.equal(calls.length,2);
+    assert.match(calls[1],/cursor=next/);
+});
+test('ingestion scopes enrollment and respects cancellation',async()=>{
+    const controller=new AbortController(),events=[];
+    const store={sourceOwners:async()=>[owner],ingest:async(o,source,cursor,next,rows)=>{
+        assert.equal(o,owner);assert.equal(cursor,'');assert.equal(next,String(now));events.push(...rows);
+        controller.abort();return true;
+    }};
+    const fresh={eventId:'fresh',occurredAt:now-1000},old={eventId:'old',occurredAt:now-120000};
+    await runNotificationIngestion(store,[{name:'farcaster-indexed-v2',network:'farcaster',issuer:owner.issuer,
+        read:async()=>({events:[fresh,old],covered:true})}],{signal:controller.signal,now:()=>now});
+    assert.deepEqual(events,[fresh]);
+});
+test('worker drains bounded batches and prunes without a UI process',async()=>{
+    let leases=0,settled=0,prunes=0;
+    const runtime={store:{lease:async()=>{leases++;return {subscription_id:'11111111-2222-4333-8444-555555555555',attempts:1};},
+        destination:async()=>null,settle:async()=>settled++,prune:async()=>prunes++},senders:{}};
+    assert.equal(await drainNotificationQueue(runtime,{limit:3}),3);assert.equal(settled,3);
+    const controller=new AbortController();
+    await runNotificationWorker(runtime,{signal:controller.signal,onMetric:m=>{assert.equal(m.processed,16);controller.abort();}});
+    assert.equal(prunes,1);assert.equal(leases,19);
+});

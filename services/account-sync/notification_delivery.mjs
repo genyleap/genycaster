@@ -27,10 +27,13 @@ export function normalizeEvent(event,now=Date.now()) {
     return {...event};
 }
 // A generic wake is safe on the lock screen. The authenticated inbox is authoritative.
-export function wakeEnvelope(subscriptionId) {
+export function wakeEnvelope(subscriptionId,eventId) {
     if(typeof subscriptionId!=='string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(subscriptionId))
         throw new Error('invalid_subscription_id');
-    return {version:1,kind:'inbox-wake',subscriptionId};
+    if(eventId===undefined)return {version:1,kind:'inbox-wake',subscriptionId};
+    if(typeof eventId!=='string'||!/^[A-Za-z0-9:_-]{1,192}$/.test(eventId))
+        throw Error('invalid_notification_event_id');
+    return {version:2,kind:'inbox-wake',subscriptionId,eventId};
 }
 export function retryDelay(attempt) {
     if(!Number.isInteger(attempt)||attempt<1||attempt>8)throw new Error('invalid_attempt');
@@ -102,10 +105,48 @@ export function createDeliveryStore(pool,cipher,{buzzReady=false}={}) {
             const r=await pool.query('SELECT 1 FROM notification_subscriptions n JOIN account_sessions s ON s.token_hash=n.session_hash AND s.issuer=n.issuer AND s.subject=n.subject WHERE n.id=$1 AND n.session_hash=$2 AND n.issuer=$3 AND n.subject=$4 AND s.expires_at>now()',[id,sessionHash,owner.issuer,owner.subject]);
             return r.rowCount===1;
         },
+        async current(owner,sessionHash,transport) {
+            if(!validOwner(owner)||!transports.has(transport))return null;
+            const r=await pool.query(`SELECT n.id,n.kinds FROM notification_subscriptions n JOIN account_sessions s
+                ON s.token_hash=n.session_hash AND s.issuer=n.issuer AND s.subject=n.subject
+                WHERE n.session_hash=$1 AND n.issuer=$2 AND n.subject=$3 AND n.transport=$4 AND s.expires_at>now()`,
+                [sessionHash,owner.issuer,owner.subject,transport]);
+            return r.rows[0]||null;
+        },
+        async target(owner,sessionHash,id,eventId) {
+            if(!validOwner(owner))return null;
+            wakeEnvelope(id,eventId);
+            const r=await pool.query(`SELECT e.target_kind AS kind,e.target_id AS id
+                FROM notification_subscriptions n JOIN account_sessions s
+                  ON s.token_hash=n.session_hash AND s.issuer=n.issuer AND s.subject=n.subject
+                JOIN notification_deliveries d ON d.subscription_id=n.id AND d.issuer=n.issuer AND d.subject=n.subject
+                JOIN notification_events e ON e.issuer=d.issuer AND e.subject=d.subject AND e.event_id=d.event_id
+                WHERE n.id=$1 AND n.session_hash=$2 AND n.issuer=$3 AND n.subject=$4 AND e.event_id=$5
+                  AND s.expires_at>now() AND e.kind=ANY(n.kinds) AND d.attempts>0
+                  AND d.terminal_at IS NULL AND e.occurred_at>now()-interval '24 hours'`,
+                [id,sessionHash,owner.issuer,owner.subject,eventId]);
+            return r.rows[0]||null;
+        },
         async revoke(owner,sessionHash,id) {
             if(!validOwner(owner))return false; wakeEnvelope(id);
             const r=await pool.query('DELETE FROM notification_subscriptions WHERE id=$1 AND session_hash=$2 AND issuer=$3 AND subject=$4',[id,sessionHash,owner.issuer,owner.subject]);
             return r.rowCount===1;
+        },
+        async sourceOwners(issuer,network,source,after='',limit=16) {
+            if(!['farcaster','hypersnap'].includes(network)||typeof issuer!=='string'||
+                typeof after!=='string'||!Number.isInteger(limit)||limit<1||limit>64)
+                throw Error('invalid_notification_source_query');
+            const r=await pool.query(`SELECT n.issuer,n.subject,
+                COALESCE(c.cursor,'') AS cursor,
+                floor(extract(epoch FROM min(n.created_at))*1000)::bigint::text AS first_subscribed_ms
+                FROM notification_subscriptions n JOIN account_sessions s
+                  ON s.token_hash=n.session_hash AND s.issuer=n.issuer AND s.subject=n.subject
+                LEFT JOIN notification_source_cursors c ON c.issuer=n.issuer AND c.subject=n.subject AND c.source=$3
+                WHERE n.issuer=$1 AND n.subject LIKE $2 AND n.subject>$4 AND s.expires_at>now()
+                AND EXISTS(SELECT 1 FROM unnest(n.kinds) k WHERE k<>'buzz')
+                GROUP BY n.issuer,n.subject,c.cursor ORDER BY n.subject LIMIT $5`,
+                [issuer,network+':%',source,after,limit]);
+            return r.rows;
         },
         async ingest(owner,source,expectedCursor,nextCursor,events) {
             if(!validOwner(owner)||typeof source!=='string'||!/^[a-z][a-z0-9-]{0,63}$/.test(source)
@@ -119,7 +160,7 @@ export function createDeliveryStore(pool,cipher,{buzzReady=false}={}) {
                 if(c.rows[0]?.cursor!==expectedCursor){await client.query('ROLLBACK');return false;}
                 for(const e of normalized) {
                     const inserted=await client.query('INSERT INTO notification_events(issuer,subject,event_id,kind,occurred_at,target_kind,target_id) VALUES($1,$2,$3,$4,to_timestamp($5::double precision/1000),$6,$7) ON CONFLICT DO NOTHING',[owner.issuer,owner.subject,e.eventId,e.kind,e.occurredAt,e.targetKind,e.targetId]);
-                    if(inserted.rowCount===1&&e.occurredAt>Date.now()-300_000)await client.query('INSERT INTO notification_deliveries(subscription_id,issuer,subject,event_id) SELECT n.id,n.issuer,n.subject,$3 FROM notification_subscriptions n JOIN account_sessions s ON s.token_hash=n.session_hash AND s.issuer=n.issuer AND s.subject=n.subject WHERE n.issuer=$1 AND n.subject=$2 AND $4=ANY(n.kinds) AND s.expires_at>now() ON CONFLICT DO NOTHING',[owner.issuer,owner.subject,e.eventId,e.kind]);
+                    if(inserted.rowCount===1&&e.occurredAt>Date.now()-300_000)await client.query('INSERT INTO notification_deliveries(subscription_id,issuer,subject,event_id) SELECT n.id,n.issuer,n.subject,$3 FROM notification_subscriptions n JOIN account_sessions s ON s.token_hash=n.session_hash AND s.issuer=n.issuer AND s.subject=n.subject WHERE n.issuer=$1 AND n.subject=$2 AND $4=ANY(n.kinds) AND s.expires_at>now() AND floor(extract(epoch FROM n.created_at)*1000)<=$5::bigint ON CONFLICT DO NOTHING',[owner.issuer,owner.subject,e.eventId,e.kind,e.occurredAt]);
                 }
                 await client.query('UPDATE notification_source_cursors SET cursor=$4,updated_at=now() WHERE issuer=$1 AND subject=$2 AND source=$3',[owner.issuer,owner.subject,source,nextCursor]);
                 await client.query('COMMIT');return true;
@@ -179,7 +220,7 @@ export async function dispatchOne(store,adapters) {
         const send=destination&&Object.hasOwn(adapters,destination.transport)?adapters[destination.transport]:null;
         if(!destination)outcome='terminal';
         else if(typeof send==='function') {
-            const result=await send(destination.endpoint,wakeEnvelope(lease.subscription_id),{signal:AbortSignal.timeout(20_000)});
+            const result=await send(destination.endpoint,wakeEnvelope(lease.subscription_id,lease.event_id),{signal:AbortSignal.timeout(20_000)});
             if(['delivered','retry','expired','terminal'].includes(result))outcome=result;
         }
     }catch{}

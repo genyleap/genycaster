@@ -15,7 +15,7 @@ const PUBLIC_FILES=new Set([
     "genycaster-boot-icon.svg","intro-base.svg","intro-farcaster.svg","intro-hypersnap.svg","intro-openproof.svg","genycaster-update-icon.svg","apple-touch-icon.png",
     "apple-touch-icon-precomposed.png",
     "secure_signer_vault.mjs","farcaster_protocol.mjs",
-    "browser_protocol_signer.mjs","browser_device_session.mjs","browser_account_session.mjs",
+    "browser_protocol_signer.mjs","browser_device_session.mjs","browser_account_session.mjs","browser_push.mjs",
     "browser_media_upload.mjs","client_image_optimizer.mjs",
     // Deployment authority is never stored in offline caches.
     "farcaster_recovery.mjs","recovery-phrase-dialog.mjs",
@@ -149,14 +149,35 @@ self.addEventListener("fetch",event=>{
 // never trusted content or navigation authority. Do not cache private checks.
 function notificationWake(value) {
     return value && typeof value==="object" && !Array.isArray(value)
-        && Object.keys(value).sort().join(",")==="kind,subscriptionId,version"
-        && value.version===1 && value.kind==="inbox-wake"
+        && ((value.version===1 && Object.keys(value).sort().join(",")==="kind,subscriptionId,version")
+            || (value.version===2 && Object.keys(value).sort().join(",")==="eventId,kind,subscriptionId,version"
+                && typeof value.eventId==="string" && /^[A-Za-z0-9:_-]{1,192}$/.test(value.eventId)))
+        && value.kind==="inbox-wake"
         && typeof value.subscriptionId==="string"
         && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(value.subscriptionId);
+}
+// Local opt-in is a separate gate from the live server session. Both
+// must agree, including when every application window is closed.
+async function localPushBinding() {
+    if(!self.indexedDB)return null;
+    const db=await new Promise((resolve,reject)=>{
+        const request=self.indexedDB.open("genycaster-push-v1",1);
+        request.onupgradeneeded=()=>request.result.createObjectStore("binding");
+        request.onsuccess=()=>resolve(request.result);
+        request.onerror=()=>reject(Error("push_storage_unavailable"));
+        request.onblocked=()=>reject(Error("push_storage_unavailable"));
+    });
+    try{return await new Promise((resolve,reject)=>{
+        const tx=db.transaction("binding","readonly"),request=tx.objectStore("binding").get("active");
+        tx.oncomplete=()=>resolve(request.result||null);
+        tx.onerror=()=>reject(Error("push_storage_unavailable"));
+        tx.onabort=()=>reject(Error("push_storage_unavailable"));
+    });}finally{db.close();}
 }
 async function notificationStillActive(value) {
     if(!notificationWake(value))return false;
     try {
+        if((await localPushBinding())?.id!==value.subscriptionId)return false;
         const url=new URL("/api/v1/cloud/push/active",self.location.origin);
         url.searchParams.set("id",value.subscriptionId);
         const response=await fetch(url,{credentials:"same-origin",cache:"no-store",
@@ -169,7 +190,7 @@ self.addEventListener("push",event=>{
         let wake;
         try {
             const raw=event.data?.text();
-            if(typeof raw!=="string" || raw.length>256)return;
+            if(typeof raw!=="string" || raw.length>320)return;
             wake=JSON.parse(raw);
         }catch{return;}
         if(!await notificationStillActive(wake))return;
@@ -189,7 +210,14 @@ self.addEventListener("notificationclick",event=>{
             const url=new URL(client.url);
             return url.origin===app.origin && url.pathname===app.pathname;
         });
-        if(existing)await existing.focus();
-        else await self.clients.openWindow(app.href);
+        const wake=event.notification.data;
+        if(existing) {
+            existing.postMessage({type:"genycaster-notification-activation",wake});
+            await existing.focus();
+        }else {
+            app.searchParams.set("push-id",wake.subscriptionId);
+            if(wake.version===2)app.searchParams.set("push-event",wake.eventId);
+            await self.clients.openWindow(app.href);
+        }
     })());
 });

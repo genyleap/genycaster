@@ -1,0 +1,157 @@
+// Browser permission, PushManager and verified cloud session are separate
+// authorities. The page never persists an authentication cookie or CSRF token.
+import {deployment} from './deployment_config.mjs';
+export const allKinds=Object.freeze(['reply','mention','reaction','recast','follow','quote','buzz']);
+const uuid=s=>typeof s==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(s);
+const validReceipt=s=>typeof s==='string'&&/^[A-Za-z0-9:_-]{1,192}$/.test(s);
+const validKinds=v=>Array.isArray(v)&&v.length>0&&new Set(v).size===v.length&&v.every(k=>allKinds.includes(k));
+const validPrincipal=(network,fid)=>['farcaster','hypersnap'].includes(network)&&typeof fid==='string'&&/^[1-9][0-9]{0,19}$/.test(fid);
+const targetOk=t=>t&&((t.kind==='inbox'&&t.id==='')||(t.kind==='cast'&&/^0x[0-9a-f]{40}$/.test(t.id))
+    ||(t.kind==='profile'&&typeof t.id==='string'&&/^[1-9][0-9]{0,19}$/.test(t.id)&&BigInt(t.id)<=18446744073709551615n));
+export function createPushBindingStore(environment=globalThis) {
+    function open() {
+        return new Promise((resolve,reject)=>{
+            const request=environment.indexedDB.open('genycaster-push-v1',1);
+            request.onupgradeneeded=()=>request.result.createObjectStore('binding');
+            request.onsuccess=()=>resolve(request.result);request.onerror=()=>reject(Error('push_storage_unavailable'));
+            request.onblocked=()=>reject(Error('push_storage_unavailable'));
+        });
+    }
+    async function access(mode,value) {
+        const db=await open();
+        try{return await new Promise((resolve,reject)=>{
+            const tx=db.transaction('binding',mode),store=tx.objectStore('binding');
+            const request=mode==='readonly'?store.get('active'):value?store.put(value,'active'):store.delete('active');
+            tx.oncomplete=()=>resolve(request.result);tx.onerror=()=>reject(Error('push_storage_unavailable'));
+            tx.onabort=()=>reject(Error('push_storage_unavailable'));
+        });}finally{db.close();}
+    }
+    return {get:()=>access('readonly'),set:value=>access('readwrite',value)};
+}
+export function createBrowserPushClient({environment=globalThis,fetchImpl=environment.fetch.bind(environment),
+    binding=createPushBindingStore(environment)}={}) {
+    let prepared=null,revision=0;
+    const supported=()=>environment.isSecureContext===true&&environment.location?.origin===deployment.publicOrigin
+        &&typeof environment.Notification?.requestPermission==='function'&&!!environment.navigator?.serviceWorker
+        &&!!environment.PushManager&&!!environment.indexedDB;
+    const request=async(path,opts={})=>{
+        const response=await fetchImpl('/api/v1/cloud/'+path,{credentials:'same-origin',cache:'no-store',
+            redirect:'error',signal:AbortSignal.timeout(12000),...opts});
+        if(!response.ok)throw Error(response.status===401?'push_account_unavailable':'push_service_unavailable');
+        const raw=await response.text();if(raw.length>4096)throw Error('push_service_unavailable');
+        return JSON.parse(raw);
+    };
+    const session=async(network,fid)=>{
+        const body=await request('session');
+        const issuer=network==='hypersnap'?'hypersnap:native-registry':deployment.openProofIssuer;
+        if(!validPrincipal(network,fid)||body.issuer!==issuer||body.subject!==network+':'+fid
+            ||body.fid!==fid||body.auth_source!=='device'||!/^[A-Za-z0-9_-]{43}$/.test(body.csrf_token||''))
+            throw Error('push_account_unavailable');
+        return body;
+    };
+    const check=op=>{if(op!==revision)throw Error('push_account_changed');};
+    const headers=csrf=>({'content-type':'application/json','x-genycaster-csrf':csrf});
+    const state=(values={})=>({supported:supported(),available:false,enabled:false,registered:false,
+        permission:environment.Notification?.permission||'unsupported',kinds:[...allKinds],...values});
+    async function refresh(network,fid) {
+        const op=++revision;prepared=null;
+        if(!supported())return state();
+        try{
+            const account=await session(network,fid);
+            const [config,current,reg]=await Promise.all([request('push/config'),request('push/current?transport=webpush'),
+                environment.navigator.serviceWorker.getRegistration(environment.location.href)]);
+            check(op);
+            if(!reg?.active||!config.transports?.includes('webpush')||!/^[A-Za-z0-9_-]{87}$/.test(config.webPushPublicKey||''))return state();
+            const sub=await reg.pushManager.getSubscription(),local=await binding.get();
+            check(op);
+            const remote=current.subscription;
+            const registered=uuid(remote?.id)&&local?.id===remote.id&&local?.subject===account.subject;
+            const enabled=environment.Notification.permission==='granted'&&!!sub&&registered;
+            prepared={network,fid,reg,publicKey:config.webPushPublicKey,remote,enabled};
+            return state({available:true,enabled,registered,kinds:validKinds(remote?.kinds)?remote.kinds:[...allKinds]});
+        }catch{return state({error:'unavailable'});}
+    }
+    async function register(p,kinds,op,allowSubscribe) {
+        if(!validKinds(kinds))throw Error('push_invalid_preferences');
+        const account=await session(p.network,p.fid);check(op);
+        let sub=await p.reg.pushManager.getSubscription();check(op);
+        // A different local owner must not reuse a browser subscription.
+        const old=await binding.get();check(op);
+        if(sub&&(!old||old.subject!==account.subject)) {
+            if(!allowSubscribe)throw Error('push_account_changed');
+            await sub.unsubscribe();sub=null;check(op);
+        }
+        if(!sub&&allowSubscribe) {
+            const key=Uint8Array.from(environment.atob(p.publicKey.replace(/-/g,'+').replace(/_/g,'/')),c=>c.charCodeAt(0));
+            sub=await p.reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:key});
+        }
+        if(!sub)throw Error('push_subscription_unavailable');
+        check(op);
+        const json=sub.toJSON(),endpoint=JSON.stringify({endpoint:json.endpoint,keys:json.keys});
+        const result=await request('push/subscriptions',{method:'POST',headers:headers(account.csrf_token),
+            body:JSON.stringify({transport:'webpush',endpoint,kinds})});
+        check(op);
+        if(!uuid(result.id))throw Error('push_service_unavailable');
+        await binding.set({id:result.id,subject:account.subject});
+        if(op!==revision){
+            // A late registration must not resurrect local opt-in after sign-out.
+            const current=await binding.get();
+            if(current?.id===result.id&&current?.subject===account.subject)await binding.set(null);
+            check(op);
+        }
+        p.remote={id:result.id,kinds};p.enabled=true;
+        return state({available:true,enabled:true,registered:true,kinds});
+    }
+    function enable(kinds) {
+        const p=prepared,op=++revision;
+        if(!p||!supported())return Promise.resolve(state());
+        // The permission request is made synchronously in the original user
+        // gesture; no automatic prompt during page load or account restore.
+        const permission=environment.Notification.permission==='granted'?'granted':environment.Notification.requestPermission();
+        return Promise.resolve(permission).then(result=>{
+            check(op);
+            if(result!=='granted')return state({available:true,permission:result});
+            return register(p,kinds,op,true);
+        }).catch(()=>state({available:true,enabled:p.enabled,registered:uuid(p.remote?.id),error:'registration_failed'}));
+    }
+    function preferences(kinds) {
+        const p=prepared,op=++revision;
+        if(!p?.enabled)return Promise.resolve(state({available:!!p}));
+        return register(p,kinds,op,false).catch(()=>state({available:true,enabled:p.enabled,registered:uuid(p.remote?.id),kinds:p.remote?.kinds,error:'registration_failed'}));
+    }
+    async function disable() {
+        const p=prepared,op=++revision;
+        if(!p)return state();
+        // Suppress local delivery even if the service is offline.
+        await binding.set(null);check(op);p.enabled=false;
+        try{
+            const account=await session(p.network,p.fid);check(op);
+            if(uuid(p.remote?.id))await request('push/subscriptions?id='+p.remote.id,
+                {method:'DELETE',headers:headers(account.csrf_token)});
+        }catch{}
+        try{const sub=await p.reg.pushManager.getSubscription();if(sub)await sub.unsubscribe();}catch{}
+        check(op);p.remote=null;
+        return state({available:true});
+    }
+    async function clear() {
+        ++revision;prepared=null;
+        try{await binding.set(null);}catch{}
+        try{
+            const reg=await environment.navigator?.serviceWorker?.getRegistration(environment.location.href);
+            const sub=await reg?.pushManager?.getSubscription();if(sub)await sub.unsubscribe();
+        }catch{}
+    }
+    async function resolveActivation(network,fid,receipt) {
+        if(!uuid(receipt?.subscriptionId)||!validReceipt(receipt?.eventId))return null;
+        const op=revision;
+        try{
+            const account=await session(network,fid),local=await binding.get();
+            check(op);
+            if(local?.id!==receipt.subscriptionId||local?.subject!==account.subject)return null;
+            const query=new URLSearchParams({id:receipt.subscriptionId,event:receipt.eventId});
+            const result=await request('push/target?'+query);
+            check(op);return targetOk(result.target)?result.target:null;
+        }catch{return null;}
+    }
+    return {refresh,enable,preferences,disable,clear,resolveActivation,supported};
+}

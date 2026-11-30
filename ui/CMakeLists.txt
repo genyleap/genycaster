@@ -900,6 +900,9 @@ if(EMSCRIPTEN)
             "${CMAKE_CURRENT_SOURCE_DIR}/wasm/browser_account_session.mjs"
             "$<TARGET_FILE_DIR:genycaster>/browser_account_session.mjs"
         COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "${CMAKE_CURRENT_SOURCE_DIR}/wasm/browser_push.mjs"
+            "$<TARGET_FILE_DIR:genycaster>/browser_push.mjs"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
             "${CMAKE_CURRENT_SOURCE_DIR}/wasm/browser_media_upload.mjs"
             "$<TARGET_FILE_DIR:genycaster>/browser_media_upload.mjs"
         COMMAND ${CMAKE_COMMAND} -E copy_if_different

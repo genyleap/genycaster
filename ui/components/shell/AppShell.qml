@@ -1080,6 +1080,25 @@ Item {
     }
     Connections {
         target: openProofConnections
+        function onPushTargetRequested(kind, id) {
+            if (!presentationBridge.isAuthenticated || root.shuttingDown) return
+            root.openShellRoute("notifications")
+            if (kind === "cast" && /^0x[0-9a-f]{40}$/.test(id)) {
+                root.rememberShellRouteForReturn()
+                presentationBridge.clearDetailHistory()
+                root.shellRoute = ""
+                presentationBridge.openCast(id)
+            } else if (kind === "profile" && /^[1-9][0-9]{0,19}$/.test(id)) {
+                root.rememberShellRouteForReturn()
+                presentationBridge.clearDetailHistory()
+                root.shellRoute = ""
+                presentationBridge.openProfileFidText(id)
+            }
+        }
+    }
+
+    Connections {
+        target: openProofConnections
         function onBookmarkCollectionChoiceRequested(hash) {
             root.bookmarkChoiceHash=hash
             root.bookmarkChoiceOwner=Number(presentationBridge.accountFid)
@@ -1602,8 +1621,10 @@ Item {
         root.clearPendingShellReturn()
         const nextRoute = String(route || "")
         root.shellRoute = nextRoute
-        if (nextRoute === "notifications")
+        if (nextRoute === "notifications") {
             presentationBridge.openNotifications()
+            openProofConnections.refreshPushPreferences()
+        }
         if (nextRoute === "apps")
             appsTopTimer.restart()
     }
@@ -2664,6 +2685,9 @@ Item {
                                                 compact: root.compact
                                                 accountFid: presentationBridge.accountFid
                                                 accountProfile: presentationBridge.accountProfile
+                                                pushPreferences: openProofConnections.pushPreferences
+                                                onPushEnabledRequested: enabled => openProofConnections.setPushEnabled(enabled)
+                                                onPushKindsRequested: kinds => openProofConnections.setPushKinds(kinds)
                                                 desktopAlertsAvailable: presentationBridge.desktopNotificationAvailable
                                                 desktopAlertsEnabled: presentationBridge.desktopNotificationEnabled
                                                 onDesktopAlertsRequested: enabled => presentationBridge.setDesktopNotificationEnabled(enabled)

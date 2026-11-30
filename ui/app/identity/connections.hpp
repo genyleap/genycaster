@@ -31,6 +31,7 @@
 #include <QObject>
 class QSettings;
 class QNetworkRequest;
+class QJsonObject;
 #include <QString>
 #include <QStringList>
 #include <QUrl>
@@ -55,6 +56,7 @@ class OpenProofConnectionsController final : public QObject {
     Q_PROPERTY(QString pendingProvider READ pendingProvider NOTIFY stateChanged)
     Q_PROPERTY(QString manualLinkedInUrl READ manualLinkedInUrl NOTIFY stateChanged)
     Q_PROPERTY(bool cloudBusy READ cloudBusy NOTIFY cloudStateChanged)
+    Q_PROPERTY(QVariantMap pushPreferences READ pushPreferences NOTIFY pushPreferencesChanged)
     Q_PROPERTY(bool cloudAuthorizationReady READ cloudAuthorizationReady NOTIFY stateChanged)
     Q_PROPERTY(QString stickerPreviewBaseUrl READ stickerPreviewBaseUrl CONSTANT)
     Q_PROPERTY(bool cloudSessionBusy READ cloudSessionBusy NOTIFY stateChanged)
@@ -161,6 +163,10 @@ public:
     [[nodiscard]] bool cachedSnapshot() const noexcept;
     [[nodiscard]] QString pendingProvider() const;
     [[nodiscard]] QString manualLinkedInUrl() const;
+    [[nodiscard]] QVariantMap pushPreferences() const { return m_pushPreferences; }
+    Q_INVOKABLE void refreshPushPreferences();
+    Q_INVOKABLE void setPushEnabled(bool enabled);
+    Q_INVOKABLE void setPushKinds(const QStringList& kinds);
     [[nodiscard]] bool cloudBusy() const noexcept { return m_cloudRequest != nullptr; }
     [[nodiscard]] bool cloudAuthorizationReady() const noexcept {
         return (m_verified && !m_accountBearer.isEmpty()) || m_cloudSessionVerified;
@@ -456,6 +462,8 @@ public:
     [[nodiscard]] static QStringList parseProviderCatalog(const QByteArray& json);
 
 signals:
+    void pushPreferencesChanged();
+    void pushTargetRequested(const QString& kind, const QString& id);
     void swapAvailabilityChanged(bool available);
     void swapQuoteReceived(const QString& requestId, const QVariantMap& quote,
                            const QString& error);
@@ -491,6 +499,20 @@ signals:
                                     bool deleted, int revision);
 
 private:
+    void startPushOperation(const QString& action, const QStringList& kinds = {});
+    void pollPushOperation();
+    void clearPushPreferences();
+    void pushCloudRequest(const QString& path, const QString& verb, const QJsonObject& body,
+                          std::function<void(int,const QJsonObject&)> done);
+    void finishNativePush(const QString& error = {});
+    QPointer<QNetworkReply> m_pushRequest{};
+    QStringList m_pushRequestedKinds{};
+    QString m_pushSubscriptionId{};
+    quint64 m_pushSerial{};
+    QVariantMap m_pushPreferences{};
+    QTimer m_pushPoll{this};
+    QString m_pushOperation{};
+    qint64 m_pushDeadline{};
     [[nodiscard]] QString manualLinkedInSettingKey() const;
     void clearAccountGrant();
     void restoreAccountSession();

@@ -4301,6 +4301,22 @@ Empresa | https://company.com</translation>
             <source>Replies, mentions, reactions, and new followers from Farcaster.</source>
             <translation>Respuestas, menciones, reacciones y nuevos seguidores de Farcaster.</translation>
         </message>
+        <message id="genycaster.notifications.push_title">
+            <source>Push notifications</source>
+            <translation>Notificaciones push</translation>
+        </message>
+        <message id="genycaster.notifications.push_unavailable">
+            <source>Push service unavailable</source>
+            <translation>Servicio push no disponible</translation>
+        </message>
+        <message id="genycaster.notifications.push_denied">
+            <source>Notification permission is denied in system settings</source>
+            <translation>Permiso denegado en los ajustes del sistema</translation>
+        </message>
+        <message id="genycaster.notifications.push_categories">
+            <source>Categories</source>
+            <translation>Categorías</translation>
+        </message>
         <message id="genycaster.notifications.desktop_running_only">
             <source>Desktop alerts while Genycaster is running</source>
             <translation>Avisos de escritorio mientras Genycaster está en ejecución</translation>

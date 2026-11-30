@@ -4301,6 +4301,22 @@ Company | https://company.com</translation>
             <source>Replies, mentions, reactions, and new followers from Farcaster.</source>
             <translation>Replies, mentions, reactions, and new followers from Farcaster.</translation>
         </message>
+        <message id="genycaster.notifications.push_title">
+            <source>Push notifications</source>
+            <translation>Push notifications</translation>
+        </message>
+        <message id="genycaster.notifications.push_unavailable">
+            <source>Push service unavailable</source>
+            <translation>Push service unavailable</translation>
+        </message>
+        <message id="genycaster.notifications.push_denied">
+            <source>Notification permission is denied in system settings</source>
+            <translation>Notification permission is denied in system settings</translation>
+        </message>
+        <message id="genycaster.notifications.push_categories">
+            <source>Categories</source>
+            <translation>Categories</translation>
+        </message>
         <message id="genycaster.notifications.desktop_running_only">
             <source>Desktop alerts while Genycaster is running</source>
             <translation>Desktop alerts while Genycaster is running</translation>

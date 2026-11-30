@@ -99,6 +99,57 @@
     let client = null, initializedBase = "", epoch = 0, owner = "";
     let nativeClient = null;
     let ownerProtocol = "";
+    let pushClient=null,pushLoading=null,pushResult=null,pushOperation=0,pushPending=false;
+    let pushActivation=null,pushRetirement=Promise.resolve();
+    const pushReady=()=>pushLoading??=(import('./browser_push.mjs').then(m=>pushClient=m.createBrowserPushClient({environment:window})).catch(error=>{pushLoading=null;throw error;}));
+    function clearPushOwner() {
+        ++pushOperation;pushResult=null;pushPending=false;pushActivation=null;
+        if(!window.navigator?.serviceWorker)return;
+        pushRetirement=pushRetirement.catch(()=>{}).then(()=>pushReady()).then(client=>client.clear()).catch(()=>{});
+    }
+    function validPushWake(wake) {
+        return wake && /^[0-9a-f-]{36}$/.test(wake.subscriptionId||'')
+            && (wake.version===1 || (wake.version===2 && /^[A-Za-z0-9:_-]{1,192}$/.test(wake.eventId||'')));
+    }
+    try {
+        const url=new URL(window.location.href),id=url.searchParams.get('push-id'),eventId=url.searchParams.get('push-event');
+        const wake={version:eventId?2:1,subscriptionId:id,eventId};
+        if(validPushWake(wake))pushActivation=wake;
+        if(id!==null){url.searchParams.delete('push-id');url.searchParams.delete('push-event');window.history.replaceState(null,'',url.href);}
+    }catch{}
+    window.navigator?.serviceWorker?.addEventListener('message',event=>{
+        if(event.source?.scriptURL && new URL(event.source.scriptURL).origin===window.location.origin && event.data?.type==='genycaster-notification-activation'&&validPushWake(event.data.wake))
+            pushActivation=event.data.wake;
+    });
+    window.__genycasterPush=Object.freeze({
+        supported:()=>window.isSecureContext===true&&!!window.PushManager&&!!window.navigator?.serviceWorker&&!!window.Notification&&!!window.indexedDB,
+        start(action,network,fid,kinds) {
+            if(pushPending)return false;
+            const current=++pushOperation;
+            pushResult=null;pushPending=true;
+            // Enable must retain the original user activation; only a prepared
+            // client can request permission, without a preceding await/import.
+            let task;
+            try{
+                if(action==='refresh')task=pushRetirement.then(()=>pushReady()).then(c=>c.refresh(network,fid));
+                else if(action==='enable'&&pushClient)task=pushClient.enable(kinds);
+                else if(action==='disable'&&pushClient)task=pushClient.disable();
+                else if(action==='preferences'&&pushClient)task=pushClient.preferences(kinds);
+                else if(action==='activation'&&pushActivation){
+                    const receipt=pushActivation;pushActivation=null;
+                    task=pushReady().then(c=>receipt.version===1?null:c.resolveActivation(network,fid,receipt))
+                        .then(target=>({activation:target||{kind:'inbox',id:''}}));
+                }else {pushPending=false;return false;}
+            }catch{pushPending=false;return false;}
+            Promise.resolve(task).then(result=>{if(current===pushOperation)pushResult=JSON.stringify(result);})
+                .catch(()=>{if(current===pushOperation)pushResult=JSON.stringify({error:'unavailable'});})
+                .finally(()=>{if(current===pushOperation)pushPending=false;});
+            return true;
+        },
+        take(){const result=pushResult;pushResult=null;return result||'';},
+        hasActivation:()=>pushActivation!==null,
+        clear:clearPushOwner
+    });
     let inFlight = false;
     let recoveryController = null;
     let rememberedWrite = Promise.resolve();
@@ -327,6 +378,7 @@
         if (action === "forget-account") {
             window.__genycasterSetupWallet.cancel();
             const previousOwner=owner,previousProtocol=ownerProtocol;
+            clearPushOwner();
             const pendingCloud=accountSessionPromise;
             cancelAccountSession();
             cancelMedia();
@@ -390,6 +442,7 @@
             return;
         }
         if (action === "signed-out") {
+            if(owner)clearPushOwner();
             window.__genycasterSetupWallet.cancel();
             cancelAccountSession();
             cancelMedia();
@@ -405,6 +458,7 @@
             return;
         }
         if (owner && owner !== fid) {
+            clearPushOwner();
             cancelAccountSession();
             cancelMedia();
             // Identity changes must invalidate any pending custody prompt.

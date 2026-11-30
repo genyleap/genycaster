@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {generateKeyPairSync,createECDH,randomBytes,verify} from 'node:crypto';
-import {createFcmAdapter,createApnsAdapter,createWebPushAdapter} from '../notification_transports.mjs';
+import {createFcmAdapter,createApnsAdapter,createWebPushAdapter,createWnsAdapter} from '../notification_transports.mjs';
 import {wakeEnvelope} from '../notification_delivery.mjs';
 const wake=wakeEnvelope('11111111-2222-4333-8444-555555555555');
 const token='fake-token-12345678901234567890';
@@ -81,4 +81,27 @@ test('Web Push validates actual EC keys, encrypts payload, rejects arbitrary ori
     status=410;assert.equal(await adapter.send(JSON.stringify(sub),wake),'expired');
     status=503;assert.equal(await adapter.send(JSON.stringify(sub),wake),'retry');
     assert.equal(requests,3);
+});
+
+test('WNS uses configured Entra tenant, raw receipt and allowlisted channel only',async()=>{
+    const tenant='11111111-2222-4333-8444-555555555555',client='22222222-2222-4333-8444-555555555555';
+    let status=200,auth=0,sends=0;
+    const adapter=createWnsAdapter({tenantId:tenant,clientId:client,clientSecret:'fixture-secret-only-123',
+        fetchImpl:async(url,opts)=>{
+            assert.equal(opts.redirect,'error');
+            if(url.startsWith('https://login.microsoftonline.com/')){
+                auth++;assert.equal(url,'https://login.microsoftonline.com/'+tenant+'/oauth2/token');
+                assert.equal(opts.body.get('resource'),'https://wns.windows.com/');
+                return Response.json({access_token:'fixture-bearer-1234567890',expires_in:'3600'});
+            }
+            sends++;assert.equal(url,'https://db5.notify.windows.com/channel/example');
+            assert.equal(opts.headers['x-wns-type'],'wns/raw');assert.deepEqual(JSON.parse(opts.body),wake);
+            return new Response(null,{status});
+        }});
+    const endpoint='https://db5.notify.windows.com/channel/example';
+    assert.equal(await adapter.send(endpoint,wake),'delivered');
+    status=410;assert.equal(await adapter.send(endpoint,wake),'expired');
+    status=503;assert.equal(await adapter.send(endpoint,wake),'retry');
+    assert.equal(await adapter.send('https://db5.notify.windows.com.evil.test/a',wake),'terminal');
+    assert.equal(auth,1);assert.equal(sends,3);
 });

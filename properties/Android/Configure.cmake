@@ -16,6 +16,52 @@ set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${_genyAndroidSou
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_genyGradle}")
 file(READ "${_genyGradle}" _genyGradleContents)
 string(APPEND _genyGradleContents "\n dependencies { implementation 'androidx.webkit:webkit:1.12.1' }\n")
+# Opt-in FCM packaging. The external client-only resource file is not a
+# service-account private key and is not committed to the repository.
+set(GENYCASTER_ANDROID_FCM_RESOURCES "" CACHE FILEPATH "Firebase client Android values XML")
+foreach(_pushClass GenyPush GenyPushService GenyPushPermissionActivity GenyPushOpenActivity)
+    file(REMOVE "${_genycasterAndroidPackage}/src/com/genyleap/genycaster/${_pushClass}.java")
+endforeach()
+file(REMOVE "${_genycasterAndroidPackage}/res/values/geny_firebase_config.xml"
+    "${_genycasterAndroidPackage}/res/values/geny_push_strings.xml"
+    "${_genycasterAndroidPackage}/res/values-fa/geny_push_strings.xml"
+    "${_genycasterAndroidPackage}/res/drawable/geny_push_status.xml")
+if(GENYCASTER_ANDROID_FCM_RESOURCES)
+    if(NOT EXISTS "${GENYCASTER_ANDROID_FCM_RESOURCES}")
+        message(FATAL_ERROR "Firebase client resource file missing")
+    endif()
+    file(READ "${GENYCASTER_ANDROID_FCM_RESOURCES}" _firebaseValues)
+    foreach(_firebaseKey google_app_id gcm_defaultSenderId google_api_key project_id)
+        string(FIND "${_firebaseValues}" "name=\"${_firebaseKey}\"" _firebaseKeyOffset)
+        if(_firebaseKeyOffset EQUAL -1)
+            message(FATAL_ERROR "Firebase client resource file is incomplete")
+        endif()
+    endforeach()
+    configure_file("${GENYCASTER_ANDROID_FCM_RESOURCES}"
+        "${_genycasterAndroidPackage}/res/values/geny_firebase_config.xml" COPYONLY)
+    file(COPY "${CMAKE_SOURCE_DIR}/properties/Android/push-src/" DESTINATION "${_genycasterAndroidPackage}/src")
+    file(COPY "${CMAKE_SOURCE_DIR}/properties/Android/push-res/" DESTINATION "${_genycasterAndroidPackage}/res")
+    file(GLOB_RECURSE _genyPushSources CONFIGURE_DEPENDS
+        "${CMAKE_SOURCE_DIR}/properties/Android/push-src/*" "${CMAKE_SOURCE_DIR}/properties/Android/push-res/*")
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${_genyPushSources} "${GENYCASTER_ANDROID_FCM_RESOURCES}")
+    file(READ "${CMAKE_SOURCE_DIR}/properties/Android/AndroidManifest.xml" _genyManifest)
+    string(REPLACE "<!-- %%INSERT_PERMISSIONS -->"
+        "<!-- %%INSERT_PERMISSIONS -->
+    <uses-permission android:name=\"android.permission.POST_NOTIFICATIONS\"/>"
+        _genyManifest "${_genyManifest}")
+    string(REPLACE "</application>" [=[
+        <meta-data android:name="firebase_messaging_auto_init_enabled" android:value="false"/>
+        <meta-data android:name="firebase_analytics_collection_enabled" android:value="false"/>
+        <service android:name=".GenyPushService" android:exported="false">
+            <intent-filter><action android:name="com.google.firebase.MESSAGING_EVENT"/></intent-filter>
+        </service>
+        <activity android:name=".GenyPushPermissionActivity" android:exported="false" android:theme="@android:style/Theme.Translucent.NoTitleBar"/>
+        <activity android:name=".GenyPushOpenActivity" android:exported="false" android:theme="@android:style/Theme.Translucent.NoTitleBar"/>
+    </application>]=] _genyManifest "${_genyManifest}")
+    file(WRITE "${_genycasterAndroidPackage}/AndroidManifest.xml" "${_genyManifest}")
+    string(APPEND _genyGradleContents "\n dependencies { implementation platform('com.google.firebase:firebase-bom:35.2.0'); implementation 'com.google.firebase:firebase-messaging' }\n")
+    target_compile_definitions(genycaster PRIVATE GENYCASTER_ANDROID_FCM=1)
+endif()
 file(WRITE "${_genycasterAndroidPackage}/build.gradle" "${_genyGradleContents}")
 
 set_target_properties(genycaster PROPERTIES

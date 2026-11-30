@@ -1748,7 +1748,15 @@ void registerTranslationSourceMetadata()
     //% "Monochrome"
     (void)qtTrId("genycaster.settings.theme_mono");
     //% "Rose"
-    (void)qtTrId("genycaster.settings.theme_rose");    //% "Desktop alerts while Genycaster is running"
+    (void)qtTrId("genycaster.settings.theme_rose");    //% "Push notifications"
+    (void)qtTrId("genycaster.notifications.push_title");
+    //% "Push service unavailable"
+    (void)qtTrId("genycaster.notifications.push_unavailable");
+    //% "Notification permission is denied in system settings"
+    (void)qtTrId("genycaster.notifications.push_denied");
+    //% "Categories"
+    (void)qtTrId("genycaster.notifications.push_categories");
+    //% "Desktop alerts while Genycaster is running"
     (void)qtTrId("genycaster.notifications.desktop_running_only");
     //% "Enable alerts"
     (void)qtTrId("genycaster.notifications.desktop_enable");

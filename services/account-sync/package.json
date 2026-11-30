@@ -8,7 +8,8 @@
   },
   "scripts": {
     "test": "node --test test/*.test.mjs",
-    "start": "node server.mjs"
+    "start": "node server.mjs",
+    "notification-worker": "node notification_worker_main.mjs"
   },
   "dependencies": {
     "pg": "^8.16.3",

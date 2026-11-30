@@ -15,14 +15,19 @@ export async function exerciseNotificationLifecycle(pool) {
     assert.ok(ledger);
     const subscription={transport:'fcm',endpoint:'test-'+token(),kinds:['reply','buzz']};
     const validate=(transport,value)=>transport==='fcm'&&value.startsWith('test-');
-    const event={eventId:'reply:1',kind:'reply',occurredAt:Date.now(),targetKind:'cast',targetId:'0x'+'a'.repeat(40)};
+
     try {
         await account.enrollCloudDevice(owner,deviceKey);
         await account.createSession({...owner,deviceKey,authSource:'device'},old,csrf());
         const id=await ledger.register(owner,old,subscription,validate);
+        const event={eventId:'reply:1',kind:'reply',occurredAt:Date.now(),targetKind:'cast',targetId:'0x'+'a'.repeat(40)};
         assert.equal(await ledger.register(owner,old,subscription,validate),id);
+        assert.equal((await ledger.current(owner,old,'fcm')).id,id);
+        assert.equal((await ledger.sourceOwners(owner.issuer,'farcaster','source','',16)).length,1);
+        assert.equal((await ledger.sourceOwners(owner.issuer,'hypersnap','source','',16)).length,0);
         assert.equal(await ledger.ingest(owner,'source','','1',[event,event]),true);
         const first=await ledger.lease();assert.equal(first.subscription_id,id);
+        assert.deepEqual(await ledger.target(owner,old,id,event.eventId),{kind:'cast',id:event.targetId});
         await account.createSession({...owner,deviceKey,authSource:'device'},fresh,csrf());
         assert.equal(await ledger.active(owner,old,id),false);
         assert.equal(await ledger.active(owner,fresh,id),true);

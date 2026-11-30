@@ -272,7 +272,10 @@ if (process.argv[1] && import.meta.url === new URL('file://' + process.argv[1]).
   // aggregator. The public endpoint is rate-limited; self-hosted RPCs can
   // be selected with GENYCASTER_BASE_RPC_URL for production traffic.
   const {swapQuoteProvider, swapQuoteStatus} = createBaseSwapBackend();
-  createAccountApi({catalogUrl: origin,store,registrationRelay,swapQuoteProvider,swapQuoteStatus,
+  const notificationConfig=process.env.GENYCASTER_PUSH_CONFIG_FILE
+    ?await (await import('./notification_config.mjs')).loadNotificationConfiguration(
+        process.env.GENYCASTER_PUSH_CONFIG_FILE,store,serverDeployment()):null;
+  createAccountApi({catalogUrl: origin,store,registrationRelay,swapQuoteProvider,swapQuoteStatus,notificationDelivery:notificationConfig?.api,
     issuer:serverDeployment().openProofIssuer,
     publicOrigin:serverDeployment().publicOrigin,
     browserGateway:serverDeployment().browserGateway,

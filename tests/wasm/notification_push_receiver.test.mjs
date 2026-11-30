@@ -3,10 +3,19 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import vm from 'node:vm';
 const code=readFileSync(new URL('../../ui/wasm/genycaster-sw.js',import.meta.url),'utf8');
-const wake={version:1,kind:'inbox-wake',subscriptionId:'11111111-2222-4333-8444-555555555555'};
-function fixture(active=true,windows=[]) {
+const wake={version:2,eventId:'social:test',kind:'inbox-wake',subscriptionId:'11111111-2222-4333-8444-555555555555'};
+function fixture(active=true,windows=[],localId=wake.subscriptionId) {
     const handlers={},shown=[],requests=[],opened=[];
-    const self={location:{href:'https://example.test/genycaster-sw.js',origin:'https://example.test'},
+    const indexedDB={open(){
+        const request={};
+        queueMicrotask(()=>{
+            request.result={close(){},transaction(){
+                const tx={objectStore:()=>({get:()=>({result:localId?{id:localId}:null})})};
+                queueMicrotask(()=>tx.oncomplete());return tx;
+            }};request.onsuccess();
+        });return request;
+    }};
+    const self={indexedDB,location:{href:'https://example.test/genycaster-sw.js',origin:'https://example.test'},
         addEventListener:(name,fn)=>handlers[name]=fn,
         registration:{scope:'https://example.test/',showNotification:async(...args)=>shown.push(args)},
         clients:{matchAll:async()=>windows,openWindow:async url=>opened.push(url)}};
@@ -34,7 +43,7 @@ test('push only displays a generic wake after an uncached same-origin authorizat
 });
 test('malformed, oversized, or revoked notifications cannot show private content or open URLs',async()=>{
     const f=fixture(false);
-    for(const value of [JSON.stringify({...wake,url:'https://evil.test'}),'x'.repeat(257),'invalid',JSON.stringify(wake)])
+    for(const value of [JSON.stringify({...wake,url:'https://evil.test'}),'x'.repeat(321),'invalid',JSON.stringify(wake)])
         await f.fire('push',{data:{text:()=>value}});
     assert.equal(f.shown.length,0);
     assert.equal(f.requests.length,1);
@@ -44,11 +53,14 @@ test('malformed, oversized, or revoked notifications cannot show private content
 test('click rechecks subscription and restores only the canonical application',async()=>{
     let focused=0;
     const f=fixture(true,[{url:'https://evil.test/genycaster.html',focus:async()=>{throw Error('wrong origin');}},
-        {url:'https://example.test/genycaster.html',focus:async()=>focused++}]);
+        {url:'https://example.test/genycaster.html',postMessage:()=>{},focus:async()=>focused++}]);
     await f.fire('notificationclick',{notification:{data:wake,close(){}}});
     assert.equal(focused,1);
     assert.equal(f.requests.length,1);
     const cold=fixture();
     await cold.fire('notificationclick',{notification:{data:wake,close(){}}});
-    assert.deepEqual(cold.opened,['https://example.test/genycaster.html']);
+    assert.deepEqual(cold.opened,['https://example.test/genycaster.html?push-id='+wake.subscriptionId+'&push-event=social%3Atest']);
+    const retired=fixture(true,[],null);
+    await retired.fire('push',{data:{text:()=>JSON.stringify(wake)}});
+    assert.equal(retired.shown.length,0);assert.equal(retired.requests.length,0);
 });

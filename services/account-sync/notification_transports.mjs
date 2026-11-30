@@ -45,11 +45,11 @@ export function createFcmAdapter({projectId,clientEmail,privateKey,packageName,f
     }
     return {validate:tokenOk,async send(token,wake,{signal}={}){
         if(!tokenOk(token))return 'terminal';
-        const hint=wakeEnvelope(wake.subscriptionId),limit=deadline(signal),bearer=await access(limit);
+        const hint=wakeEnvelope(wake.subscriptionId,wake.eventId),limit=deadline(signal),bearer=await access(limit);
         // Data-only: native receiver must check local account binding before showing.
         const r=await fetchImpl('https://fcm.googleapis.com/v1/projects/'+projectId+'/messages:send',{
             method:'POST',redirect:'error',signal:limit,headers:{authorization:'Bearer '+bearer,'content-type':'application/json'},
-            body:JSON.stringify({message:{token,data:{version:'1',kind:hint.kind,subscriptionId:hint.subscriptionId},
+            body:JSON.stringify({message:{token,data:{...hint,version:String(hint.version)},
                 android:{priority:'HIGH',ttl:'300s',restricted_package_name:packageName}}})});
         const result=await json(r);
         if(r.ok)return 'delivered';
@@ -86,7 +86,7 @@ export function createApnsAdapter({teamId,keyId,privateKey,topic,sandbox=false,r
     let cached='',issued=0;
     return {validate:appleToken,async send(token,wake,{signal}={}){
         if(!appleToken(token))return 'terminal';
-        const hint=wakeEnvelope(wake.subscriptionId),time=Math.floor(now()/1000);
+        const hint=wakeEnvelope(wake.subscriptionId,wake.eventId),time=Math.floor(now()/1000);
         if(!cached||time-issued>=2700){issued=time;cached=jwt({alg:'ES256',kid:keyId},{iss:teamId,iat:time},key,'sha256',{dsaEncoding:'ieee-p1363'});}
         const result=await request(origin,{':method':'POST',':path':'/3/device/'+token,authorization:'bearer '+cached,
             'apns-topic':topic,'apns-push-type':'alert','apns-priority':'10','apns-expiration':String(time+300),
@@ -120,12 +120,59 @@ export function createWebPushAdapter({subject,publicKey,privateKey,fetchImpl=fet
     return {publicKey,validate(raw){try{webSubscription(raw);return true;}catch{return false;}},
         async send(raw,wake,{signal}={}){
             let sub;try{sub=webSubscription(raw);}catch{return 'terminal';}
-            const details=generateRequestDetails(sub,JSON.stringify(wakeEnvelope(wake.subscriptionId)),{vapidDetails,TTL:300,urgency:'normal',contentEncoding:'aes128gcm'});
+            const details=generateRequestDetails(sub,JSON.stringify(wakeEnvelope(wake.subscriptionId,wake.eventId)),{vapidDetails,TTL:300,urgency:'normal',contentEncoding:'aes128gcm'});
             if(details.endpoint!==sub.endpoint)throw Error('webpush_endpoint_changed');
             const r=await fetchImpl(details.endpoint,{method:details.method,headers:details.headers,body:details.body,redirect:'error',signal:deadline(signal)});
             await r.body?.cancel();
             if(r.ok)return 'delivered';
             if(r.status===404||r.status===410)return 'expired';
             return retry(r.status)?'retry':'terminal';
+        }};
+}
+
+// Windows App SDK / Entra WNS raw delivery. NSIS distribution does not
+// imply a registered COM activation identity; enable only after qualification.
+function wnsChannel(raw) {
+    if(typeof raw!=='string'||raw.length>4096)throw Error('invalid_wns_channel');
+    const url=new URL(raw);
+    if(url.protocol!=='https:'||url.username||url.password||url.port||url.hash||
+        !/^(?:[a-z0-9-]+\.)+notify\.windows\.com$/.test(url.hostname)||url.pathname==='/'||url.href!==raw)
+        throw Error('invalid_wns_channel');
+    return url.href;
+}
+export function createWnsAdapter({tenantId,clientId,clientSecret,fetchImpl=fetch,now=Date.now}) {
+    const guid=v=>typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
+    if(!guid(tenantId)||!guid(clientId)||typeof clientSecret!=='string'||clientSecret.length<16||clientSecret.length>4096)
+        throw Error('invalid_wns_configuration');
+    let cached=null,pending=null;
+    async function access(signal) {
+        if(cached&&cached.expires>now()+60000)return cached.value;
+        if(!pending)pending=(async()=>{
+            const r=await fetchImpl('https://login.microsoftonline.com/'+tenantId+'/oauth2/token',
+                {method:'POST',redirect:'error',signal,body:new URLSearchParams({
+                    grant_type:'client_credentials',client_id:clientId,client_secret:clientSecret,resource:'https://wns.windows.com/'})});
+            const v=await json(r),seconds=Number(v.expires_in);
+            if(!r.ok||typeof v.access_token!=='string'||!/^[A-Za-z0-9._~+\/-]{20,8192}={0,2}$/.test(v.access_token)
+                ||!Number.isFinite(seconds)||seconds<60)throw Error('wns_auth_failed');
+            cached={value:v.access_token,expires:now()+Math.min(seconds,3600)*1000};return cached.value;
+        })().finally(()=>{pending=null;});
+        return pending;
+    }
+    return {validate(raw){try{wnsChannel(raw);return true;}catch{return false;}},
+        async send(raw,wake,{signal}={}){
+            let url;try{url=wnsChannel(raw);}catch{return 'terminal';}
+            const limit=deadline(signal),bearer=await access(limit);
+            const r=await fetchImpl(url,{method:'POST',redirect:'error',signal:limit,
+                headers:{authorization:'Bearer '+bearer,'content-type':'application/octet-stream',
+                    'x-wns-type':'wns/raw','x-wns-ttl':'300','x-wns-cache-policy':'no-cache'},
+                body:JSON.stringify(wakeEnvelope(wake.subscriptionId,wake.eventId))});
+            await r.body?.cancel();
+            if(r.status===401)cached=null;
+            if(r.status===404||r.status===410)return 'expired';
+            if(r.status===200) {
+                const notificationStatus=r.headers.get('x-wns-notificationstatus');
+                return notificationStatus==='dropped'||notificationStatus==='channelthrottled'?'retry':'delivered';
+            }
+            return retry(r.status)||r.status===406?'retry':'terminal';
         }};
 }
