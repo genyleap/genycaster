@@ -2,6 +2,9 @@
 
 #include <CoreFoundation/CoreFoundation.h>
 #include <Security/Security.h>
+#include <TargetConditionals.h>
+
+#include <cstdio>
 
 #include <memory>
 #include <string_view>
@@ -40,6 +43,11 @@ using CfPtr = std::unique_ptr<std::remove_pointer_t<T>, CfRelease>;
 
 [[nodiscard]] Failure nativeFailure(std::string context, const OSStatus status)
 {
+#if TARGET_OS_IOS
+    // Only operation and OSStatus: never emit account names, keys or seeds.
+    std::fprintf(stderr, "[Genycaster] %s (OSStatus %lld)\n",
+        context.c_str(), static_cast<long long>(status));
+#endif
     return Failure{
         .context = std::move(context),
         .nativeStatus = static_cast<std::int64_t>(status),

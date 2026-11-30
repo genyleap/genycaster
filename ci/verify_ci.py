@@ -406,6 +406,12 @@ def main() -> None:
     assert "genycaster_ios_setup_boost_headers()" in root_cmake
     ios_package = Path("properties/iOS/Configure.cmake").read_text(encoding="utf-8")
     assert 'include("${CMAKE_CURRENT_LIST_DIR}/FFmpeg.cmake")' in ios_package
+    assert 'include("${CMAKE_CURRENT_LIST_DIR}/SimulatorEntitlements.cmake")' in ios_package
+    ios_entitlements = Path("properties/iOS/SimulatorEntitlements.cmake").read_text(encoding="utf-8")
+    assert 'if(_genySigningSdk MATCHES "^iphonesimulator")' in ios_entitlements
+    assert "-sectcreate __TEXT __entitlements" in ios_entitlements
+    assert "-sectcreate __TEXT __ents_der" in ios_entitlements
+    assert "LINK_DEPENDS" in ios_entitlements and "/usr/bin/derq query" in ios_entitlements
     ios_ffmpeg = Path("properties/iOS/FFmpeg.cmake").read_text(encoding="utf-8")
     assert "qt6_add_ios_ffmpeg_libraries(genycaster)" in ios_ffmpeg
     assert "XCODE_EMBED_FRAMEWORKS" in ios_ffmpeg

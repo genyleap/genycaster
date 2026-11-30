@@ -87,6 +87,9 @@ XCFramework manifest. The executable uses bundle-relative runpaths for both
 Qt FFmpeg install-name layouts, without automatically generated SDK build-tree
 paths. The post-build step inspects actual Mach-O dependencies and signs the
 simulator frameworks and app inside-out, verifying the resulting signature.
+Ninja simulator builds also embed XML and DER simulated entitlements in the
+executable, using only the app's own Keychain group. These are not device
+provisioning entitlements. Physical device signing remains profile-managed.
 No host FFmpeg installation is used. Device distribution
 still requires signing the embedded frameworks and the application bundle.
 

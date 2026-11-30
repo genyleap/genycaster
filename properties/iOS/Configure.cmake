@@ -45,4 +45,5 @@ file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/GenycasterMobileInfo.plist.in" "${_genyW
 set_target_properties(genycaster PROPERTIES
     MACOSX_BUNDLE_INFO_PLIST "${CMAKE_CURRENT_BINARY_DIR}/GenycasterMobileInfo.plist.in")
 
+include("${CMAKE_CURRENT_LIST_DIR}/SimulatorEntitlements.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/FFmpeg.cmake")
