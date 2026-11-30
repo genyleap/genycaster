@@ -187,7 +187,7 @@ test('shared text controls use native platform menus and browser edit adapter',(
  const code=read(new URL('../../ui/components/composer/CodeBlockEditor.qml',import.meta.url),'utf8');
  assert.doesNotMatch(qml,/popupType:|MenuItem \{/);
  assert.match(qml,/function mountBrowserEditor\(\)/);
- assert.doesNotMatch(areas,/ContextMenu\.menu:/);
+ assert.match(areas,/ContextMenu\.menu: EditorSelectionMenu/);
  assert.match(code,/DirectionAwareTextArea \{\s+id: codeEditor/);
  assert.match(qml,/presentationBridge\.openBrowserTextEditor/);
 });

@@ -49,7 +49,7 @@ test('published cast selection preference is independent of native editing',()=>
  assert.match(cast,/objectName: "platformCastSelectableText"/);
  assert.match(cast,/readOnly: true/);
  assert.match(cast,/onLinkActivated: url => root.externalRequested\(url\)/);
- assert.doesNotMatch(input,/ContextMenu\.menu:/);
+ assert.match(input,/ContextMenu\.menu: EditorSelectionMenu/);
  assert.doesNotMatch(menu,/popupType:|MenuItem \{/);
  assert.match(menu,/function mountBrowserEditor\(\)/);
  assert.doesNotMatch(menu,/root\.editor\.copy\(\)/);

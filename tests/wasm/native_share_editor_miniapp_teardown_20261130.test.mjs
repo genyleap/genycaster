@@ -18,6 +18,7 @@ test("text editing uses platform context gesture and a styled fallback", () => {
     assert.match(menu, /background: Superellipse/);
     assert.match(menu, /root.hasSelection && !root.sensitive/);
     assert.match(menu, /root.editor.requestClipboardPaste\(\)/);
+    assert.match(menu, /root.editor.remove\(root.editor.selectionStart, root.editor.selectionEnd\)/);
 });
 test("iOS shares validated public links via UIKit with iPad popover anchor", () => {
     const bridge = read("src/presentation/qt/presentation_bridge.cpp");
@@ -38,6 +39,10 @@ test("Mini App host chrome remains independent of readiness", () => {
     assert.match(quick, /objectName: "miniAppHostToolbar"\s+z: 2/);
     assert.match(quick, /root.adapter.requestRetry\(\)/);
     assert.match(read("ui/app/miniapp/browser_linux_quick.cpp"), /void requestRetry\(\)/);
+    const wasm = read("ui/wasm/miniapp-host-pre.js");
+    assert.match(wasm, /position:"relative", zIndex:"5", flex:"0 0 auto"/);
+    assert.match(wasm, /holder.append\(frame,loadingOverlay\)/);
+    assert.match(wasm, /isolation:"isolate",overflow:"hidden"/);
     const widgets = read("ui/app/miniapp/browser_linux.cpp");
     for (const action of ["retry", "share", "minimize"])
         assert.ok(widgets.includes("m_callbacks." + action + "()"));

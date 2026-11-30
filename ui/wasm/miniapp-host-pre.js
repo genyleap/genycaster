@@ -436,12 +436,13 @@
         const top = document.createElement("header");
         Object.assign(top.style, {
             display: "flex", alignItems: "center", gap: "8px",
-            minHeight: "54px", boxSizing: "border-box", padding: "8px 12px"
+            minHeight: "54px", boxSizing: "border-box", padding: "8px 12px",
+            position:"relative", zIndex:"5", flex:"0 0 auto"
         });
         const name = document.createElement("strong");
         name.textContent = String(title || url.hostname).slice(0, 160);
         Object.assign(name.style, { overflow: "hidden", textOverflow: "ellipsis",
-            whiteSpace: "nowrap", flex: "1" });
+            whiteSpace: "nowrap", flex: "1", minWidth:"0" });
         const domain = document.createElement("span");
         domain.textContent = url.hostname;
         Object.assign(domain.style, { fontSize: "12px", color: "#afb2ba" });
@@ -484,7 +485,7 @@
             borderBottom:"1px solid #35383f"});
         const holder=document.createElement("div");
         Object.assign(holder.style,{display:"flex",flex:"1",minHeight:"0",
-            position:"relative",background:surfaceColors().bg});
+            position:"relative",isolation:"isolate",overflow:"hidden",background:surfaceColors().bg});
         const frame = makeFrame(url,appTitle);
         const loadingOverlay=makeLoadingOverlay();
         holder.append(frame,loadingOverlay);

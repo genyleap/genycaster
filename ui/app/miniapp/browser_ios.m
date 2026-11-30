@@ -73,7 +73,10 @@ static UIWindow* hostWindow(void) {
     button.tintColor=UIColor.labelColor;
     button.accessibilityLabel=[self localized:label];
     [button addTarget:self action:action forControlEvents:UIControlEventTouchUpInside];
-    [button.widthAnchor constraintEqualToConstant:44].active=YES;
+    NSLayoutConstraint* width=[button.widthAnchor constraintEqualToConstant:44];
+    // UIStackView collapses hidden role-specific controls to zero width.
+    width.priority=UILayoutPriorityRequired-1;
+    width.active=YES;
     [button.heightAnchor constraintEqualToConstant:44].active=YES;
     return button;
 }

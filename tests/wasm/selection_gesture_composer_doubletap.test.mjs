@@ -8,7 +8,7 @@ test('editable fields retain standard platform selection without gesture handler
  const field=read('ui/components/controls/BidiTextField.qml');
  const area=read('ui/components/controls/BidiTextArea.qml');
  for(const input of [field,area]){
-  assert.doesNotMatch(input,/ContextMenu\.menu:/);
+  assert.match(input,/ContextMenu\.menu: EditorSelectionMenu/);
   assert.doesNotMatch(input,/onLongPressed:|onTapped:/);
   assert.match(input,/function focusEditing\(\)/);
   assert.doesNotMatch(input,/onDoubleTapped:|selectAllOnDoubleTap/);

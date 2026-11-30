@@ -16,12 +16,12 @@ test('closing a composer cancels its browser editing transaction',()=>{
  assert.match(composer,/onClosed: \{[\s\S]*?mobilePlainEditor\.dismissSelectionActions\(\)/);
 });
 
-test('native controls use Qt default editing menus on mobile and desktop',()=>{
+test('native controls use platform context gestures with explicit menu policy',()=>{
  const menu=read('ui/components/composer/EditorContextMenu.qml');
  const editor=read('ui/components/controls/BidiTextArea.qml');
  assert.match(menu,/platformMobile: Qt.platform.os === "ios" \|\| Qt.platform.os === "android"/);
  assert.match(menu,/browser: Qt.platform.os === "wasm"/);
- assert.doesNotMatch(editor,/ContextMenu\.menu:/);
+ assert.match(editor,/ContextMenu\.menu: EditorSelectionMenu/);
  assert.doesNotMatch(menu,/popupType:|MenuItem \{/);
  assert.doesNotMatch(menu,/onTriggered: root\.editor\.copy\(\)/);
  assert.doesNotMatch(menu,/onTriggered: root\.editor\.cut\(\)/);
