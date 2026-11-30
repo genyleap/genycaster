@@ -11,6 +11,9 @@ Item {
     property string audience: "all"
     property string explorerLayout: "magazine"
     property bool filterAvailable: false
+    property bool refreshAvailable: false
+    property bool refreshBusy: false
+    signal refreshRequested()
     signal filterRequested()
     signal audienceRequested(string audience)
     signal layoutRequested(string mode)
@@ -96,6 +99,20 @@ Item {
                     maximumLineCount: 2
                     wrapMode: Text.Wrap
                 }
+            }
+
+            ActionButton {
+                objectName: "explorerDesktopRefresh"
+                visible: root.refreshAvailable
+                compact: true
+                quiet: true
+                iconOnly: true
+                iconGlyph: Theme.iconRefresh
+                text: qsTrId("genycaster.feed_header.refresh")
+                enabled: !root.refreshBusy
+                busy: root.refreshBusy
+                spinIconWhileBusy: true
+                onClicked: root.refreshRequested()
             }
 
             NeonSurface {

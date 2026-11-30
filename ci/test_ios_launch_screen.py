@@ -56,7 +56,7 @@ class IOSLaunchScreenTest(unittest.TestCase):
         self.assertRegex(document.find("./dependencies/plugIn").get("version", ""),
                          r"^\d+(\.\d+)*$")
         image = document.find(".//imageView")
-        self.assertEqual(image.get("image"), "GenycasterLaunchLogo")
+        self.assertEqual(image.get("image"), "GenycasterLaunchMark")
         self.assertEqual(image.get("contentMode"), "scaleAspectFit")
         self.assertEqual({c.get("firstAttribute"): c.get("constant")
                           for c in image.findall("./constraints/constraint")},

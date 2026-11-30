@@ -1630,6 +1630,13 @@ Item {
         root.homeVisualFilter = "nfts"
     }
 
+    function refreshExplorerContent() {
+        if (root.topicBrowseActive && root.topicBrowseScope === "explorer")
+            openProofConnections.selectCastTopic(root.topicBrowseSlug, root.topicBrowseAuthorFid)
+        else
+            presentationBridge.refreshLatestFeed()
+    }
+
     function selectExplorerPresentationMode(mode, forceRefresh) {
         const nextMode = String(mode || "for-you")
         const modeChanged = root.explorerPresentationMode !== nextMode
@@ -2074,6 +2081,10 @@ Item {
                 compact: root.compact
                 filterAvailable: presentationBridge.isAuthenticated
                                  && (openProofConnections ? openProofConnections.topicCatalog : []).length > 0
+                refreshAvailable: !root.mobile
+                refreshBusy: root.topicBrowseActive && root.topicBrowseScope === "explorer"
+                    ? openProofConnections.topicCastsBusy : presentationBridge.isBusy
+                onRefreshRequested: root.refreshExplorerContent()
                 onFilterRequested: explorerFilterSheet.open()
                 onModeRequested: mode => root.selectExplorerPresentationMode(mode)
                 onVisualFilterRequested: filter => root.explorerVisualFilter = filter
@@ -2876,11 +2887,9 @@ Item {
                                                         openProofConnections.loadMoreTopicCasts()
                                                     else presentationBridge.loadMore()
                                                 }
-                                                onRefreshRequested: root.topicBrowseActive && root.topicBrowseScope==="explorer"
-                                                    ? openProofConnections.selectCastTopic(root.topicBrowseSlug,
-                                                        root.topicBrowseAuthorFid)
-                                                    : root.primaryDestination === "explorer"
-                                                    ? presentationBridge.refreshLatestFeed() : presentationBridge.retry()
+                                                onRefreshRequested: root.primaryDestination === "explorer"
+                                                    && presentationBridge.activeFeed !== "channel"
+                                                    ? root.refreshExplorerContent() : presentationBridge.retry()
                                                 onRevealPendingPostsRequested: presentationBridge.revealPendingPosts()
                                                 onExternalRequested: url => root.openCastTextLink(url)
                                                 onMediaRequested: (mediaItems, index) => mediaGallery.openAt(mediaItems, index)

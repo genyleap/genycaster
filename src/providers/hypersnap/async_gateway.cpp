@@ -1035,21 +1035,125 @@ foundation::result::Result<AppRequest> AsyncGateway::castByPermalink(
         || authorHint.size() > 64 || !std::ranges::all_of(authorHint, usernameChar))
         return std::unexpected(makeError(ErrorCode::InvalidArgument, "Valid cast prefix and completion are required."));
     auto group = std::make_shared<Group>();
-    // This is a compatibility serialization for the indexed v2 API, not a
-    // client-domain allowlist. Never forward an untrusted pasted URL.
-    // Without an author hint, ask the index whether it supports prefix lookup.
-    const bool hasAuthor = !authorHint.empty();
-    const auto identifier = hasAuthor ? "https://warpcast.com/" + authorHint + "/" + prefix : prefix;
+    auto callback = std::make_shared<application::read::async_gateway::CastCompletion>(
+        std::move(completion));
+    // An indexed response can be stale or return a different cast. Normalize
+    // the provider's bare/full hash and check the complete prefix before
+    // allowing it to navigate the UI. The pasted client origin is never used.
+    const auto matches = [prefix](domain::cast::Cast& cast) {
+        auto& id = cast.id.value;
+        if (id.size() == 40U) id.insert(0U, "0x");
+        std::ranges::transform(id, id.begin(), [](unsigned char ch) {
+            return static_cast<char>(std::tolower(ch));
+        });
+        return cast.author.value != 0U && id.size() == 42U
+            && id.starts_with(prefix)
+            && std::ranges::all_of(id.substr(2), [](unsigned char ch) {
+                return (ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f');
+            });
+    };
+    const auto finish = [group, callback](foundation::result::Result<domain::cast::Cast> result) {
+        if (group->cancelled.load(std::memory_order_acquire) || !*callback) return;
+        auto done = std::move(*callback);
+        done(std::move(result));
+    };
+    // If the index does not implement URL lookup, try hash lookup, then a
+    // bounded author-scoped page. All traffic stays on the configured index.
+    const auto authorFallback = [this, group, authorHint, matches, finish] {
+        if (group->cancelled.load(std::memory_order_acquire)) return;
+        if (authorHint.empty()) {
+            finish(std::unexpected(makeError(ErrorCode::NotFound, "Cast prefix was not resolved.")));
+            return;
+        }
+        auto user = m_client.getJson("/v2/farcaster/user/by-username",
+            {{"username", authorHint}},
+            [this, group, authorHint, matches, finish](auto body) {
+                if (group->cancelled.load(std::memory_order_acquire)) return;
+                auto profile = body ? codec::decodeUser(*body)
+                    : foundation::result::Result<domain::profile::Profile>{std::unexpected(std::move(body.error()))};
+                const auto sameName = [&authorHint](const std::string& name) {
+                    return name.size() == authorHint.size()
+                        && std::equal(name.begin(), name.end(), authorHint.begin(),
+                            [](unsigned char a, unsigned char b) { return std::tolower(a) == std::tolower(b); });
+                };
+                if (!profile || !profile->username || !sameName(profile->username->value)
+                    || profile->fid.value == 0U) {
+                    finish(std::unexpected(makeError(ErrorCode::NotFound, "Cast author was not resolved.")));
+                    return;
+                }
+                const auto fid = profile->fid.value;
+                auto page = m_client.getJson("/v2/farcaster/feed/user/casts",
+                    {{"fid", std::to_string(fid)}, {"limit", "100"}},
+                    [group, fid, matches, finish](auto response) {
+                        if (group->cancelled.load(std::memory_order_acquire)) return;
+                        if (!response) { finish(std::unexpected(std::move(response.error()))); return; }
+                        auto decoded = codec::decodeFeed(*response);
+                        if (!decoded) { finish(std::unexpected(std::move(decoded.error()))); return; }
+                        std::optional<domain::cast::Cast> found;
+                        for (auto& cast : decoded->casts) {
+                            if (cast.author.value != fid || !matches(cast)) continue;
+                            if (found && found->id.value != cast.id.value) {
+                                finish(std::unexpected(makeError(ErrorCode::InvalidArgument, "Ambiguous cast prefix.")));
+                                return;
+                            }
+                            found = std::move(cast);
+                        }
+                        if (found) finish(std::move(*found));
+                        else finish(std::unexpected(makeError(ErrorCode::NotFound, "Cast was not in the bounded author page.")));
+                    }, request::GetOptions{.timeout = std::chrono::milliseconds{8'000}},
+                    transport::async_http::Priority::Interactive);
+                if (page) group->add(std::move(*page));
+                else finish(std::unexpected(std::move(page.error())));
+            }, request::GetOptions{.timeout = std::chrono::milliseconds{8'000}},
+            transport::async_http::Priority::Interactive);
+        if (user) group->add(std::move(*user));
+        else finish(std::unexpected(std::move(user.error())));
+    };
+    const auto hashFallback = [this, group, prefix, authorHint, matches, finish, authorFallback] {
+        if (group->cancelled.load(std::memory_order_acquire)) return;
+        auto operation = m_client.getJson("/v2/farcaster/cast",
+            {{"identifier", prefix}, {"type", "hash"}},
+            [group, authorHint, matches, finish, authorFallback](auto body) {
+                if (group->cancelled.load(std::memory_order_acquire)) return;
+                if (body) {
+                    auto decoded = codec::decodeCastPayload(*body);
+                    if (decoded && matches(decoded->cast)) {
+                        // With an author hint, reject an unrelated hash-prefix
+                        // collision instead of silently routing to another user.
+                        const auto& name = decoded->author.username;
+                        if (authorHint.empty() || (name && name->value.size() == authorHint.size()
+                            && std::equal(name->value.begin(), name->value.end(), authorHint.begin(),
+                                [](unsigned char a, unsigned char b) { return std::tolower(a) == std::tolower(b); }))) {
+                            finish(std::move(decoded->cast));
+                            return;
+                        }
+                    }
+                }
+                authorFallback();
+            }, request::GetOptions{.timeout = std::chrono::milliseconds{8'000}},
+            transport::async_http::Priority::Interactive);
+        if (operation) group->add(std::move(*operation));
+        else authorFallback();
+    };
+    if (authorHint.empty()) {
+        hashFallback();
+        return applicationRequest(group);
+    }
+    // The URL form is serialization for the v2 adapter, not a domain allowlist.
+    const auto identifier = "https://warpcast.com/" + authorHint + "/" + prefix;
     auto operation = m_client.getJson(
-        "/v2/farcaster/cast", {{"identifier", identifier}, {"type", hasAuthor ? "url" : "hash"}},
-        [group, completion = std::move(completion)](foundation::result::Result<std::string> body) mutable {
+        "/v2/farcaster/cast", {{"identifier", identifier}, {"type", "url"}},
+        [group, matches, finish, hashFallback](auto body) {
             if (group->cancelled.load(std::memory_order_acquire)) return;
-            if (!body) completion(std::unexpected(std::move(body.error())));
-            else completion(codec::decodeCast(*body));
+            if (body) {
+                auto decoded = codec::decodeCast(*body);
+                if (decoded && matches(*decoded)) { finish(std::move(*decoded)); return; }
+            }
+            hashFallback();
         }, request::GetOptions{.timeout = std::chrono::milliseconds{8'000}},
         transport::async_http::Priority::Interactive);
-    if (!operation) return std::unexpected(std::move(operation.error()));
-    group->add(std::move(*operation));
+    if (operation) group->add(std::move(*operation));
+    else hashFallback();
     return applicationRequest(group);
 }
 

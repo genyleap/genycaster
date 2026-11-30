@@ -60,6 +60,22 @@ ApplicationWindow {
 
     readonly property bool isReady: !!shellLoader && !!shellLoader.item && shellLoader.item.isReady
 
+    // The shell tree can exist before the local account/Setup decision is
+    // known. Keep the startup surface until both are actually presentable.
+    readonly property bool nativeStartup: Qt.platform.os === "ios"
+    readonly property bool startupPending: nativeStartup
+        && (!shellLoader || shellLoader.status !== Loader.Ready
+            || !presentationBridge.authenticationStateObserved)
+    property bool startupRuntimeFailed: false
+    Connections {
+        target: presentationBridge
+        enabled: rootWindow.nativeStartup
+        function onRuntimeStateChanged() {
+            if (!presentationBridge.authenticationStateObserved)
+                rootWindow.startupRuntimeFailed = !presentationBridge.runtimeReady
+        }
+    }
+
     // On iOS, incubate the large shell in event-loop slices. A lightweight
     // first frame uses the same mark as UIKit rather than a blank window.
     // Other platforms retain synchronous shell construction.
@@ -81,15 +97,34 @@ ApplicationWindow {
         }
     }
 
-    Image {
-        anchors.centerIn: parent
-        width: 96
-        height: 96
-        sourceSize.width: 288
-        sourceSize.height: 288
-        source: Qt.platform.os === "ios" && shellLoader && shellLoader.status !== Loader.Ready
+    Rectangle {
+        anchors.fill: parent
+        z: 10001
+        visible: rootWindow.startupPending
+        color: Theme.background
+        Image {
+            anchors.centerIn: parent
+            width: 96
+            height: 96
+            sourceSize.width: Math.ceil(width * Screen.devicePixelRatio)
+            sourceSize.height: Math.ceil(height * Screen.devicePixelRatio)
+            source: rootWindow.nativeStartup
                 ? "qrc:/qt/qml/Farcaster/Client/assets/branding/genycaster-launch.svg" : ""
-        visible: source.toString().length > 0
-        fillMode: Image.PreserveAspectFit
+            fillMode: Image.PreserveAspectFit
+        }
+        Label {
+            anchors.horizontalCenter: parent.horizontalCenter
+            anchors.top: parent.verticalCenter
+            anchors.topMargin: 64
+            width: Math.max(0, parent.width - Theme.space6 * 2)
+            visible: rootWindow.startupRuntimeFailed
+                     || (!!shellLoader && shellLoader.status === Loader.Error)
+            text: presentationBridge.diagnosticText.length > 0
+                  ? presentationBridge.diagnosticText
+                  : qsTrId("genycaster.bridge.local_runtime_unavailable")
+            color: Theme.textSecondary
+            horizontalAlignment: Text.AlignHCenter
+            wrapMode: Text.Wrap
+        }
     }
 }

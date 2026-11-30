@@ -2,7 +2,8 @@
 # signing. Reuse the same transparent superellipse mark as the Qt startup surface.
 if(IOS AND _genyDefaultLaunchScreen AND CMAKE_GENERATOR MATCHES "^Ninja( Multi-Config)?$")
     set(_genyLaunchCatalog "${CMAKE_CURRENT_BINARY_DIR}/GenycasterLaunchAssets.xcassets")
-    set(_genyLaunchImageSet "${_genyLaunchCatalog}/GenycasterLaunchLogo.imageset")
+    file(REMOVE_RECURSE "${_genyLaunchCatalog}/GenycasterLaunchLogo.imageset")
+    set(_genyLaunchImageSet "${_genyLaunchCatalog}/GenycasterLaunchMark.imageset")
     file(MAKE_DIRECTORY "${_genyLaunchImageSet}")
     configure_file("${CMAKE_CURRENT_LIST_DIR}/Assets.xcassets/Contents.json"
         "${_genyLaunchCatalog}/Contents.json" COPYONLY)

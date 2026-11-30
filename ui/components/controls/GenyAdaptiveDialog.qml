@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Controls
+import QtQuick.Window
 import Farcaster.Client
 
 /**
@@ -128,7 +129,7 @@ Item {
 
     GenyDrawer {
         id: mobileDrawer
-        parent: control.mobileFullScreen && control.Overlay.overlay
+        parent: control.Overlay.overlay
                 ? control.Overlay.overlay : control.parent
         bottomSheet: true
         fullScreen: control.mobileFullScreen
@@ -139,7 +140,8 @@ Item {
         showHandle: !control.mobileFullScreen && control.showHandle
         contentPadding: control.contentPadding
         bottomPadding: control.contentPadding + Math.max(control.mobileBottomPaddingExtra,
-            parent ? parent.SafeArea.margins.bottom : 0)
+            parent ? Math.max(parent.SafeArea.margins.bottom,
+                parent.Window.window ? parent.Window.window.SafeArea.margins.bottom : 0) : 0)
         closePolicy: control.closePolicy
         z: control.popupZ
         width: parent ? parent.width : control.width

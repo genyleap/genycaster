@@ -16,7 +16,7 @@
                         <rect key="frame" x="0.0" y="0.0" width="393" height="852"/>
                         <autoresizingMask key="autoresizingMask" widthSizable="YES" heightSizable="YES"/>
                         <subviews>
-                            <imageView userInteractionEnabled="NO" contentMode="scaleAspectFit" image="GenycasterLaunchLogo" translatesAutoresizingMaskIntoConstraints="NO" id="geny-launch-logo">
+                            <imageView userInteractionEnabled="NO" contentMode="scaleAspectFit" image="GenycasterLaunchMark" translatesAutoresizingMaskIntoConstraints="NO" id="geny-launch-logo">
                                 <rect key="frame" x="148.5" y="378" width="96" height="96"/>
                                 <constraints>
                                     <constraint firstAttribute="width" constant="96" id="geny-logo-width"/>
@@ -37,7 +37,7 @@
         </scene>
     </scenes>
     <resources>
-        <image name="GenycasterLaunchLogo" width="512" height="512"/>
+        <image name="GenycasterLaunchMark" width="512" height="512"/>
         <systemColor name="systemBackgroundColor">
             <color white="1" alpha="1" colorSpace="custom" customColorSpace="genericGamma22GrayColorSpace"/>
         </systemColor>

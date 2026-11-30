@@ -1263,6 +1263,7 @@ GenyDrawer {
                 ? root.contentItem.height - boundaryInset - triggerOrigin.y
                   - (triggerItem ? triggerItem.height + Theme.space2 : 0) : 0))
         background: PopupSurface {
+            transform: Translate { id: channelPickerBackgroundOffset }
             fillColor: root.compact ? Theme.surfaceRaised : Theme.surfaceElevated
             borderWidth: 1
             borderColor: Theme.borderMuted
@@ -1284,8 +1285,17 @@ GenyDrawer {
         enter: Transition {
             ParallelAnimation {
                 NumberAnimation {
+                    targets: [channelPickerBackgroundOffset, channelPickerContentOffset]
+                    property: "y"
+                    from: root.compact ? channelPicker.height : 0
+                    to: 0
+                    duration: root.compact && !Theme.reduceMotion ? Theme.motionStandard : 0
+                    easing.type: Easing.OutCubic
+                }
+                NumberAnimation {
                     property: "opacity"
-                    from: 0; to: 1
+                    from: root.compact ? 1 : 0
+                    to: 1
                     duration: Theme.reduceMotion ? 0 : Theme.motionFast
                 }
             }
@@ -1293,12 +1303,20 @@ GenyDrawer {
         exit: Transition {
             ParallelAnimation {
                 NumberAnimation {
+                    targets: [channelPickerBackgroundOffset, channelPickerContentOffset]
+                    property: "y"
+                    to: root.compact ? channelPicker.height : 0
+                    duration: root.compact && !Theme.reduceMotion ? Theme.motionFast : 0
+                    easing.type: Easing.InCubic
+                }
+                NumberAnimation {
                     property: "opacity"
-                    to: 0
+                    to: root.compact ? 1 : 0
                     duration: Theme.reduceMotion ? 0 : Theme.motionFast
                 }
             }
         }
+        onAboutToShow: if (root.compact) Qt.inputMethod.hide()
         onOpened: {
             if (root.compact) Qt.inputMethod.hide()
             topicPicker.close()
@@ -1312,8 +1330,13 @@ GenyDrawer {
                 presentationBridge.isAuthenticated ? presentationBridge.accountFid : 0)
             channelDirectory.search("")
         }
-        onClosed: channelDirectory.search("")
+        onClosed: {
+            channelPickerBackgroundOffset.y = 0
+            channelPickerContentOffset.y = 0
+            channelDirectory.search("")
+        }
         contentItem: ColumnLayout {
+            transform: Translate { id: channelPickerContentOffset }
             spacing: Theme.space2
             RowLayout {
                 layoutDirection: Theme.uiDirection
@@ -1569,6 +1592,7 @@ GenyDrawer {
                 ? root.contentItem.height - boundaryInset - triggerOrigin.y
                   - (triggerItem ? triggerItem.height + Theme.space2 : 0) : 0))
         background: PopupSurface {
+            transform: Translate { id: topicPickerBackgroundOffset }
             fillColor: root.compact ? Theme.surfaceRaised : Theme.surfaceElevated
             borderWidth: 1
             borderColor: Theme.borderMuted
@@ -1590,8 +1614,17 @@ GenyDrawer {
         enter: Transition {
             ParallelAnimation {
                 NumberAnimation {
+                    targets: [topicPickerBackgroundOffset, topicPickerContentOffset]
+                    property: "y"
+                    from: root.compact ? topicPicker.height : 0
+                    to: 0
+                    duration: root.compact && !Theme.reduceMotion ? Theme.motionStandard : 0
+                    easing.type: Easing.OutCubic
+                }
+                NumberAnimation {
                     property: "opacity"
-                    from: 0; to: 1
+                    from: root.compact ? 1 : 0
+                    to: 1
                     duration: Theme.reduceMotion ? 0 : Theme.motionFast
                 }
             }
@@ -1599,11 +1632,23 @@ GenyDrawer {
         exit: Transition {
             ParallelAnimation {
                 NumberAnimation {
+                    targets: [topicPickerBackgroundOffset, topicPickerContentOffset]
+                    property: "y"
+                    to: root.compact ? topicPicker.height : 0
+                    duration: root.compact && !Theme.reduceMotion ? Theme.motionFast : 0
+                    easing.type: Easing.InCubic
+                }
+                NumberAnimation {
                     property: "opacity"
-                    to: 0
+                    to: root.compact ? 1 : 0
                     duration: Theme.reduceMotion ? 0 : Theme.motionFast
                 }
             }
+        }
+        onAboutToShow: if (root.compact) Qt.inputMethod.hide()
+        onClosed: {
+            topicPickerBackgroundOffset.y = 0
+            topicPickerContentOffset.y = 0
         }
         onOpened: {
             if (root.compact) Qt.inputMethod.hide()
@@ -1612,6 +1657,7 @@ GenyDrawer {
             openProofConnections.fetchTopics()
         }
         contentItem: ColumnLayout {
+            transform: Translate { id: topicPickerContentOffset }
             spacing: Theme.space2
             RowLayout {
                 Layout.fillWidth: true
@@ -2735,7 +2781,7 @@ GenyDrawer {
             objectName: "mobileCastContext"
             readonly property bool browserEditorOccludes: true
             visible: root.compact && root.editorMode === "visual"
-                     && root.showTaxonomyControls && !root.keyboardVisible
+                     && root.showTaxonomyControls
             Layout.fillWidth: true
             Layout.leftMargin: Theme.mobileGutter
             Layout.rightMargin: Theme.mobileGutter
