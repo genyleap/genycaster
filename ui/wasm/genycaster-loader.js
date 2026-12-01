@@ -517,6 +517,17 @@ let viewportReleaseTimers=[],viewportReleaseSettled=false;
 // independent of those stale measurements.
 let idleViewport=null,keyboardViewport=null;
 let viewportEditing=false;
+let qtViewportInstance=null,qtViewportResizeFrame=0;
+function syncQtViewport(){
+    if(!qtViewportInstance?.qtResizeContainerElement||qtViewportResizeFrame)return;
+    // Let CSS geometry settle before explicitly notifying the QScreen.
+    // This avoids depending on WebKit's sometimes missing resize callback.
+    qtViewportResizeFrame=requestAnimationFrame(()=>{
+        qtViewportResizeFrame=0;
+        qtViewportInstance.qtResizeContainerElement(screen);
+        window.__genycasterSystemEditor?.refresh();
+    });
+}
 const mobileWebKitViewport=typeof isWebKitRuntime!=="undefined"&&isWebKitRuntime
     && typeof navigator!=="undefined"
     && (/iPhone|iPad|iPod/i.test(navigator.userAgent||"")
@@ -542,6 +553,7 @@ function reconcileReleasedViewport(){
             if(hasEditableFocus())return;
             if(delay>=450)viewportReleaseSettled=true;
             fit();
+            if(delay>=450&&mobileWebKitViewport)syncQtViewport();
             if(delay===1200)viewportReleaseTimers=[];
         },delay));
     }
@@ -636,10 +648,16 @@ function fit() {
                 idleViewport={width,height,top:top||0,left:left||0};
         }
     }
+    const nextHeight=Math.max(180,Math.round(height))+"px";
+    const nextWidth=Math.round(viewport?viewport.width:window.innerWidth)+"px";
+    const sizeChanged=screen.style.height!==nextHeight||screen.style.width!==nextWidth;
     screen.style.top=Math.round(top||0)+"px";
     screen.style.left=Math.round(left||0)+"px";
-    screen.style.width=Math.round(viewport?viewport.width:window.innerWidth)+"px";
-    screen.style.height=Math.max(180,Math.round(height))+"px";
+    if(sizeChanged){
+        screen.style.width=nextWidth;
+        screen.style.height=nextHeight;
+        if(typeof syncQtViewport==="function"&&mobileWebKitViewport)syncQtViewport();
+    }
     window.__genycasterSystemEditor?.refresh();
 }
 window.addEventListener("resize",fit);
@@ -1103,7 +1121,7 @@ async function start() {
                 new Promise(resolve=>window.setTimeout(resolve,1800)),
             ]);
         }
-        await qtLoad({
+        qtViewportInstance=await qtLoad({
             // Emscripten/Qt 6.12 allows an origin-safe content-addressed
             // binary path while retaining the stable generated JS factory.
             locateFile:(file,prefix)=>{
@@ -1154,6 +1172,7 @@ async function start() {
                 // actual WASM resource finishes, even if Qt reports deps early.
             },
         });
+        if(mobileWebKitViewport)syncQtViewport();
     }catch(error){fail(error);}
 }
 start();

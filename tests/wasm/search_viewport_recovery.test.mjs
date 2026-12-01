@@ -20,6 +20,9 @@ function fixture(ios=true,standalone=false){
         setTimeout(fn,ms){const id=++seq;timers.set(id,{fn,due:elapsed+ms});return id},clearTimeout(id){timers.delete(id)},
         requestAnimationFrame(fn){return scope.setTimeout(fn,16)}};
     vm.runInNewContext(source,scope);
+    let qtResizes=0;
+    scope.qaResize=el=>{assert.equal(el,screen);qtResizes++};
+    vm.runInNewContext('qtViewportInstance={qtResizeContainerElement:qaResize}',scope);
     function advance(ms){
         const target=elapsed+ms;
         for(;;){const next=[...timers].filter(([,v])=>v.due<=target).sort((a,b)=>a[1].due-b[1].due)[0];if(!next)break;
@@ -29,7 +32,7 @@ function fixture(ios=true,standalone=false){
     const focus=()=>{doc.activeElement=field;doc.emit('focusin',{target:field});};
     const release=()=>{doc.activeElement=body;doc.emit('focusout',{target:field});win.emit('genycaster-editor-released');};
     const shrink=()=>{viewport.height=480;viewport.pageTop=80;viewport.emit('resize');};
-    return {viewport,screen,doc,win,focus,release,shrink,advance};
+    return {viewport,screen,doc,win,focus,release,shrink,advance,get qtResizes(){return qtResizes;}};
 }
 test('missing iOS keyboard-close resize recovers full height after explicit editor teardown',()=>{
     const f=fixture();f.focus();f.shrink();assert.equal(f.screen.style.height,'480px');
@@ -88,4 +91,13 @@ test('Safari tab recovers a keyboard-sized stale rectangle, but not a small tool
     tab.viewport.height=780;tab.doc.documentElement.clientHeight=780;tab.win.innerHeight=780;
     tab.viewport.emit('resize');tab.release();tab.advance(1400);
     assert.equal(tab.screen.style.height,'780px');
+});
+
+test('recovery explicitly synchronizes Qt even when the host CSS is already correct',()=>{
+    const f=fixture(true,true);f.focus();f.shrink();f.advance(50);
+    const count=f.qtResizes;assert.ok(count>0);
+    f.doc.documentElement.clientHeight=480;f.win.innerHeight=480;
+    f.release();f.advance(1400);
+    assert.equal(f.screen.style.height,'844px');
+    assert.ok(f.qtResizes>count+1,'settled release must notify QScreen again');
 });
