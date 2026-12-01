@@ -1,3 +1,16 @@
+/*!
+ * @file        ui/app/platform/notification_badge_icon.hpp
+ * @brief       Notification badge raster rendering.
+ *
+ * @details
+ * Renders the shared unread overlay without modifying the source icon.
+ *
+ * @author      Genyleap contributors
+ * @since       01 Dec 2026
+ * @copyright   Copyright (c) 2026 Genyleap.
+ * @license     See LICENSE in repository root (GPL-3.0-only).
+ */
+
 #pragma once
 #include <QIcon>
 #include <QPainter>

@@ -74,7 +74,7 @@ GenyDrawer {
         // Search it without committing or mutating the live editor.
         const preedit = String(editor.preeditText || "")
         const before = editor.getText(0, cursor) + preedit
-        const match = /(^|[\s(\[{])@([A-Za-z0-9_.-]{0,64})$/.exec(before)
+        const match = /(^|[\s(\x5b\x7b])@([A-Za-z0-9_.-]{0,64})$/.exec(before)
         if (!match) return null
         const after = editor.getText(cursor, editor.length)
         const suffix = /^[A-Za-z0-9_.-]*/.exec(after)[0]
@@ -2869,6 +2869,7 @@ GenyDrawer {
         // It cannot overlap the persistent DOM editor, even with the IME open.
         RowLayout {
             id: browserMentionRail
+            layoutDirection: Theme.uiDirection
             objectName: "composerBrowserMentionSuggestions"
             readonly property bool browserEditorOccludes: true
             visible: root.mentionDock && root.opened

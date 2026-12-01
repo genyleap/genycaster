@@ -1,3 +1,16 @@
+/*!
+ * @file        ui/app/platform/push/android_push_bridge.hpp
+ * @brief       Android notification transport bridge.
+ *
+ * @details
+ * Coordinates JNI token acquisition, scoped binding and delivery activation.
+ *
+ * @author      Genyleap contributors
+ * @since       01 Dec 2026
+ * @copyright   Copyright (c) 2026 Genyleap.
+ * @license     See LICENSE in repository root (GPL-3.0-only).
+ */
+
 #pragma once
 #include <QObject>
 #include <QString>

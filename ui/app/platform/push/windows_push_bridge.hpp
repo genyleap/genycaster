@@ -1,3 +1,16 @@
+/*!
+ * @file        ui/app/platform/push/windows_push_bridge.hpp
+ * @brief       Windows notification transport bridge.
+ *
+ * @details
+ * Manages optional native push registration and guarded activation.
+ *
+ * @author      Genyleap contributors
+ * @since       01 Dec 2026
+ * @copyright   Copyright (c) 2026 Genyleap.
+ * @license     See LICENSE in repository root (GPL-3.0-only).
+ */
+
 #pragma once
 #include <QObject>
 #include <QString>

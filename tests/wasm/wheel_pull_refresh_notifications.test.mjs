@@ -38,7 +38,11 @@ test('pull-to-refresh arms only for a real top-origin drag and emits one refresh
             : /PullToRefresh \{[\s\S]*?onRefreshRequested: root\.refreshRequested\(\)/);
     }
     assert.match(shell, /onRefreshRequested: presentationBridge\.openNotifications\(\)/);
-    assert.match(shell, /onRefreshRequested: root\.topicBrowseActive && root\.topicBrowseScope==="explorer"[\s\S]*?root\.primaryDestination === "explorer"[\s\S]*?presentationBridge\.refreshLatestFeed\(\)/);
+    assert.match(shell, /onRefreshRequested: root\.primaryDestination === "explorer"[\s\S]*?root\.refreshExplorerContent\(\)/);
+    const refresh = shell.split('function refreshExplorerContent()')[1].split('function selectExplorerPresentationMode')[0];
+    assert.match(refresh, /root\.topicBrowseActive && root\.topicBrowseScope === "explorer"/);
+    assert.match(refresh, /openProofConnections\.selectCastTopic/);
+    assert.match(refresh, /else\s+presentationBridge\.refreshLatestFeed\(\)/);
     assert.match(shell, /onRefreshRequested: presentationBridge\.selectProfileFeed\(presentationBridge\.profileFeed\)/);
     assert.match(read('ui/CMakeLists.txt'), /components\/feed\/PullToRefresh.qml/);
 });

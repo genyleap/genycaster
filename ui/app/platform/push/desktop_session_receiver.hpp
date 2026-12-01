@@ -1,12 +1,16 @@
 /*!
- * @file ui/app/platform/push/desktop_session_receiver.hpp
- * @brief Desktop notification delivery owned by the main application.
- * @details The authenticated session owns a cancellable, asynchronous receiver.
- * @author Genyleap contributors
- * @since 01 Dec 2026
- * @copyright Copyright (c) 2026 Genyleap contributors
- * @license GPL-3.0-only (see LICENSE)
+ * @file        ui/app/platform/push/desktop_session_receiver.hpp
+ * @brief       Desktop notification delivery owned by the main application.
+ *
+ * @details
+ * Creates and retires the asynchronous receiver without controlling GUI lifetime.
+ *
+ * @author      Genyleap contributors
+ * @since       01 Dec 2026
+ * @copyright   Copyright (c) 2026 Genyleap.
+ * @license     See LICENSE in repository root (GPL-3.0-only).
  */
+
 #pragma once
 #include <QObject>
 #include <QIcon>

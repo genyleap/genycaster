@@ -1,3 +1,16 @@
+/*!
+ * @file        ui/app/platform/push/desktop_session_bridge.hpp
+ * @brief       Desktop notification session bridge.
+ *
+ * @details
+ * Owns subscription binding and the main-process receiver lifecycle.
+ *
+ * @author      Genyleap contributors
+ * @since       01 Dec 2026
+ * @copyright   Copyright (c) 2026 Genyleap.
+ * @license     See LICENSE in repository root (GPL-3.0-only).
+ */
+
 #pragma once
 #include <QObject>
 #include <QIcon>

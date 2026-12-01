@@ -1,3 +1,16 @@
+/*!
+ * @file        ui/app/platform/push/desktop_session_state.hpp
+ * @brief       Desktop notification private session state.
+ *
+ * @details
+ * Validates scoped capabilities and stores private delivery receipts and badge snapshots.
+ *
+ * @author      Genyleap contributors
+ * @since       01 Dec 2026
+ * @copyright   Copyright (c) 2026 Genyleap.
+ * @license     See LICENSE in repository root (GPL-3.0-only).
+ */
+
 #pragma once
 #include "receiver_policy.hpp"
 #include <QCoreApplication>

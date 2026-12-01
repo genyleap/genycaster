@@ -1,3 +1,16 @@
+/*!
+ * @file        ui/app/platform/push/receiver_policy.hpp
+ * @brief       Shared notification receiver policy.
+ *
+ * @details
+ * Validates opaque wake receipts, subscription binding and activation eligibility.
+ *
+ * @author      Genyleap contributors
+ * @since       01 Dec 2026
+ * @copyright   Copyright (c) 2026 Genyleap.
+ * @license     See LICENSE in repository root (GPL-3.0-only).
+ */
+
 #pragma once
 
 // A small standard-C++ policy shared by the Android headless receiver and

@@ -38,6 +38,8 @@ QML_IO = re.compile(
 PROVIDER_SELECTION_QML = {
     "ui/components/settings/NodeManagementPanel.qml",
     "ui/components/settings/ProviderProfilesPanel.qml",
+    # Explicit notification-source preferences, not network I/O.
+    "ui/components/settings/SettingsPopup.qml",
     # Explicit identity/provider selection and verified-owner badge presentation.
     # QML_IO still rejects any direct network or database I/O in these files.
     "ui/components/setup/InitialSetup.qml",
@@ -67,6 +69,8 @@ PROVIDER_AWARE_PRESENTATION = {
 # Tests of this edge must name the protocols to protect against cross-posting.
 PROVIDER_AWARE_BOOTSTRAP = {
     "ui/app/bootstrap/auth.cppm",
+    # Protocol-scoped local notification watermarks, never provider I/O.
+    "ui/app/bootstrap/monitoring.cpp",
     "ui/app/bootstrap/profiles.cpp",
     "ui/app/bootstrap/profiles.cppm",
     "ui/app/bootstrap/providers.cpp",
@@ -96,6 +100,17 @@ PROVIDER_AWARE_BOOTSTRAP = {
 # ownership contracts. This is not a blanket bypass of the lexical boundary:
 # removing issuer validation or the destination allowlist must fail CI too.
 VERIFIED_PROVIDER_BOUNDARY_INVARIANTS = {
+    "ui/app/bootstrap/monitoring.cpp": (
+        "bridge.accountIdentityIssuer().isEmpty()",
+        "bridge.nativeCustodyAccount()",
+        'QStringLiteral("notifications/v2/seen_at/%1/%2")',
+        "fid != presentationBridge.accountFid()",
+    ),
+    "ui/components/settings/SettingsPopup.qml": (
+        'objectName: "notificationSourcesHeading"',
+        "notificationPrefsContent.prefs.sources",
+        "sourceConfigured",
+    ),
     "src/domain/session.cpp": (
         "bool isRegistryCustodyAccount(",
         '*session.identityIssuer == "farcaster:optimism-id-registry"',

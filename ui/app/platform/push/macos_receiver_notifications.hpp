@@ -1,3 +1,16 @@
+/*!
+ * @file        ui/app/platform/push/macos_receiver_notifications.hpp
+ * @brief       Native macOS notification presentation.
+ *
+ * @details
+ * Manages the bundle notification delegate and guarded delivery callbacks.
+ *
+ * @author      Genyleap contributors
+ * @since       01 Dec 2026
+ * @copyright   Copyright (c) 2026 Genyleap.
+ * @license     See LICENSE in repository root (GPL-3.0-only).
+ */
+
 #pragma once
 #include <QJsonObject>
 #include <QString>

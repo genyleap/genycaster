@@ -1,3 +1,16 @@
+/*!
+ * @file        ui/app/platform/push/windows_session_acl.hpp
+ * @brief       Windows private session storage boundary.
+ *
+ * @details
+ * Validates and restricts filesystem ownership and access to the current user.
+ *
+ * @author      Genyleap contributors
+ * @since       01 Dec 2026
+ * @copyright   Copyright (c) 2026 Genyleap.
+ * @license     See LICENSE in repository root (GPL-3.0-only).
+ */
+
 #pragma once
 #include <windows.h>
 #include <aclapi.h>

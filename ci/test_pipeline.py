@@ -244,7 +244,7 @@ class PipelineTests(unittest.TestCase):
         self.assertIn("Layout.minimumHeight: 0", composer)
         self.assertIn("Math.min(720, Math.max(0, parent.width - Theme.space4 * 2))", composer)
         self.assertIn("Math.min(parent.height * 0.78, 660)", composer)
-        self.assertIn("&& !channelPicker.opened && !topicPicker.opened", composer)
+        self.assertIn("&& !(channelPicker && channelPicker.opened) && !(topicPicker && topicPicker.opened)", composer)
         self.assertIn("desktopFullScreen: true", settings)
         self.assertIn("width: parent ? parent.width : 1180", settings)
         self.assertIn("height: parent ? parent.height : 780", settings)
@@ -269,13 +269,15 @@ class PipelineTests(unittest.TestCase):
             # on desktop, but attach to the composer viewport on mobile.
             # Anchoring to Overlay.overlay previously broke positioning
             # as the enclosing Drawer moved.
-            self.assertIn("parent: root.compact ? root.contentItem : triggerItem", popup)
+            self.assertIn("parent: root.compact ? root.taxonomySheetHost : triggerItem", popup)
             self.assertIn("popupType: Popup.Item", popup)
             self.assertIn("triggerItem.mapToItem(root.contentItem, 0, 0)", popup)
             self.assertIn("root.contentItem.height - boundaryInset - triggerOrigin.y", popup)
             self.assertIn("triggerItem.height + Theme.space2", popup)
             self.assertNotIn("triggerOrigin.y - y", popup)
-            self.assertNotIn('property: "y"', popup)
+            self.assertIn("root.taxonomyViewportHeight - height", popup)
+            self.assertIn("from: root.compact ?", popup)
+            self.assertIn("modal: root.compact", popup)
             self.assertIn("closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside", popup)
             self.assertIn("boundsBehavior: Flickable.StopAtBounds", popup)
             self.assertNotIn("parent: Overlay.overlay", popup)

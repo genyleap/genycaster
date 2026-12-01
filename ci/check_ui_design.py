@@ -959,15 +959,15 @@ if ('contentItem: ScrollView {' not in rendering_popup
 if ('GenyModal {' not in adaptive_dialog
         or 'GenyDrawer {' not in adaptive_dialog
         or 'bottomSheet: true' not in adaptive_dialog
-        or 'Qt.platform.os === "android"' not in adaptive_dialog
-        or 'Qt.platform.os === "ios"' not in adaptive_dialog
+        or 'readonly property bool compactPresentation: Theme.nativeHandset' not in adaptive_dialog
+        or 'readonly property bool nativeHandset: nativeMobile' not in theme_contract_text
         or 'parent.width < Theme.breakpointMobile' not in adaptive_dialog
         or 'GenyAdaptiveDialog {' not in accent_studio
         or 'GenyAdaptiveDialog {' not in feedback_dialog):
     errors.append('Transient settings/feedback dialogs must use a true bottom Drawer on mobile and a centered modal on desktop')
 locale_settings = (ui/'components'/'settings'/'SettingsPopup.qml').read_text(encoding='utf-8')
-if ('readonly property bool mobilePresentation: Qt.platform.os === "android"' not in locale_settings
-        or 'Qt.platform.os === "ios"' not in locale_settings
+if ('readonly property bool mobilePresentation: Theme.nativeHandset' not in locale_settings
+        or 'readonly property bool nativeHandset: nativeMobile' not in theme_contract_text
         or 'viewportWidth < Theme.breakpointMobile' not in locale_settings
         or 'desktopFullScreen: true' not in locale_settings
         or 'mobileFullScreen: true' not in locale_settings):

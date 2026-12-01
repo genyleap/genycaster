@@ -137,8 +137,8 @@ if ('cacheBuffer: root.compact ? (Qt.platform.os === "wasm" ? Math.min(360, Math
 # the coalescer never captures an anchor during a restore.
 if ('cacheBuffer: Qt.platform.os === "wasm" ? Math.min(360, Math.max(240, height * 0.45))' not in profile
         or ": Math.min(Math.max(height * 0.75, 560), 960)" not in profile
-        or "if (!profileList.moving && !root.applyingViewportPosition)" not in profile
-        or "if (root.profileEntryResetActive) {\n                resetPositionTimer.restart()" not in profile
+        or "if (!profileList.moving && !root.applyingViewportPosition && !root.profileEntryResetActive)" not in profile
+        or "if (root.profileEntryResetActive) {\n                root.resetPositionPasses = 2\n                resetPositionTimer.restart()" not in profile
         or "if (!profileList.moving) {\n                root.stabilizeViewportAfterGeometryChange()" not in profile
         or "if (!scrollWorkThrottle.running)\n                    scrollWorkThrottle.start()" not in profile
         or "if (!root.restoringViewport)\n                root.captureViewportAnchor()" not in profile

@@ -28,9 +28,10 @@ ItemDelegate {
     onPressedChanged: if (pressed) engaged()
 
     // No per-row fade: a fast pointer sweep must not leave highlighted trails.
-    background: Rectangle {
-        radius: Theme.curveCompact
-        color: row.down ? Theme.surfacePressed
+    background: Superellipse {
+        curveDepth: Theme.curveCompact
+        borderWidth: 0
+        fillColor: row.down ? Theme.surfacePressed
                         : row.activeSuggestion ? Theme.surfaceSelected : "transparent"
     }
 
