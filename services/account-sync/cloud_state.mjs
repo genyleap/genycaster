@@ -928,10 +928,11 @@ export function createCloudHandler({store, issuer, fetchImpl=globalThis.fetch,
         }
         const sessionHash=sessionDigest(owner.sessionToken);
         const ledger=notificationDelivery.store;
-        const enrollmentAllowed=notificationDelivery.canEnroll?.(owner)!==false;
+        const allowedTransports=(notificationDelivery.transports||[]).filter(t=>notificationDelivery.canEnroll?.(owner,t)!==false);
+        const enrollmentAllowed=allowedTransports.length>0;
         if(entity==='push/config' && request.method==='GET') {
-          respond(response,200,{transports:enrollmentAllowed?(notificationDelivery.transports||[]):[],
-            webPushPublicKey:enrollmentAllowed?(notificationDelivery.webPushPublicKey||null):null,
+          respond(response,200,{transports:allowedTransports,
+            webPushPublicKey:allowedTransports.includes('webpush')?(notificationDelivery.webPushPublicKey||null):null,
             ...(ledger.previewReady?{preview:enrollmentAllowed}:{}),
             ...(ledger.sourceReady?{sources:enrollmentAllowed?(notificationDelivery.sourcesFor?.(owner)||[]):[]}:{})});
           return true;
@@ -944,7 +945,7 @@ export function createCloudHandler({store, issuer, fetchImpl=globalThis.fetch,
           }
           const raw=await readBody(request,1024);
           if(!raw||Object.keys(raw).sort().join(',')!=='enabled,transport'||typeof raw.enabled!=='boolean'||
-            !['fcm','webpush','linux-session'].includes(raw.transport)||(raw.enabled&&(!enrollmentAllowed||!notificationDelivery.transports.includes(raw.transport)))){
+            !['fcm','webpush','linux-session'].includes(raw.transport)||(raw.enabled&&!allowedTransports.includes(raw.transport))){
             respond(response,400,{error:'invalid_preview_preference'});return true;
           }
           const result=await ledger.setPreview(owner,sessionHash,raw.transport,raw.enabled);
@@ -956,7 +957,7 @@ export function createCloudHandler({store, issuer, fetchImpl=globalThis.fetch,
           const allowed=notificationDelivery.sourcesFor?.(owner)||[];
           if(!enrollmentAllowed||!ledger.sourceReady||!allowed.length||!raw||
             Object.keys(raw).sort().join(',')!=='source,transport'||
-            !['fcm','apns','wns','webpush','linux-session'].includes(raw.transport)||
+            !allowedTransports.includes(raw.transport)||
             !(raw.source==='all'||allowed.includes(raw.source))){
             respond(response,400,{error:'invalid_notification_source'});return true;
           }
@@ -994,6 +995,7 @@ export function createCloudHandler({store, issuer, fetchImpl=globalThis.fetch,
           const raw=await readBody(request,8192);
           let subscription;
           try {subscription=normalizeSubscription(entity==='push/confirm'?raw?.subscription:raw);} catch {respond(response,400,{error:'invalid_subscription'});return true;}
+          if(!allowedTransports.includes(subscription.transport)){respond(response,403,{error:'push_enrollment_unavailable'});return true;}
           try {
             const confirming=entity==='push/confirm';
             if(confirming && (Object.keys(raw).sort().join(',')!=='id,secret,subscription'

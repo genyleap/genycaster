@@ -4,15 +4,15 @@ import {createBrowserPushClient} from '../../ui/wasm/browser_push.mjs';
 import {deployment} from '../../ui/wasm/deployment_config.mjs';
 const id='11111111-2222-4333-8444-555555555555';
 function fixture() {
-    let local=null,remote=null,sub=null,permission='default',prompts=0,subject='farcaster:42';
+    let local=null,remote=null,sub=null,permission='default',prompts=0,subject='farcaster:42',blocked=false,subscriptionCount=0;
     const calls=[];let listener;const secret='B'.repeat(43);
     const environment={isSecureContext:true,location:{origin:deployment.publicOrigin,href:deployment.publicOrigin+'/genycaster.html'},
         PushManager:function(){},indexedDB:{},atob:globalThis.atob,
         Notification:{get permission(){return permission;},requestPermission(){prompts++;permission='granted';return Promise.resolve(permission);}},
         navigator:{serviceWorker:{addEventListener:(name,fn)=>{listener=fn;},getRegistration:async()=>({active:{},pushManager:{
             getSubscription:async()=>sub,
-            subscribe:async()=>sub={toJSON:()=>({endpoint:'https://fcm.googleapis.com/fcm/send/test',keys:{p256dh:'test',auth:'test'}}),
-                unsubscribe:async()=>{sub=null;return true;}}
+            subscribe:async()=>{subscriptionCount++;return sub={toJSON:()=>({endpoint:'https://fcm.googleapis.com/fcm/send/test',keys:{p256dh:'test',auth:'test'}}),
+                unsubscribe:async()=>{sub=null;return true;}};}
         }})}}};
     const fetchImpl=async(path,options)=>{
         calls.push(path);assert.equal(options.credentials,'same-origin');assert.equal(options.redirect,'error');
@@ -22,6 +22,7 @@ function fixture() {
         if(path.endsWith('/push/subscriptions')&&options.method==='POST'){
             assert.equal(options.headers['x-genycaster-csrf'],'a'.repeat(43));
             const input=JSON.parse(options.body);assert.equal(input.transport,'webpush');
+            if(blocked)return Response.json({error:'endpoint_proof_limit'},{status:429});
             if(!remote){
                 listener({source:{scriptURL:deployment.publicOrigin+'/genycaster-sw.js'},data:{type:'genycaster-push-proof',id,secret}});
                 return Response.json({challengeId:id},{status:202});
@@ -40,7 +41,7 @@ function fixture() {
     };
     const client=createBrowserPushClient({environment,fetchImpl,binding:{get:async()=>local,set:async value=>{local=value;}}});
     return {client,calls,get prompts(){return prompts;},get local(){return local;},get sub(){return sub;},
-        setSubject:value=>subject=value,setPermission:value=>permission=value};
+        setSubject:value=>subject=value,setPermission:value=>permission=value,setBlocked:value=>blocked=value,get subscriptionCount(){return subscriptionCount;}};
 }
 test('browser push is explicit, persists local opt-in, updates categories, and clears on disable',async()=>{
     const f=fixture();
@@ -107,4 +108,13 @@ test('automatic enrollment respects current browser permission and never prompts
     assert.equal((await f.client.enable(['reply'],false)).enabled,true);
     assert.equal(f.prompts,0);assert.equal(f.local.id,id);
     assert.equal((await f.client.refresh('farcaster','42')).previewEnabled,false);
+});
+
+test('rate-limited browser enrollment does not churn endpoints or repeat proof requests',async()=>{
+ const f=fixture();await f.client.refresh('farcaster','42');f.setBlocked(true);
+ const first=await f.client.enable(['reply']);assert.equal(first.reason,'retry_later');assert.equal(f.subscriptionCount,1);
+ const requests=f.calls.filter(p=>p.endsWith('/push/subscriptions')).length;
+ await f.client.refresh('farcaster','42');assert.equal((await f.client.enable(['reply'])).reason,'retry_later');
+ assert.equal(f.subscriptionCount,1);assert.equal(f.calls.filter(p=>p.endsWith('/push/subscriptions')).length,requests);
+ await f.client.clear();assert.equal(f.sub,null);assert.equal(f.local,null);
 });

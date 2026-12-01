@@ -42,7 +42,14 @@ export async function loadNotificationConfiguration(path,accountStore,deployment
             BigInt(p.split(':')[1])>18446744073709551615n)))
         throw Error('invalid_notification_enrollment_principals');
     const subjects=pilot===undefined?null:new Set(pilot);
-    const canEnroll=owner=>subjects===null||subjects.has(owner.subject);
+    // A transport can graduate from the principal pilot independently.
+    // Authentication, device ownership and endpoint proof remain mandatory.
+    const publicTransports=config.publicEnrollmentTransports??[];
+    if(!Array.isArray(publicTransports)||new Set(publicTransports).size!==publicTransports.length||
+        publicTransports.some(t=>!enabled.includes(t)))
+        throw Error('invalid_public_notification_enrollment');
+    const publicEnrollment=new Set(publicTransports);
+    const canEnroll=(owner,transport)=>subjects===null||subjects.has(owner.subject)||publicEnrollment.has(transport);
     // Enrollment can remain disabled while testing transport credentials.
     return {runtime,sources,api:Object.freeze({store:runtime.store,canEnroll,
         sourcesFor:owner=>sources.filter(s=>s.provider&&owner.issuer===s.issuer&&owner.subject.startsWith(s.network+':')).map(s=>s.provider),

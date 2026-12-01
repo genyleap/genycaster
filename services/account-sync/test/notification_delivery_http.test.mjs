@@ -6,14 +6,14 @@ const issuer='https://identity.test',origin='https://genycaster.xyz';
 const id='11111111-2222-4333-8444-555555555555';
 const token='A'.repeat(43),csrf='B'.repeat(43),hash=createHash('sha256').update(token).digest('hex');
 const data={transport:'fcm',endpoint:'test-opaque',kinds:['reply']};
-async function exercise(enabled,run,canEnroll,sourceReady=false,previewReady=false) {
+async function exercise(enabled,run,canEnroll,sourceReady=false,previewReady=false,transports=['fcm']) {
     const calls=[];
     const store={
         cloudDevicesReady:()=>true,
         getSession:async h=>h===hash?{issuer,subject:'farcaster:42',csrf_token:csrf,auth_source:'device',device_key:'c'.repeat(64)}:null
     };
     const secret='C'.repeat(43);let challengeIssued=false;
-    const delivery={canEnroll,sourcesFor:()=>['hypersnap'],transports:['fcm'],store:{
+    const delivery={canEnroll,sourcesFor:()=>['hypersnap'],transports,webPushPublicKey:'K'.repeat(87),store:{
         previewReady,
         setPreview:async(o,h,t,enabled)=>{calls.push(['preview',o.subject,h,t,enabled]);return {id,enabled,capability:enabled?'A'.repeat(43):null};},
         readPresentation:async(cap,sub,event)=>cap==='P'.repeat(43)&&sub===id&&event==='social:test'?{badge:{count:3,seenAt:1,observedAt:2}}:null,
@@ -178,4 +178,16 @@ test('presentation capability authorizes count but private content requires inde
         const detailed=await req('push/presentation/read','POST',{...receipt,previewCapability:'A'.repeat(43)},auth);
         assert.deepEqual(await detailed.json(),{badge:{count:3,seenAt:1,observedAt:2},preview:{category:'reply',actor:'Alice',text:'Private activity'}});
     },undefined,true,true);
+});
+
+test('public web enrollment does not authorize other pilot transports',async()=>{
+    await exercise(true,async(req,calls)=>{
+        const config=await (await req('push/config')).json();
+        assert.deepEqual(config.transports,['webpush']);
+        assert.equal(config.webPushPublicKey,'K'.repeat(87));
+        assert.equal((await req('push/subscriptions','POST',data)).status,403);
+        assert.equal((await req('push/preview','POST',{transport:'fcm',enabled:true})).status,400);
+        assert.equal((await req('push/source','POST',{transport:'fcm',source:'all'})).status,400);
+        assert.deepEqual(calls,[]);
+    },(_owner,transport)=>transport==='webpush',true,true,['fcm','webpush']);
 });

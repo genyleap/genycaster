@@ -54,7 +54,8 @@ export function createPushBindingStore(environment=globalThis) {
 }
 export function createBrowserPushClient({environment=globalThis,fetchImpl=environment.fetch.bind(environment),
     binding=createPushBindingStore(environment)}={}) {
-    let prepared=null,revision=0,waitingForProof=false;
+    let prepared=null,revision=0,waitingForProof=false,pendingAttempt=null;
+    const sleep=ms=>new Promise(resolve=>(environment.setTimeout||globalThis.setTimeout)(resolve,ms));
     const proofs=new Map();
     environment.navigator?.serviceWorker?.addEventListener?.('message',event=>{
         const data=event.data;
@@ -69,7 +70,7 @@ export function createBrowserPushClient({environment=globalThis,fetchImpl=enviro
         while(Date.now()<until){
             check(op);
             if(proofs.has(id))return proofs.get(id);
-            await new Promise(resolve=>environment.setTimeout(resolve,250));
+            await sleep(250);
         }
         throw Error('push_proof_timeout');
     }
@@ -79,7 +80,10 @@ export function createBrowserPushClient({environment=globalThis,fetchImpl=enviro
     const request=async(path,opts={})=>{
         const response=await fetchImpl('/api/v1/cloud/'+path,{credentials:'same-origin',cache:'no-store',
             redirect:'error',signal:AbortSignal.timeout(12000),...opts});
-        if(!response.ok)throw Error(response.status===401?'push_account_unavailable':'push_service_unavailable');
+        if(!response.ok){
+            if(response.status===429)throw Error('push_retry_later');
+            throw Error(response.status===401?'push_account_unavailable':'push_service_unavailable');
+        }
         const raw=await response.text();if(raw.length>4096)throw Error('push_service_unavailable');
         return JSON.parse(raw);
     };
@@ -95,15 +99,37 @@ export function createBrowserPushClient({environment=globalThis,fetchImpl=enviro
     const headers=csrf=>({'content-type':'application/json','x-genycaster-csrf':csrf});
     const state=(values={})=>({supported:supported(),available:false,enabled:false,registered:false,
         permission:environment.Notification?.permission||'unsupported',kinds:[...allKinds],sources:[],source:'all',previewSupported:false,previewEnabled:false,...values});
+    async function activeWorker(op) {
+        const sw=environment.navigator.serviceWorker;
+        const root=new URL('/',environment.location.origin).href;
+        const expected=new URL('/genycaster-sw.js',root).href;
+        const deadline=Date.now()+10000;
+        // Loader registration is asynchronous on WebKit. Prefer its existing
+        // registration; never wait indefinitely on serviceWorker.ready.
+        let reg=await sw.getRegistration(root);check(op);
+        if(!reg&&typeof sw.register==='function'){
+            reg=await sw.register(expected+'?mode=push',{scope:'/',updateViaCache:'none'});
+            check(op);
+        }
+        while(reg&&!reg.active&&Date.now()<deadline){
+            await sleep(250);check(op);
+            reg=await sw.getRegistration(root);check(op);
+        }
+        if(!reg?.active||!reg.pushManager)return null;
+        if(reg.active.scriptURL&&reg.active.scriptURL.split('?')[0]!==expected)return null;
+        return reg;
+    }
     async function refresh(network,fid) {
         const op=++revision;prepared=null;
         if(!supported())return state();
         try{
             const account=await session(network,fid);
-            const [config,current,reg]=await Promise.all([request('push/config'),request('push/current?transport=webpush'),
-                environment.navigator.serviceWorker.getRegistration(environment.location.href)]);
+            const [config,current]=await Promise.all([request('push/config'),request('push/current?transport=webpush')]);
             check(op);
-            if(!reg?.active||!config.transports?.includes('webpush')||!/^[A-Za-z0-9_-]{87}$/.test(config.webPushPublicKey||''))return state();
+            if(!config.transports?.includes('webpush')||!/^[A-Za-z0-9_-]{87}$/.test(config.webPushPublicKey||''))return state({reason:'enrollment_unavailable'});
+            const reg=await activeWorker(op);
+            check(op);
+            if(!reg)return state({reason:'worker_unavailable'});
             const sub=await reg.pushManager.getSubscription(),local=await binding.get();
             check(op);
             const remote=current.subscription;
@@ -112,9 +138,9 @@ export function createBrowserPushClient({environment=globalThis,fetchImpl=enviro
             const sources=Array.isArray(config.sources)?config.sources.filter(s=>s==='farcaster'||s==='hypersnap'):[];
             const previewSupported=config.preview===true;
             const previewEnabled=registered&&previewSupported&&/^[A-Za-z0-9_-]{43}$/.test(local?.previewCapability||'');
-            prepared={network,fid,reg,publicKey:config.webPushPublicKey,remote,enabled,sources,previewSupported,previewEnabled};
+            prepared={network,fid,reg,publicKey:config.webPushPublicKey,remote,enabled,registered,sources,previewSupported,previewEnabled};
             return state({available:true,enabled,registered,previewSupported,previewEnabled,remoteRegistered:uuid(remote?.id),sources,source:remote?.source||'all',kinds:validKinds(remote?.kinds)?remote.kinds:[...allKinds]});
-        }catch{return state({error:'unavailable'});}
+        }catch(error){return state({error:'unavailable',reason:error?.message==='push_account_unavailable'?'account_unavailable':'refresh_failed'});}
     }
     async function register(p,kinds,op,allowSubscribe) {
         if(!validKinds(kinds))throw Error('push_invalid_preferences');
@@ -122,7 +148,10 @@ export function createBrowserPushClient({environment=globalThis,fetchImpl=enviro
         let sub=await p.reg.pushManager.getSubscription();check(op);
         // A different local owner must not reuse a browser subscription.
         const old=await binding.get();check(op);
-        if(sub&&(!old||old.subject!==account.subject)) {
+        const attemptMatches=()=>pendingAttempt?.subject===account.subject&&
+            pendingAttempt.endpoint===sub?.toJSON().endpoint;
+        const currentOwner=old?.subject===account.subject&&old?.id===p.remote?.id;
+        if(sub&&!currentOwner&&!attemptMatches()) {
             if(!allowSubscribe)throw Error('push_account_changed');
             await sub.unsubscribe();sub=null;check(op);
         }
@@ -133,6 +162,8 @@ export function createBrowserPushClient({environment=globalThis,fetchImpl=enviro
         if(!sub)throw Error('push_subscription_unavailable');
         check(op);
         const json=sub.toJSON(),endpoint=JSON.stringify({endpoint:json.endpoint,keys:json.keys});
+        if(attemptMatches()&&pendingAttempt.retryAt>Date.now())throw Error('push_retry_later');
+        pendingAttempt={subject:account.subject,endpoint:json.endpoint,retryAt:0};
         const subscription={transport:'webpush',endpoint,kinds};
         let result;
         waitingForProof=true;proofs.clear();
@@ -141,12 +172,16 @@ export function createBrowserPushClient({environment=globalThis,fetchImpl=enviro
                 body:JSON.stringify(subscription)});
             check(op);
             if(uuid(result.challengeId)){
+                pendingAttempt.retryAt=Date.now()+95000;
                 const secret=await waitForProof(result.challengeId,op);
                 const current=await session(p.network,p.fid);check(op);
                 result=await request('push/confirm',{method:'POST',headers:headers(current.csrf_token),
                     body:JSON.stringify({id:result.challengeId,secret,subscription})});
             }
             check(op);
+        }catch(error){
+            if(op===revision&&pendingAttempt&&error?.message==='push_retry_later')pendingAttempt.retryAt=Date.now()+95000;
+            throw error;
         }finally{waitingForProof=false;proofs.clear();}
         if(!uuid(result.id))throw Error('push_service_unavailable');
         const previewCapability=old?.id===result.id&&old?.subject===account.subject?old.previewCapability:null;
@@ -157,7 +192,8 @@ export function createBrowserPushClient({environment=globalThis,fetchImpl=enviro
             if(current?.id===result.id&&current?.subject===account.subject)await binding.set(null);
             check(op);
         }
-        p.remote={id:result.id,kinds,source:p.remote?.id===result.id?p.remote.source||'all':'all'};p.enabled=true;p.previewEnabled=!!previewCapability;
+        pendingAttempt=null;
+        p.remote={id:result.id,kinds,source:p.remote?.id===result.id?p.remote.source||'all':'all'};p.enabled=true;p.registered=true;p.previewEnabled=!!previewCapability;
         return state({available:true,enabled:true,registered:true,kinds,sources:p.sources,source:p.remote.source,previewSupported:p.previewSupported,previewEnabled:p.previewEnabled});
     }
     function enable(kinds,allowPermissionPrompt=true) {
@@ -173,7 +209,9 @@ export function createBrowserPushClient({environment=globalThis,fetchImpl=enviro
             check(op);
             if(result!=='granted')return state({available:true,permission:result});
             return register(p,kinds,op,true);
-        }).catch(()=>state({available:true,enabled:p.enabled,registered:uuid(p.remote?.id),error:'registration_failed'}));
+        }).catch(error=>state({available:true,enabled:p.enabled,registered:!!p.registered,remoteRegistered:uuid(p.remote?.id),
+            previewSupported:p.previewSupported,previewEnabled:p.previewEnabled,sources:p.sources,error:'registration_failed',
+            reason:error?.message==='push_retry_later'?'retry_later':'registration_failed'}));
     }
     function preferences(kinds) {
         const p=prepared,op=++revision;
@@ -229,7 +267,7 @@ export function createBrowserPushClient({environment=globalThis,fetchImpl=enviro
         }catch{return resultState('unavailable');}
     }
     async function disable(network=prepared?.network,fid=prepared?.fid) {
-        const p=prepared,op=++revision;
+        const p=prepared,op=++revision;pendingAttempt=null;
         // The local gate goes first, even if config/permission changed or
         // there is no prepared client after restart. Retire any remote binding
         // using the verified current account, never the previous account.
@@ -253,7 +291,7 @@ export function createBrowserPushClient({environment=globalThis,fetchImpl=enviro
         return state({available:!!p,...(failed?{error:'unavailable'}:{})});
     }
     async function clear() {
-        ++revision;prepared=null;waitingForProof=false;proofs.clear();
+        ++revision;prepared=null;pendingAttempt=null;waitingForProof=false;proofs.clear();
         try{await binding.set(null);}catch{}
         try{await environment.navigator?.clearAppBadge?.();}catch{}
         try{
