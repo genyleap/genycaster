@@ -106,3 +106,15 @@ test('preview is explicit and capabilities never enter the QML preference model'
  assert.match(cpp,/NativePushBridge::setPreview\(id,capability,origin\)/);
  assert.match(cpp,/capability.fill\(QChar\{\}\)/);
 });
+
+test('first-login browser permission is accessible without Settings and auto-enrollment cannot prompt',()=>{
+ const shell=read('ui/components/shell/AppShell.qml');
+ const cpp=read('ui/app/identity/connections.cpp');
+ const js=read('ui/wasm/protocol-signer-pre.js');
+ assert.match(shell,/objectName: "pushPermissionSetupBanner"/);
+ assert.match(shell,/pushSetupPrefs.desiredEnabled === true/);
+ assert.match(shell,/pushSetupPrefs.available === true/);
+ assert.match(shell,/onClicked: openProofConnections.setPushEnabled\(true\)/);
+ assert.match(cpp,/m_pushPreferences.value\(QStringLiteral\("permission"\)\).toString\(\)!=QStringLiteral\("granted"\)/);
+ assert.match(js,/action==='auto-enable'&&pushClient\)task=pushClient.enable\(kinds,false\)/);
+});

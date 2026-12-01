@@ -8,6 +8,21 @@ Item {
     id: root
     objectName: "appShell"
 
+    // Permission is an explicit OS gesture, not another account setting.
+    // Offer it in the signed-in shell, without forcing a trip into Settings.
+    readonly property var pushSetupPrefs: openProofConnections
+        ? openProofConnections.pushPreferences : ({})
+    readonly property string pushSetupPrincipal: presentationBridge.isAuthenticated
+        ? String(presentationBridge.authenticationRoute) + ":" + String(openProofConnections.activeAccountFid) : ""
+    property var pushSetupDismissed: ({})
+    readonly property bool showPushSetup: Qt.platform.os === "wasm"
+        && !root.initialSetupOpen && root.pushSetupPrincipal.length > 0
+        && root.pushSetupDismissed[root.pushSetupPrincipal] !== true
+        && root.pushSetupPrefs.desiredEnabled === true
+        && root.pushSetupPrefs.available === true
+        && root.pushSetupPrefs.enabled !== true && root.pushSetupPrefs.busy !== true
+        && (root.pushSetupPrefs.permission === "default" || root.pushSetupPrefs.permission === "granted")
+
     property var pendingBuzz: ({})
     property string lastDisplayedBuzzId: ""
     property double buzzPendingSendFid: 0
@@ -2343,6 +2358,43 @@ Item {
                     onNotificationsRequested: root.openShellRoute("notifications")
                     onFeedbackRequested: feedbackDialog.open()
                     onSettingsRequested: root.openLocaleSettings()
+                }
+
+                RowLayout {
+                    objectName: "pushPermissionSetupBanner"
+                    visible: root.showPushSetup
+                    Layout.fillWidth: true
+                    Layout.leftMargin: Theme.space3
+                    Layout.rightMargin: Theme.space3
+                    Layout.topMargin: visible ? Theme.space2 : 0
+                    Layout.bottomMargin: visible ? Theme.space2 : 0
+                    layoutDirection: Theme.uiDirection
+                    spacing: Theme.space2
+                    DirectionAwareLabel {
+                        Layout.fillWidth: true
+                        Layout.minimumWidth: 0
+                        wrapMode: Text.Wrap
+                        text: qsTrId("genycaster.settings.push_permission_needed")
+                        color: Theme.ink
+                        font.pixelSize: Theme.typeMetaSize
+                    }
+                    ActionButton {
+                        compact: true
+                        text: qsTrId("genycaster.notifications.desktop_enable")
+                        onClicked: openProofConnections.setPushEnabled(true)
+                    }
+                    ActionButton {
+                        compact: true
+                        quiet: true
+                        iconOnly: true
+                        iconGlyph: Theme.iconClose
+                        text: qsTrId("genycaster.update.not_now")
+                        onClicked: {
+                            const dismissed = Object.assign({}, root.pushSetupDismissed)
+                            dismissed[root.pushSetupPrincipal] = true
+                            root.pushSetupDismissed = dismissed
+                        }
+                    }
                 }
 
                 Item {

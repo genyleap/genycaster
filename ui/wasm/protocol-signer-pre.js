@@ -134,6 +134,7 @@
             try{
                 if(action==='refresh')task=pushRetirement.then(()=>pushReady()).then(c=>c.refresh(network,fid));
                 else if(action==='enable'&&pushClient)task=pushClient.enable(kinds);
+                else if(action==='auto-enable'&&pushClient)task=pushClient.enable(kinds,false);
                 else if(action==='disable')task=pushRetirement.then(()=>pushReady()).then(c=>c.disable(network,fid));
                 else if(action==='preferences'&&pushClient)task=pushClient.preferences(kinds);
                 else if(action==='source'&&pushClient)task=pushClient.setSource(kinds[0]);

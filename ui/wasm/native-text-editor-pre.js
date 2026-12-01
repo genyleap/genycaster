@@ -113,7 +113,7 @@
         input.setAttribute('aria-label',options.placeholder||'Text input');
         input.style.cssText='position:absolute;pointer-events:auto;touch-action:auto;user-select:text;-webkit-user-select:text;-webkit-touch-callout:default;box-sizing:border-box;border:0;outline:0;margin:0;padding:0;background:transparent;resize:none;appearance:none;-webkit-appearance:none;line-height:1.25;-webkit-text-size-adjust:100%;text-size-adjust:100%;';
         input.value=value;value='';
-        const f={token,input,options,reply,selectionReply,style:Object.create(null),composing:false};
+        const f={token,input,options,reply,selectionReply,style:Object.create(null),composing:false,focusEpoch:0};
         fields.set(token,f);layer.append(input);
         if(!layout(f)){remove(f);return false;}
         const selection=()=>{if(fields.get(token)===f&&!f.composing)selectionReply?.(token,input.selectionStart||0,input.selectionEnd||0);};
@@ -166,7 +166,13 @@
             f.input.value=value;
             f.input.setSelectionRange(Math.min(start,value.length),Math.min(end,value.length));
         }
-        if(options.focusRequested&&document.activeElement!==f.input)f.input.focus({preventScroll:true});
+        if(options.focusRequested){
+            ++f.focusEpoch;
+            if(Number.isInteger(options.start)&&Number.isInteger(options.end)&&!f.composing)
+                f.input.setSelectionRange(Math.max(0,Math.min(options.start,f.input.value.length)),
+                    Math.max(0,Math.min(options.end,f.input.value.length)));
+            if(document.activeElement!==f.input)f.input.focus({preventScroll:true});
+        }
         return true;
     }
     function refresh(){
@@ -185,15 +191,20 @@
         const active=document.activeElement;
         if(!active?.classList.contains('genycaster-native-input'))return;
         if(event.composedPath().includes(active))return;
-        if(event.composedPath().includes(document.getElementById('qt-screen')))
-            outsidePointer={id:event.pointerId,active};
+        if(event.composedPath().includes(document.getElementById('qt-screen'))){
+            const field=[...fields.values()].find(f=>f.input===active);
+            if(field)outsidePointer={id:event.pointerId,field,focusEpoch:field.focusEpoch};
+        }
     },{capture:true,passive:true});
     function finishOutside(event){
         if(!outsidePointer||outsidePointer.id!==event.pointerId)return;
-        const {active}=outsidePointer;outsidePointer=null;
-        // No synthetic click or preventDefault. Safari may keep the old
-        // input focused after a canvas tap; release only that same field.
-        requestAnimationFrame(()=>{if(document.activeElement===active)active.blur();});
+        const {field,focusEpoch}=outsidePointer;outsidePointer=null;
+        // No synthetic click or preventDefault. Release the old field unless
+        // the Qt action explicitly restored its focus (e.g. choosing a mention).
+        requestAnimationFrame(()=>{
+            if(fields.get(field.token)===field&&field.focusEpoch===focusEpoch
+                &&document.activeElement===field.input)field.input.blur();
+        });
     }
     document.addEventListener('pointerup',finishOutside,{capture:true,passive:true});
     document.addEventListener('pointercancel',finishOutside,{capture:true,passive:true});

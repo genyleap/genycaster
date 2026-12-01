@@ -29,3 +29,21 @@ test("committed text is flushed at keyboard dismissal without disrupting IME pre
     assert.match(qml,/richComposer.setBlockPlainEditorText\(0, mobilePlainEditor.text\)/);
     assert.match(qml,/else root.commitMobileInput\(\)/);
 });
+
+test('browser mention lookup never opens the overlay popup, while native keeps it',()=>{
+    const code=qml.match(/function updateMentionLookup\(\) \{([\s\S]*?)\n    \}/)[1];
+    const update=new Function('root','mentionPopup','presentationBridge','mentionDebounce',code);
+    let opens=0,queries=0;
+    const root={browserMentionDock:true,mentionQuery:'',mentionIndex:0,
+        currentMentionToken(){return {query:'c'};}};
+    const popup={opened:false,open(){opens++;}};
+    const bridge={clearMentionSuggestions(){}};
+    const timer={restart(){queries++;}};
+    update(root,popup,bridge,timer);
+    assert.equal(opens,0);assert.equal(queries,1);assert.equal(root.mentionQuery,'c');
+    root.browserMentionDock=false;root.mentionQuery='';
+    update(root,popup,bridge,timer);
+    assert.equal(opens,1);assert.equal(queries,2);
+    assert.match(qml,/objectName: "composerBrowserMentionSuggestions"/);
+    assert.match(qml,/currentMentionToken\(root.browserMentionDock\)/);
+});

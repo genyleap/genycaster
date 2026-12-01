@@ -19,6 +19,10 @@ GenyDrawer {
 
     readonly property var mentionEditor: root.editorMode !== "visual" ? null
         : (root.compact ? mobilePlainEditor : visualEditor.formattingEditor)
+    // Browser-owned inputs must never be covered by a Qt popup: the
+    // occlusion guard deliberately unmounts those inputs. Reserve layout
+    // space for suggestions instead, keeping the same DOM field alive.
+    readonly property bool browserMentionDock: Qt.platform.os === "wasm"
     property string mentionQuery: ""
     property bool mentionApplying: false
     property bool mentionDismissed: false
@@ -29,9 +33,9 @@ GenyDrawer {
         return blocks.length && blocks[0].text !== undefined
             ? String(blocks[0].text) : richComposer.safeText
     }
-    function currentMentionToken() {
+    function currentMentionToken(allowUnfocused) {
         const editor = root.mentionEditor
-        if (!root.opened || !editor || !editor.editingFocus || editor.preeditText.length
+        if (!root.opened || !editor || (!editor.editingFocus && !allowUnfocused) || editor.preeditText.length
                 || editor.selectionStart !== editor.selectionEnd) return null
         const cursor = editor.cursorPosition
         const before = editor.getText(0, cursor)
@@ -65,11 +69,13 @@ GenyDrawer {
         root.mentionQuery = token.query
         root.mentionIndex = 0
         presentationBridge.clearMentionSuggestions()
-        mentionPopup.open()
+        if (!root.browserMentionDock) mentionPopup.open()
         mentionDebounce.restart()
     }
     function chooseMention(row) {
-        const token = root.currentMentionToken()
+        // A browser tap may move DOM focus before Qt emits clicked. The
+        // token is still revalidated against the live editor and cursor.
+        const token = root.currentMentionToken(root.browserMentionDock)
         const editor = root.mentionEditor
         if (!token || token.query !== root.mentionQuery || !row || !row.username) return
         root.mentionApplying = true
@@ -88,7 +94,7 @@ GenyDrawer {
         root.mentionApplying = false
     }
     function handleMentionKey(event) {
-        if (!mentionPopup.opened) return false
+        if (!mentionPopup.opened && !(root.browserMentionDock && root.mentionQuery.length)) return false
         const count = presentationBridge.mentionSuggestions.length
         if (event.key === Qt.Key_Escape || event.key === Qt.Key_Back) {
             root.dismissMentionLookup()
@@ -126,7 +132,7 @@ GenyDrawer {
         function onCursorPositionChanged() { root.updateMentionLookup() }
         function onEditingFocusChanged() {
             if (root.mentionEditor && root.mentionEditor.editingFocus) root.updateMentionLookup()
-            else if (!root.mentionApplying) root.clearMentionLookup()
+            else if (!root.mentionApplying && !root.browserMentionDock) root.clearMentionLookup()
         }
         function onPreeditTextChanged() { root.updateMentionLookup() }
     }
@@ -150,6 +156,7 @@ GenyDrawer {
         if (topicPicker.opened) { topicPicker.close(); return }
         if (emojiPicker.opened) { emojiPicker.close(); return }
         if (stickerPicker.opened) { stickerPicker.close(); return }
+        if (root.mentionQuery.length) { root.dismissMentionLookup(); return }
         root.close()
     }
     readonly property bool replyMode: composeIntent === "reply"
@@ -439,7 +446,7 @@ GenyDrawer {
     }
     onKeyboardVisibleChanged: {
         if (!root.keyboardVisible && root.compact && root.opened) {
-            root.dismissMentionLookup()
+            if (!root.browserMentionDock) root.dismissMentionLookup()
             root.commitMobileInput()
         } else if (root.keyboardVisible && root.focusedComposerEditor) {
             root.ensureEditorVisible(root.focusedComposerEditor)
@@ -450,7 +457,7 @@ GenyDrawer {
         function onVisibleChanged() {
             if (!root.opened || !root.compact) return
             if (!Qt.inputMethod.visible) {
-                root.dismissMentionLookup()
+                if (!root.browserMentionDock) root.dismissMentionLookup()
                 root.commitMobileInput()
             }
         }
@@ -1881,7 +1888,7 @@ GenyDrawer {
                  && !(channelPicker && channelPicker.opened) && !(topicPicker && topicPicker.opened)
                  && !clearContentConfirmation.opened
         onActivated: {
-            if (mentionPopup.opened) root.dismissMentionLookup()
+            if (mentionPopup.opened || root.mentionQuery.length) root.dismissMentionLookup()
             else root.close()
         }
     }
@@ -2783,6 +2790,91 @@ GenyDrawer {
             Item { Layout.preferredHeight: root.compact ? 0 : Theme.space2 }
         }
     }
+
+        // A dedicated, bounded suggestion rail outside the document ScrollView.
+        // It cannot overlap the persistent DOM editor, even with the IME open.
+        RowLayout {
+            id: browserMentionRail
+            objectName: "composerBrowserMentionSuggestions"
+            readonly property bool browserEditorOccludes: true
+            visible: root.browserMentionDock && root.opened
+                     && root.editorMode === "visual" && root.mentionQuery.length > 0
+            Layout.fillWidth: true
+            Layout.leftMargin: root.compact ? Theme.mobileGutter : Theme.space6
+            Layout.rightMargin: Layout.leftMargin
+            Layout.preferredHeight: visible ? 48 : 0
+            Layout.minimumHeight: Layout.preferredHeight
+            spacing: Theme.space2
+            Label {
+                visible: presentationBridge.mentionSuggestions.length === 0
+                Layout.fillWidth: true
+                text: presentationBridge.mentionSearchBusy || mentionDebounce.running
+                    ? qsTrId("genycaster.composer.mention_searching")
+                    : qsTrId("genycaster.composer.mention_no_matches")
+                color: Theme.inkMuted
+                elide: Text.ElideRight
+                font.pixelSize: Theme.typeCaptionSize
+            }
+            ListView {
+                id: browserMentionList
+                visible: presentationBridge.mentionSuggestions.length > 0
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                orientation: ListView.Horizontal
+                layoutDirection: Theme.uiDirection
+                clip: true
+                spacing: Theme.space1
+                boundsBehavior: Flickable.StopAtBounds
+                model: presentationBridge.mentionSuggestions
+                delegate: ItemDelegate {
+                    required property var modelData
+                    required property int index
+                    width: Math.min(220, Math.max(140, browserMentionList.width))
+                    height: browserMentionList.height
+                    focusPolicy: Qt.NoFocus
+                    highlighted: root.mentionIndex === index
+                    onClicked: root.chooseMention(modelData)
+                    background: Rectangle {
+                        radius: 8
+                        color: parent.highlighted || parent.hovered ? Theme.surfaceHover : "transparent"
+                    }
+                    contentItem: RowLayout {
+                        spacing: Theme.space2
+                        Avatar {
+                            avatarSize: 30
+                            sourceUrl: String(modelData.avatarUrl || "")
+                            displayName: String(modelData.displayName || modelData.username)
+                        }
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            spacing: 0
+                            Label {
+                                Layout.fillWidth: true
+                                text: String(modelData.displayName || modelData.username)
+                                color: Theme.ink
+                                font.pixelSize: Theme.typeBodySize
+                                elide: Text.ElideRight
+                            }
+                            Label {
+                                Layout.fillWidth: true
+                                text: "@" + String(modelData.username)
+                                color: Theme.inkMuted
+                                font.pixelSize: Theme.typeCaptionSize
+                                elide: Text.ElideRight
+                            }
+                        }
+                    }
+                }
+            }
+            ActionButton {
+                compact: true
+                quiet: true
+                iconOnly: true
+                iconGlyph: Theme.iconClose
+                text: qsTrId("genycaster.composer.context_clear")
+                onClicked: root.dismissMentionLookup()
+            }
+        }
 
         // Compact selector bar follows the document; its sheets float above it.
         RowLayout {

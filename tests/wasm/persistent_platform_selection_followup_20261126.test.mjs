@@ -24,7 +24,7 @@ test('native editor geometry uses actual Qt canvas and overlay coordinate space'
 test('outside gestures finish before the viewport reflows and focus releases',()=>{
  assert.match(loader,/if\(canvasPointers.size\|\|canvasGestureSettle\)\{deferredCanvasFit=true;return;\}/);
  assert.match(loader,/window.addEventListener\("pointerup",finishCanvasGesture,true\)/);
- assert.match(js,/requestAnimationFrame\(\(\)=>\{if\(document.activeElement===active\)active.blur\(\)/);
+ assert.match(js,/field.focusEpoch===focusEpoch\s*&&document.activeElement===field.input\)field.input.blur\(\)/);
  assert.match(composer,/initialComposerFocus.stop\(\)[\s\S]*?mobilePlainEditor.dismissSelectionActions\(\)[\s\S]*?root.close\(\)/);
 });
 test('published casts stay inside Qt while browser editors accept editable controls only',()=>{

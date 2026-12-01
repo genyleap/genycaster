@@ -160,12 +160,15 @@ export function createBrowserPushClient({environment=globalThis,fetchImpl=enviro
         p.remote={id:result.id,kinds,source:p.remote?.id===result.id?p.remote.source||'all':'all'};p.enabled=true;p.previewEnabled=!!previewCapability;
         return state({available:true,enabled:true,registered:true,kinds,sources:p.sources,source:p.remote.source,previewSupported:p.previewSupported,previewEnabled:p.previewEnabled});
     }
-    function enable(kinds) {
+    function enable(kinds,allowPermissionPrompt=true) {
         const p=prepared,op=++revision;
         if(!p||!supported())return Promise.resolve(state());
         // The permission request is made synchronously in the original user
         // gesture; no automatic prompt during page load or account restore.
-        const permission=environment.Notification.permission==='granted'?'granted':environment.Notification.requestPermission();
+        const currentPermission=environment.Notification.permission;
+        if(currentPermission!=='granted'&&!allowPermissionPrompt)
+            return Promise.resolve(state({available:true,permission:currentPermission,previewSupported:p.previewSupported,sources:p.sources}));
+        const permission=currentPermission==='granted'?'granted':environment.Notification.requestPermission();
         return Promise.resolve(permission).then(result=>{
             check(op);
             if(result!=='granted')return state({available:true,permission:result});

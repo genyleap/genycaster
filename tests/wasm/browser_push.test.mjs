@@ -95,3 +95,16 @@ test('preview consent is per local binding and can be removed without retiring p
     assert.equal(f.local.previewCapability,undefined);assert.equal(f.local.id,id);
     await f.client.clear();assert.equal(f.local,null);
 });
+
+test('automatic enrollment respects current browser permission and never prompts',async()=>{
+    const f=fixture();await f.client.refresh('farcaster','42');
+    assert.equal((await f.client.enable(['reply'],false)).enabled,false);
+    assert.equal(f.prompts,0);assert.equal(f.sub,null);
+    f.setPermission('denied');
+    assert.equal((await f.client.enable(['reply'],false)).permission,'denied');
+    assert.equal(f.prompts,0);assert.equal(f.sub,null);
+    f.setPermission('granted');
+    assert.equal((await f.client.enable(['reply'],false)).enabled,true);
+    assert.equal(f.prompts,0);assert.equal(f.local.id,id);
+    assert.equal((await f.client.refresh('farcaster','42')).previewEnabled,false);
+});

@@ -1267,10 +1267,15 @@ void OpenProofConnectionsController::reconcilePushIntent()
         return;
     }
     if(m_pushPreferences.value(QStringLiteral("enabled")).toBool())return;
-    // Only automatically enroll where no OS permission prompt is required.
-    // Browser subscription may itself require user activation, even if permission is granted.
-#if defined(GENYCASTER_NATIVE_PUSH)
-    if(registered||!NativePushBridge::permitted())return;
+    // A previously granted OS permission permits best-effort automatic
+    // enrollment. Never request new browser permission without a gesture.
+#if defined(Q_OS_WASM) || defined(GENYCASTER_NATIVE_PUSH)
+    if(registered)return;
+#if defined(Q_OS_WASM)
+    if(m_pushPreferences.value(QStringLiteral("permission")).toString()!=QStringLiteral("granted"))return;
+#else
+    if(!NativePushBridge::permitted())return;
+#endif
     const auto now=QDateTime::currentMSecsSinceEpoch();
     if(m_pushAutoAttemptAt>0&&now-m_pushAutoAttemptAt<60000)return;
     m_pushAutoAttemptAt=now;
@@ -1546,7 +1551,7 @@ void OpenProofConnectionsController::pollPushOperation()
     else if(!result.isEmpty())m_pushPreferences=result.toVariantMap();
     else m_pushPreferences.insert(QStringLiteral("error"),QStringLiteral("unavailable"));
     m_pushPreferences.insert(QStringLiteral("busy"),false);
-    if((operation==QStringLiteral("enable")||operation==QStringLiteral("preferences")||
+    if((operation==QStringLiteral("enable")||operation==QStringLiteral("auto-enable")||operation==QStringLiteral("preferences")||
         (operation==QStringLiteral("refresh")&&m_settings&&!m_settings->contains(pushIntentKey()+QStringLiteral("/kinds"))))
         &&m_pushPreferences.value(QStringLiteral("enabled")).toBool()&&m_settings){
         QStringList selected;

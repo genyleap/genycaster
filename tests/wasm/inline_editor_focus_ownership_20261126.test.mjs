@@ -31,7 +31,7 @@ test('visible editors are isolated by token and covered controls release their b
 test('geometry refresh preserves values and browser focus belongs to real input',()=>{
  assert.match(js,/f.style\[key\]!==value/);
  assert.match(js,/!options.geometryOnly&&!f.composing&&f.input.value!==value/);
- assert.match(js,/if\(options.focusRequested&&document.activeElement!==f.input\)f.input.focus/);
+ assert.match(js,/if\(options.focusRequested\)\{[\s\S]*?if\(document.activeElement!==f.input\)f.input.focus/);
  assert.match(adapter,/function onBrowserEditorFocusChanged/);
  assert.match(adapter,/root.browserFocused = focused/);
  assert.doesNotMatch(adapter,/onActiveFocusChanged|Qt.inputMethod.hide/);
