@@ -1160,7 +1160,6 @@ GenyDrawer {
                     compact: true
                     text: qsTrId("genycaster.pro.publish_thread")
                     focusPolicy: Qt.NoFocus
-                    shortcut: ""
                     onClicked: {
                         if (!root.pendingPublicationCasts.length
                                 || presentationBridge.writeBusy
@@ -1975,7 +1974,6 @@ GenyDrawer {
                              && root.statsImageFileUrl.length === 0
                              && root.withinAccountCharacterLimit && root.hasPublishableContent()
                     focusPolicy: Qt.NoFocus
-                    shortcut: ""
                     onClicked: root.publishCurrent()
                 }
             }
@@ -2032,7 +2030,6 @@ GenyDrawer {
                              && root.statsImageFileUrl.length === 0
                              && root.withinAccountCharacterLimit && root.hasPublishableContent()
                     focusPolicy: Qt.NoFocus
-                    shortcut: ""
                     onClicked: root.publishCurrent()
                 }
             }
