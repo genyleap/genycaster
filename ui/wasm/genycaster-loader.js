@@ -512,13 +512,18 @@ window.fetch=async function(input,options) {
 const screen=$("qt-screen");
 let deferredCanvasFit=false,canvasGestureSettle=0,canvasGestureWatchdog=0;
 let viewportReleaseTimers=[],viewportReleaseSettled=false;
+// In an installed iOS web app WebKit can leave *all* viewport height
+// APIs at the keyboard-sized value. The last unoccluded viewport is
+// independent of those stale measurements.
+let idleViewport=null,keyboardViewport=null;
+let viewportEditing=false;
 const mobileWebKitViewport=typeof isWebKitRuntime!=="undefined"&&isWebKitRuntime
     && typeof navigator!=="undefined"
     && (/iPhone|iPad|iPod/i.test(navigator.userAgent||"")
         ||(navigator.platform==="MacIntel"&&navigator.maxTouchPoints>1));
 function hasEditableFocus(){
     const el=document.activeElement;
-    return !!el&&(el.matches?.("input,textarea,[contenteditable]:not([contenteditable=false])")
+    return !!el&&el.isConnected!==false&&!el.disabled&&(el.matches?.("input,textarea,[contenteditable]:not([contenteditable=false])")
         ||el.isContentEditable);
 }
 function cancelViewportRelease(){
@@ -527,6 +532,8 @@ function cancelViewportRelease(){
     viewportReleaseSettled=false;
 }
 function reconcileReleasedViewport(){
+    if(hasEditableFocus())return;
+    viewportEditing=false;
     cancelViewportRelease();
     // WebKit may omit visualViewport.resize at the end of keyboard dismissal.
     // Re-read dimensions for a finite period, after the native animation.
@@ -535,6 +542,7 @@ function reconcileReleasedViewport(){
             if(hasEditableFocus())return;
             if(delay>=450)viewportReleaseSettled=true;
             fit();
+            if(delay===1200)viewportReleaseTimers=[];
         },delay));
     }
 }
@@ -584,18 +592,48 @@ function fit() {
     let height=viewport?viewport.height:window.innerHeight;
     let top=viewport?viewport.pageTop:window.scrollY;
     let left=viewport?viewport.pageLeft:window.scrollX;
-    // Only a settled, released keyboard on mobile WebKit can use the
-    // independent layout viewport as a recovery source. Never expand over
-    // an active editor, a pinch-zoomed page or a genuine orientation change.
-    if(viewportReleaseSettled&&mobileWebKitViewport&&!hasEditableFocus()
-        &&viewport&&Math.abs((viewport.scale||1)-1)<0.01){
+    // For mobile WebKit, keep a pre-keyboard rectangle until native
+    // geometry has recovered. Never learn the shrunken rectangle while
+    // editing or from a late, stale keyboard-dismissal event.
+    if(typeof mobileWebKitViewport!=="undefined"&&mobileWebKitViewport&&viewport){
+        const width=viewport.width;
+        const unzoomed=Math.abs((viewport.scale||1)-1)<0.01;
+        const focused=hasEditableFocus();
         const layout=document.documentElement;
-        const layoutHeight=layout.clientHeight;
-        if(Number.isFinite(layoutHeight)&&layoutHeight-height>100
-            &&Math.abs(layout.clientWidth-viewport.width)<2){
-            height=layoutHeight;
-            top=0;left=0;
-            if(window.scrollX||window.scrollY)window.scrollTo(0,0);
+        const standalone=navigator.standalone===true
+            ||window.matchMedia?.("(display-mode: standalone)").matches===true;
+        if(unzoomed&&keyboardViewport&&Math.abs(keyboardViewport.width-width)>2){
+            keyboardViewport=null;
+            idleViewport=null;
+        }
+        if(unzoomed&&!focused&&!viewportEditing){
+            if(viewportReleaseSettled){
+                const layoutHeight=layout.clientHeight;
+                const prior=keyboardViewport;
+                const sameWidth=prior&&Math.abs(prior.width-width)<2;
+                const currentLayout=Number.isFinite(layoutHeight)
+                    &&Math.abs(layout.clientWidth-width)<2?layoutHeight:0;
+                // Standalone PWA has no expanding/collapsing browser toolbar.
+                // In a Safari tab, a keyboard-sized drop corroborated by all
+                // three measurements also indicates stale geometry rather
+                // than ordinary toolbar movement.
+                const allHeightsStale=sameWidth&&prior.height-height>Math.max(160,prior.height*.22)
+                    &&Math.abs(currentLayout-height)<3
+                    &&Math.abs(window.innerHeight-height)<3;
+                const recoveredHeight=Math.max(height,currentLayout,
+                    sameWidth&&(standalone||allHeightsStale)?prior.height:0);
+                if(recoveredHeight-height>100){
+                    height=recoveredHeight;
+                    top=0;left=0;
+                    if(window.scrollX||window.scrollY)window.scrollTo(0,0);
+                }else if(sameWidth&&Math.abs(height-prior.height)<3){
+                    // Keep the snapshot for late WebKit resize events until
+                    // the next focus session or orientation change.
+                    top=prior.top;left=prior.left;
+                }
+            }
+            if(!keyboardViewport&&!viewportReleaseTimers.length)
+                idleViewport={width,height,top:top||0,left:left||0};
         }
     }
     screen.style.top=Math.round(top||0)+"px";
@@ -609,15 +647,31 @@ window.addEventListener("scroll",fit,{passive:true});
 window.visualViewport?.addEventListener("resize",fit);
 window.visualViewport?.addEventListener("scroll",fit);
 document.addEventListener("focusin",event=>{
-    if(event.target?.matches?.("input,textarea,[contenteditable]"))cancelViewportRelease();
+    if(!event.target?.matches?.("input,textarea,[contenteditable]"))return;
+    if(mobileWebKitViewport&&!viewportEditing){
+        // If the previous keyboard session has not fully recovered, retain
+        // its healthy snapshot rather than the still-stale viewport.
+        const width=window.visualViewport?.width||window.innerWidth;
+        const prior=keyboardViewport;
+        keyboardViewport=prior&&Math.abs(prior.width-width)<2
+            ?prior:idleViewport;
+    }
+    viewportEditing=true;
+    cancelViewportRelease();
 },true);
 document.addEventListener("focusout",event=>{
-    if(event.target?.matches?.("input,textarea,[contenteditable]"))reconcileReleasedViewport();
+    if(event.target?.matches?.("input,textarea,[contenteditable]")){
+        // focusout can run before activeElement is updated. Defer the check
+        // so transitions between fields cannot masquerade as IME dismissal.
+        setTimeout(reconcileReleasedViewport,0);
+    }
 },true);
 // DOM removal may not dispatch focusout consistently in WebKit.
 window.addEventListener("genycaster-editor-released",reconcileReleasedViewport);
 window.addEventListener("orientationchange",()=>{
-    cancelViewportRelease();fit();
+    cancelViewportRelease();
+    idleViewport=null;keyboardViewport=null;viewportEditing=hasEditableFocus();
+    fit();
 });
 window.addEventListener("pageshow",fit);
 fit();

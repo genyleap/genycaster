@@ -48,7 +48,7 @@
         if(field.input instanceof HTMLInputElement||field.input instanceof HTMLTextAreaElement)field.input.value='';
         else field.input.textContent='';
         field.input.remove();
-        if(wasFocused)window.dispatchEvent(new Event('genycaster-editor-released'));
+        if(wasFocused||field.wasFocused)window.dispatchEvent(new Event('genycaster-editor-released'));
     }
     function paint(f){
         const active=document.activeElement===f.input;
@@ -115,13 +115,14 @@
         input.setAttribute('aria-label',options.placeholder||'Text input');
         input.style.cssText='position:absolute;pointer-events:auto;touch-action:auto;user-select:text;-webkit-user-select:text;-webkit-touch-callout:default;box-sizing:border-box;border:0;outline:0;margin:0;padding:0;background:transparent;resize:none;appearance:none;-webkit-appearance:none;line-height:1.25;-webkit-text-size-adjust:100%;text-size-adjust:100%;';
         input.value=value;value='';
-        const f={token,input,options,reply,selectionReply,style:Object.create(null),composing:false,focusEpoch:0};
+        const f={token,input,options,reply,selectionReply,style:Object.create(null),composing:false,focusEpoch:0,wasFocused:false};
         fields.set(token,f);layer.append(input);
         if(!layout(f)){remove(f);return false;}
         const selection=()=>{if(fields.get(token)===f&&!f.composing)selectionReply?.(token,input.selectionStart||0,input.selectionEnd||0);};
         const publish=()=>{if(fields.get(token)===f&&!f.composing){reply(token,input.value,true);selection();}};
         input.addEventListener('focus',()=>{
             if(fields.get(token)!==f)return;
+            f.wasFocused=true;
             paint(f);
             selectionReply?.(token,-1,1);
         });
