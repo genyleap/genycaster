@@ -77,10 +77,19 @@ test('macOS starts the receiver under the real bundle executable before GUI cons
 test('startup motion is one readiness-gated cover, with native Android exit and reduced-motion support',()=>{
     const main=read('ui/components/shell/Main.qml');
     assert.match(main,/visible: rootWindow.startupPending \|\| opacity > 0/);
-    assert.match(main,/enabled: !rootWindow.startupPending && !startupSurface.visible/);
+    assert.match(main,/enabled: !rootWindow.startupPending && \(!startupSurface \|\| !startupSurface.visible\)/);
     assert.match(main,/startupEntranceDuration: Theme.reduceMotion \? 0 : 300/);
     assert.match(main,/startupExitDuration: Theme.reduceMotion \? 0 : 240/);
     assert.match(main,/nativeStartup && Qt.platform.os !== "android"/);
     assert.match(read('properties/Android/res/drawable-v31/geny_system_splash_mark.xml'),/<animated-vector/);
     assert.match(read('ui/wasm/genycaster-shell.html'),/@keyframes boot-logo-enter/);
+});
+
+test('startup bindings tolerate a Loader or cover being destroyed',()=>{
+    const main=read('ui/components/shell/Main.qml');
+    const expr=main.match(/readonly property bool startupFailed: (.*)/)[1];
+    const evaluate=new Function('startupRuntimeFailed','shellLoader','Loader','return '+expr);
+    assert.equal(evaluate(false,null,{Error:3}),false);
+    assert.equal(evaluate(true,null,{Error:3}),true);
+    assert.equal(evaluate(false,{status:3},{Error:3}),true);
 });

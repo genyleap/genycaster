@@ -23,9 +23,11 @@ GenyDrawer {
     // occlusion guard deliberately unmounts those inputs. Reserve layout
     // space for suggestions instead, keeping the same DOM field alive.
     readonly property bool browserMentionDock: Qt.platform.os === "wasm"
-    // Handsets reserve a keyboard-safe suggestion row instead of covering
-    // the Cancel/Publish header. Desktop uses a caret-aligned popup.
-    readonly property bool mentionDock: root.browserMentionDock || root.compact
+    // Only WASM requires a separate rail to avoid DOM editor occlusion.
+    // Native mobile keeps its non-focus-taking popup inside the editor viewport.
+    readonly property bool mentionDock: root.browserMentionDock
+    readonly property string mentionPrincipal: presentationBridge.isAuthenticated
+        ? presentationBridge.accountIdentityIssuer + ":" + presentationBridge.accountFidText : ""
     property string mentionQuery: ""
     property bool mentionApplying: false
     property bool mentionDismissed: false
@@ -38,16 +40,20 @@ GenyDrawer {
     }
     function currentMentionToken(allowUnfocused) {
         const editor = root.mentionEditor
-        if (!root.opened || !editor || (!editor.editingFocus && !allowUnfocused) || editor.preeditText.length
+        if (!root.opened || !editor || (!editor.editingFocus && !allowUnfocused)
                 || editor.selectionStart !== editor.selectionEnd) return null
         const cursor = editor.cursorPosition
-        const before = editor.getText(0, cursor)
+        // Android/iOS keyboards may keep the whole handle in marked text.
+        // Search it without committing or mutating the live editor.
+        const preedit = String(editor.preeditText || "")
+        const before = editor.getText(0, cursor) + preedit
         const match = /(^|[\s(\[{])@([A-Za-z0-9_.-]{0,64})$/.exec(before)
         if (!match) return null
         const after = editor.getText(cursor, editor.length)
         const suffix = /^[A-Za-z0-9_.-]*/.exec(after)[0]
-        return { start: cursor - match[2].length - 1,
-                 length: match[2].length + 1 + suffix.length, query: match[2] }
+        return { start: cursor + preedit.length - match[2].length - 1,
+                 length: match[2].length + 1 + suffix.length, query: match[2],
+                 composing: preedit.length > 0 }
     }
     function clearMentionLookup() {
         if (mentionDebounce) mentionDebounce.stop()
@@ -78,9 +84,24 @@ GenyDrawer {
     function chooseMention(row) {
         // A browser tap may move DOM focus before Qt emits clicked. The
         // token is still revalidated against the live editor and cursor.
-        const token = root.currentMentionToken(root.mentionDock)
         const editor = root.mentionEditor
-        if (!token || token.query !== root.mentionQuery || !row || !row.username) return
+        const token = root.currentMentionToken(true)
+        if (!token || token.query !== root.mentionQuery || !row || !row.username || !row.fidString) return
+        if (token.composing) {
+            // Commit marked text only on explicit selection, then revalidate
+            // the real document range before creating the semantic mention.
+            root.mentionApplying = true
+            Qt.inputMethod.commit()
+            Qt.callLater(function() {
+                root.mentionApplying = false
+                if (!root.opened || root.mentionEditor !== editor) return
+                const committedToken = root.currentMentionToken(true)
+                if (committedToken && !committedToken.composing && committedToken.query === token.query)
+                    root.chooseMention(row)
+                else root.updateMentionLookup()
+            })
+            return
+        }
         root.mentionApplying = true
         const block = root.compact ? 0 : visualEditor.activeBlockIndex
         const committed = root.compact
@@ -122,9 +143,9 @@ GenyDrawer {
         root.mentionDismissed = false
         root.clearMentionLookup()
     }
+    onMentionPrincipalChanged: root.clearMentionLookup()
     Connections {
         target: presentationBridge
-        function onAuthenticationStateChanged() { root.clearMentionLookup() }
         function onMentionSuggestionsChanged() {
             root.mentionIndex = Math.min(root.mentionIndex, Math.max(0, presentationBridge.mentionSuggestions.length - 1))
         }
@@ -138,9 +159,13 @@ GenyDrawer {
         function onCursorPositionChanged() { root.updateMentionLookup() }
         function onEditingFocusChanged() {
             if (root.mentionEditor && root.mentionEditor.editingFocus) root.updateMentionLookup()
-            else if (!root.mentionApplying && !root.mentionDock) root.clearMentionLookup()
+            else if (!root.mentionApplying && !root.mentionDock && !mentionPopup.opened)
+                root.clearMentionLookup()
         }
-        function onPreeditTextChanged() { root.updateMentionLookup() }
+        function onPreeditTextChanged() {
+            if (!root.mentionApplying) root.mentionDismissed = false
+            root.updateMentionLookup()
+        }
     }
     Timer {
         id: mentionDebounce
@@ -149,6 +174,7 @@ GenyDrawer {
             const token = root.currentMentionToken()
             if (token && token.query === root.mentionQuery)
                 presentationBridge.requestMentionSuggestions(token.query)
+            else root.updateMentionLookup()
         }
     }
     property var parentCast: null
@@ -468,16 +494,8 @@ GenyDrawer {
             root.ensureEditorVisible(root.focusedComposerEditor)
         }
     }
-    Connections {
-        target: Qt.inputMethod
-        function onVisibleChanged() {
-            if (!root.opened || !root.compact) return
-            if (!Qt.inputMethod.visible) {
-                if (!root.browserMentionDock) root.dismissMentionLookup()
-                root.commitMobileInput()
-            }
-        }
-    }
+    // The derived keyboardVisible already accounts for native viewport
+    // resize. Do not dismiss twice on transient input-method signals.
     function openLinkFromSelection() {
         const editor = visualEditor.formattingEditor
         if (root.editorMode !== "visual" || visualEditor.activeBlockIndex < 0 || editor === null
@@ -3194,13 +3212,18 @@ GenyDrawer {
     Popup {
         id: mentionPopup
         objectName: "composerMentionSuggestions"
-        parent: root.contentItem
+        parent: root.compact ? root.composerOverlayHost : root.contentItem
         z: 100
         focus: false
         modal: false
         closePolicy: Popup.NoAutoClose
         padding: 4
-        readonly property real maxListHeight: Math.max(48, Math.min(288, parent ? parent.height - 32 : 288))
+        readonly property real viewportTop: root.compact && parent && composerScroll
+            ? Math.max(8, composerScroll.mapToItem(parent, 0, 0).y) : 8
+        readonly property real viewportBottom: root.compact && parent && composerScroll
+            ? Math.min(parent.height - 8, composerScroll.mapToItem(parent, 0, composerScroll.height).y)
+            : (parent ? parent.height - 8 : 288)
+        readonly property real maxListHeight: Math.max(0, Math.min(288, viewportBottom - viewportTop - 8))
         width: Math.min(420, Math.max(1, parent ? parent.width - 16 : 420),
                         root.mentionEditor ? Math.max(160, root.mentionEditor.width) : 420)
         x: root.mentionEditor && parent ? Math.max(8, Math.min(parent.width - width - 8,
@@ -3211,12 +3234,12 @@ GenyDrawer {
             const at = root.mentionEditor.mapToItem(parent, rect.x, rect.y)
             const below = at.y + rect.height + 6
             // Prefer below the caret; only flip above when space is limited.
-            if (below + height <= parent.height - 8) return below
-            if (at.y - height - 6 >= 8) return at.y - height - 6
-            return Math.max(8, Math.min(parent.height - height - 8, below))
+            if (below + height <= viewportBottom) return Math.max(viewportTop, below)
+            if (at.y - height - 6 >= viewportTop) return at.y - height - 6
+            return Math.max(viewportTop, Math.min(viewportBottom - height, below))
         }
         height: Math.min(contentItem.implicitHeight + topPadding + bottomPadding,
-                         Math.max(64, parent ? parent.height - 16 : 296))
+                         Math.max(0, viewportBottom - viewportTop))
         background: Rectangle {
             radius: 12
             color: Theme.surfaceRaised

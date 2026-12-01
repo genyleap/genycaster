@@ -21,7 +21,7 @@ test("back dismisses suggestions without deleting or accepting text; backspace i
     assert.equal(handle({key:3},{opened:true},{mentionSuggestions:[]},root,Qt),false);
     assert.equal(dismissed,1);assert.equal(hidden,1);
     assert.match(qml,/if \(root.mentionApplying \|\| root.mentionDismissed\) return/);
-    assert.match(qml,/function onVisibleChanged\(\) \{[\s\S]*?root.dismissMentionLookup\(\)/);
+    assert.match(qml,/onKeyboardVisibleChanged: \{[\s\S]*?root.dismissMentionLookup\(\)/);
     assert.match(qml,/function onTextChanged\(\) \{\s*if \(!root.mentionApplying\) root.mentionDismissed = false/);
 });
 test("committed text is flushed at keyboard dismissal without disrupting IME preedit",()=>{
@@ -30,7 +30,7 @@ test("committed text is flushed at keyboard dismissal without disrupting IME pre
     assert.match(qml,/else root.commitMobileInput\(\)/);
 });
 
-test('browser and compact mention lookup reserve a rail; desktop uses the caret popup',()=>{
+test('browser reserves a rail; native mobile and desktop use the caret popup',()=>{
     const code=qml.match(/function updateMentionLookup\(\) \{([\s\S]*?)\n    \}/)[1];
     const update=new Function('root','mentionPopup','presentationBridge','mentionDebounce',code);
     let opens=0,queries=0;
@@ -45,7 +45,7 @@ test('browser and compact mention lookup reserve a rail; desktop uses the caret 
     update(root,popup,bridge,timer);
     assert.equal(opens,1);assert.equal(queries,2);
     assert.match(qml,/objectName: "composerBrowserMentionSuggestions"/);
-    assert.match(qml,/currentMentionToken\(root.mentionDock\)/);
+    assert.match(qml,/currentMentionToken\(true\)/);
 });
 
 test('mention results retain canonical legacy FIDs for HyperSnap writers and reject native-only FIDs for legacy writers',()=>{
@@ -57,7 +57,28 @@ test('mention results retain canonical legacy FIDs for HyperSnap writers and rej
     assert.match(binding,/notificationAccountEpoch\(\) == epoch/);
     assert.match(qml,/resolveMentionByFid\(block, token.start, token.length,\s*String\(row.fidString\)/);
     assert.match(qml,/mentionSearchFailed/);
-    assert.match(qml,/readonly property bool mentionDock: root.browserMentionDock \|\| root.compact/);
-    assert.match(qml,/if \(below \+ height <= parent.height - 8\) return below/);
+    assert.match(qml,/readonly property bool mentionDock: root.browserMentionDock\n/);
+    assert.match(qml,/if \(below \+ height <= viewportBottom\)/);
     assert.match(qml,/id: nativeMentionList/);
+});
+
+test('IME marked text contributes to lookup without mutating committed content',()=>{
+    const code=qml.match(/function currentMentionToken\(allowUnfocused\) \{([\s\S]*?)\n    \}/)[1];
+    const evaluate=new Function('root','allowUnfocused',code);
+    const editor={editingFocus:true,preeditText:'cass',selectionStart:1,selectionEnd:1,
+        cursorPosition:1,length:1,getText:(a,b)=>'@'.slice(a,b)};
+    const root={opened:true,mentionEditor:editor};
+    assert.deepEqual(evaluate(root,false),{start:0,length:5,query:'cass',composing:true});
+    editor.preeditText='';editor.length=5;editor.cursorPosition=5;
+    editor.selectionStart=editor.selectionEnd=5;editor.getText=(a,b)=>'@cass'.slice(a,b);
+    assert.deepEqual(evaluate(root,false),{start:0,length:5,query:'cass',composing:false});
+    editor.editingFocus=false;
+    assert.equal(evaluate(root,false),null);
+    assert.equal(evaluate(root,true).query,'cass');
+});
+test('account metadata refresh does not cancel the active mention lookup',()=>{
+    assert.match(qml,/onMentionPrincipalChanged: root.clearMentionLookup\(\)/);
+    assert.doesNotMatch(qml,/onAuthenticationStateChanged\(\) \{ root.clearMentionLookup\(\) \}/);
+    assert.match(qml,/Qt.inputMethod.commit\(\)/);
+    assert.match(qml,/!committedToken.composing && committedToken.query === token.query/);
 });

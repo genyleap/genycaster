@@ -74,7 +74,7 @@ ApplicationWindow {
     readonly property int startupEntranceDuration: Theme.reduceMotion ? 0 : 300
     readonly property int startupExitDuration: Theme.reduceMotion ? 0 : 240
     property bool startupRuntimeFailed: false
-    readonly property bool startupFailed: startupRuntimeFailed || shellLoader.status === Loader.Error
+    readonly property bool startupFailed: startupRuntimeFailed || (!!shellLoader && shellLoader.status === Loader.Error)
     Connections {
         target: presentationBridge
         enabled: rootWindow.nativeStartup
@@ -92,7 +92,7 @@ ApplicationWindow {
         anchors.fill: parent
         asynchronous: rootWindow.nativeStartup && (typeof synchronousShellDiagnostics === "undefined" || !synchronousShellDiagnostics)
         visible: status === Loader.Ready
-        enabled: !rootWindow.startupPending && !startupSurface.visible
+        enabled: !rootWindow.startupPending && (!startupSurface || !startupSurface.visible)
         sourceComponent: Component {
             AppShell { }
         }
