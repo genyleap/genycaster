@@ -49,6 +49,8 @@ Item {
             sensitive: sensitive,
             masked: editor.echoMode !== undefined && editor.echoMode !== TextInput.Normal,
             multiline: editor.textFormat !== undefined,
+            paintIdle: editor.browserOwnsScroll === true,
+            ownsScroll: editor.browserOwnsScroll === true,
             start: editor.selectionStart,
             end: editor.selectionEnd,
             maxLength: editor.maximumLength !== undefined ? editor.maximumLength : 262144,

@@ -391,6 +391,14 @@ GenyDrawer {
     // Scrolling belongs to the content; swipe-to-dismiss was stealing
     // vertical gestures from multi-cast threads on touch browsers.
     interactive: false
+    readonly property bool browserCompactEditing: root.browserMentionDock && root.compact
+    // The browser textarea has its own wrapped-line geometry and scroll
+    // position. Its visible box must fit the document viewport, rather than
+    // expand according to an unrelated Qt TextEdit contentHeight.
+    function browserComposerEditorHeight(contextual) {
+        const available = Math.max(64, composerScroll.height - Theme.space3 * 2)
+        return contextual ? Math.min(210, available) : available
+    }
     property var focusedComposerEditor: null
     property bool pendingEditorReveal: false
 
@@ -409,7 +417,7 @@ GenyDrawer {
         Qt.callLater(function() {
             root.pendingEditorReveal = false
             const activeEditor = root.focusedComposerEditor
-            if (!root.opened || !activeEditor || !activeEditor.activeFocus)
+            if (!root.opened || !activeEditor || !activeEditor.editingFocus)
                 return
             const flick = composerScroll.contentItem
             if (!flick || flick.height <= 0)
@@ -433,7 +441,9 @@ GenyDrawer {
             const maxY = Math.max(0, flick.contentHeight - flick.height)
             const panelTop = mapped.y - Theme.space3
             const panelBottom = mapped.y + activeEditor.height + Theme.space3
-            const fitsFully = panelBottom - panelTop <= flick.height - margin * 2
+            const browserScroll = activeEditor.browserOwnsScroll === true
+            if (browserScroll && (flick.dragging || flick.flicking)) return
+            const fitsFully = browserScroll || panelBottom - panelTop <= flick.height - margin * 2
             const targetTop = fitsFully ? panelTop : mapped.y + caretY
             const targetBottom = fitsFully
                 ? panelBottom : targetTop + Math.max(28, caret && caret.height ? caret.height : 28)
@@ -2368,6 +2378,9 @@ GenyDrawer {
                 Layout.fillWidth: true
                 Layout.preferredHeight: root.editorMode === "preview"
                                         ? farcasterPreview.implicitHeight
+                                        : root.browserCompactEditing
+                                          ? root.browserComposerEditorHeight(root.threadMode || root.replyMode
+                                                || root.quoteMode || mediaPanel.visible)
                                         : root.threadMode
                                           ? (root.compact
                                              ? Math.max(118, Math.min(188, composerScroll.height * 0.36))
@@ -2398,6 +2411,8 @@ GenyDrawer {
                                                      : Math.max(128, Math.min(255, root.height * 0.4)))
                 Layout.minimumHeight: root.editorMode === "preview"
                                       ? Math.min(farcasterPreview.implicitHeight, root.compact ? 210 : 230)
+                                      : root.browserCompactEditing
+                                        ? Math.min(135, root.browserComposerEditorHeight(true))
                                       : root.threadMode
                                         ? (root.compact ? 118 : 96)
                                         : root.replyMode
@@ -2433,11 +2448,12 @@ GenyDrawer {
                         Keys.onPressed: event => { if (root.handleMentionKey(event)) event.accepted = true }
 
                         objectName: "composerPrimaryMobileEditor"
+                        browserOwnsScroll: root.browserCompactEditing
                         visible: root.compact && root.editorMode === "visual"
                         anchors.fill: parent
                         anchors.margins: Theme.space2
-                        // Content-sized editor avoids cutting off multi-line
-                        // statistics reports in the iOS/WASM keyboard viewport.
+                        // Native Qt keeps its content-sized layout. WASM uses
+                        // a bounded textarea with native internal scrolling.
                         clip: true
                         placeholderText: qsTrId("genycaster.shell.whats_happening")
                         background: null
@@ -2463,7 +2479,7 @@ GenyDrawer {
                             else root.commitMobileInput()
                         }
                         onCursorRectangleChanged: {
-                            if (editingFocus)
+                            if (editingFocus && !browserOwnsScroll)
                                 root.ensureEditorVisible(mobilePlainEditor)
                         }
                     }
@@ -2491,6 +2507,7 @@ GenyDrawer {
                         }
                         DirectionAwareTextArea {
                             id: markdownEditor
+                            browserOwnsScroll: root.browserCompactEditing
 
                             anchors.fill: parent
                             text: richComposer.markdownBodySource
@@ -2672,7 +2689,9 @@ GenyDrawer {
                             neonStrength: Theme.neonControlStrength
                             Layout.fillWidth: true
                             Layout.minimumWidth: 0
-                            Layout.preferredHeight: Math.max(118, Math.min(210, threadEditor.contentHeight + Theme.space5))
+                            Layout.preferredHeight: root.browserCompactEditing
+                                ? root.browserComposerEditorHeight(true)
+                                : Math.max(118, Math.min(210, threadEditor.contentHeight + Theme.space5))
                             fillColor: threadEditor.editingFocus ? Theme.editorFocusedSurface : Theme.editorSurface
                             borderWidth: threadEditor.editingFocus ? Theme.strokeEmphasis : Theme.strokeHairline
                             borderColor: threadEditor.editingFocus ? Theme.accent : Theme.borderSubtle
@@ -2682,8 +2701,9 @@ GenyDrawer {
                                 id: threadEditor
 
                                 objectName: "composerThreadEditor"
+                                browserOwnsScroll: root.browserCompactEditing
                                 onEditingFocusChanged: if (editingFocus) root.ensureEditorVisible(threadEditor)
-                                onCursorRectangleChanged: if (editingFocus) root.ensureEditorVisible(threadEditor)
+                                onCursorRectangleChanged: if (editingFocus && !browserOwnsScroll) root.ensureEditorVisible(threadEditor)
                                 anchors.fill: parent
                                 anchors.margins: Theme.space1
                                 text: threadRow.text

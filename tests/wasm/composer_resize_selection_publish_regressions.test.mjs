@@ -73,7 +73,7 @@ test('drawer width, horizontal center and height are bounded across resize', () 
     }
     const widthExpr = expr('    width: ', '\n    x: ')
     const xExpr = expr('    x: ', '\n    // Keep both ends')
-    const heightExpr = expr('    height: ', '\n    // Composer content')
+    const heightExpr = expr('    height: ', '\n    // Taxonomy sheets')
     const widthFor = new Function('parent','root','Theme','replyMode', 'return (' + widthExpr + ')')
     const xFor = new Function('parent','root','Theme','replyMode','width', 'return (' + xExpr + ')')
     const heightFor = new Function('parent','root','Theme','replyMode', 'return (' + heightExpr + ')')

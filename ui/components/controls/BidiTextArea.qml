@@ -8,6 +8,11 @@ TextArea {
 
     property bool forceLeftToRight: false
     property bool forceRightToLeft: false
+    // Opt-in for bounded plain-text editors. Keep one scrolling/painting
+    // owner in WASM even when the native keyboard is dismissed.
+    property bool browserOwnsScroll: false
+    readonly property bool browserPaintsText: editorMenu.browserEditing
+        && (editorMenu.browserFocused || browserOwnsScroll)
     // Keep platform context-menu gestures and the Qt IME. The menu chooses
     // the native presentation in System mode and a themed item fallback.
     ContextMenu.menu: EditorSelectionMenu { editor: root }
@@ -25,25 +30,25 @@ TextArea {
         target: root
         property: "color"
         value: "transparent"
-        when: editorMenu.browserFocused
+        when: root.browserPaintsText
     }
     Binding {
         target: root
         property: "placeholderTextColor"
         value: "transparent"
-        when: editorMenu.browserFocused
+        when: root.browserPaintsText
     }
     Binding {
         target: root
         property: "selectionColor"
         value: "transparent"
-        when: editorMenu.browserFocused
+        when: root.browserPaintsText
     }
     Binding {
         target: root
         property: "selectedTextColor"
         value: "transparent"
-        when: editorMenu.browserFocused
+        when: root.browserPaintsText
     }
     Binding {
         target: root
