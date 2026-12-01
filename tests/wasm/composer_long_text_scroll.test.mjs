@@ -26,6 +26,14 @@ test('browser owns both painting and scrolling when keyboard is hidden',()=>{
  assert.match(adapter,/ownsScroll: editor.browserOwnsScroll === true/);
  assert.match(js,/input.style.overflowY='auto'/);
  assert.match(js,/input.style.overscrollBehavior='contain'/);
- assert.match(js,/if\(resized\)revealScrollEnd\(f\)/);
+ assert.match(js,/if\(resized&&o.ownsScroll\)\{[\s\S]*?if\(f.followTail\)revealScrollEnd\(f\);[\s\S]*?else i.scrollTop=previousScroll/);
  assert.match(js,/if\(options.ownsScroll\)f.input.scrollTop=scroll/);
+});
+
+test('manual scroll intent suppresses caret following until new editing input',()=>{
+ assert.match(js,/f.options.ownsScroll&&f.followTail&&i===document.activeElement/);
+ assert.match(js,/const stopFollowing=\(\)=>\{f.followTail=false;\}/);
+ for(const event of ['wheel','pointerdown','touchmove'])
+   assert.ok(js.includes("input.addEventListener('"+event+"',stopFollowing"));
+ assert.match(js,/const publish=\(\)=>\{[\s\S]*?f.followTail=true;[\s\S]*?revealScrollEnd\(f\)/);
 });

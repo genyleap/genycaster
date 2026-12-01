@@ -64,7 +64,7 @@
     }
     function revealScrollEnd(f){
         const i=f.input;
-        if(f.options.ownsScroll&&i===document.activeElement&&!f.composing
+        if(f.options.ownsScroll&&f.followTail&&i===document.activeElement&&!f.composing
             &&i.selectionStart===i.selectionEnd&&i.selectionEnd===i.value.length)
             i.scrollTop=i.scrollHeight;
     }
@@ -75,6 +75,7 @@
         const sx=b.width/g.windowWidth,sy=b.height/g.windowHeight;
         if(!Number.isFinite(sx)||!Number.isFinite(sy)||sx<=0||sy<=0)return false;
         const o=f.options;
+        const previousScroll=f.input.scrollTop;
         const x=g.x+(o.leftPadding||0),y=g.y+(o.topPadding||0);
         const w=g.width-(o.leftPadding||0)-(o.rightPadding||0),h=g.height-(o.topPadding||0)-(o.bottomPadding||0);
         const left=Math.max(0,g.clipX-x)*sx,top=Math.max(0,g.clipY-y)*sy;
@@ -106,7 +107,10 @@
         if(i.readOnly!==!!o.readOnly)i.readOnly=!!o.readOnly;
         const limit=Math.max(1,Math.min(262144,Number(o.maxLength)||262144));
         if(i.maxLength!==limit)i.maxLength=limit;
-        if(resized)revealScrollEnd(f);
+        if(resized&&o.ownsScroll){
+            if(f.followTail)revealScrollEnd(f);
+            else i.scrollTop=previousScroll;
+        }
         return true;
     }
     function open(token,value,options,reply,selectionReply){
@@ -131,11 +135,15 @@
             input.style.webkitOverflowScrolling='touch';
         }
         input.value=value;value='';
-        const f={token,input,options,reply,selectionReply,style:Object.create(null),composing:false,focusEpoch:0,wasFocused:false};
+        const f={token,input,options,reply,selectionReply,style:Object.create(null),composing:false,focusEpoch:0,wasFocused:false,followTail:false};
         fields.set(token,f);layer.append(input);
         if(!layout(f)){remove(f);return false;}
         const selection=()=>{if(fields.get(token)===f&&!f.composing)selectionReply?.(token,input.selectionStart||0,input.selectionEnd||0);};
-        const publish=()=>{if(fields.get(token)===f&&!f.composing){reply(token,input.value,true);selection();}};
+        const publish=()=>{if(fields.get(token)===f&&!f.composing){
+            f.followTail=true;
+            reply(token,input.value,true);selection();
+            revealScrollEnd(f);
+        }};
         input.addEventListener('focus',()=>{
             if(fields.get(token)!==f)return;
             f.wasFocused=true;
@@ -149,8 +157,24 @@
         });
         input.addEventListener('select',selection);
         input.addEventListener('selectionchange',selection);
-        input.addEventListener('click',selection);
-        input.addEventListener('keyup',selection);
+        input.addEventListener('click',()=>{
+            // A tap selects a new insertion point. A pan does not emit click.
+            f.followTail=input.selectionStart===input.selectionEnd&&input.selectionEnd===input.value.length;
+            selection();
+        });
+        input.addEventListener('keyup',e=>{
+            if(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','End','Home','PageUp','PageDown'].includes(e.key))
+                f.followTail=true;
+            selection();
+        });
+        if(options.ownsScroll){
+            // User-driven scrolling takes precedence over automatic caret
+            // following, including while Qt is still settling its layout.
+            const stopFollowing=()=>{f.followTail=false;};
+            input.addEventListener('wheel',stopFollowing,{passive:true});
+            input.addEventListener('pointerdown',stopFollowing,{passive:true});
+            input.addEventListener('touchmove',stopFollowing,{passive:true});
+        }
         input.addEventListener('compositionstart',()=>{f.composing=true;});
         input.addEventListener('compositionend',()=>{f.composing=false;publish();});
         input.addEventListener('input',publish);
@@ -188,6 +212,7 @@
             if(options.ownsScroll)f.input.scrollTop=scroll;
         }
         if(options.focusRequested){
+            f.followTail=true;
             ++f.focusEpoch;
             if(Number.isInteger(options.start)&&Number.isInteger(options.end)&&!f.composing)
                 f.input.setSelectionRange(Math.max(0,Math.min(options.start,f.input.value.length)),
