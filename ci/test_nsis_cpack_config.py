@@ -43,6 +43,9 @@ class NsisConfigurationTests(unittest.TestCase):
                 'file(WRITE "@{CMAKE_BINARY_DIR}/Qt6Config.cmake" "set(Qt6_FOUND TRUE)\\n")\n'
                 'file(WRITE "@{CMAKE_BINARY_DIR}/Qt6ConfigVersion.cmake" "set(PACKAGE_VERSION 6.12.1)\\nset(PACKAGE_VERSION_COMPATIBLE TRUE)\\n")\n'
                 'set(Qt6_DIR "@{CMAKE_BINARY_DIR}")\n'
+                # Select the Windows configuration branch after host compiler
+                # detection; this fixture never links a Windows executable.
+                'set(CMAKE_SYSTEM_NAME Windows)\nset(WIN32 TRUE)\n'
                 'set(GENYCASTER_RELEASE_VERSION "1.0.0-rc1")\n'
                 f'set(GENYCASTER_WINDOWS_PACKAGE_ARCH "{arch}")\n'
                 'include("@{CMAKE_SOURCE_DIR}/properties/Windows/Configure.cmake")\n'

@@ -3,7 +3,7 @@ cmake_minimum_required(VERSION 3.30)
 include(properties/PreProject.cmake)
 
 project(Genycaster
-    VERSION 1.1.0
+    VERSION 1.2.0
     DESCRIPTION "GenyCaster is a native, high-performance decentralized social client with Modern C++ and Qt."
     LANGUAGES CXX
 )
