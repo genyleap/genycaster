@@ -40,9 +40,27 @@ docker run --rm --network "${GENYCASTER_SMOKE_DOCKER_NETWORK:-bridge}" \
   --env "GENYCASTER_APPIMAGE=$APPIMAGE_FILE" \
   ubuntu:24.04 bash -euc '
     export DEBIAN_FRONTEND=noninteractive
-    apt-get update -qq
-    apt-get install -y -qq --no-install-recommends \
-      "/release/$GENYCASTER_DEB" xvfb xauth python3-pil libgl1-mesa-dri >/dev/null
+    # Bound transport retries and switch to another official Ubuntu archive
+    # only when the dependency download fails. APT signature verification
+    # remains enabled. Installation and the runtime checks are never skipped.
+    apt_options=(-o Acquire::Retries=2 -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20)
+    dependencies=("/release/$GENYCASTER_DEB" xvfb xauth python3-pil libgl1-mesa-dri)
+    downloaded=0
+    for mirror in default azure; do
+      if [ "$mirror" = azure ]; then
+        # The x86 archive fallback must not rewrite ARM ports repositories.
+        [ "$(dpkg --print-architecture)" = amd64 ] || break
+        sed -i "s|http://archive.ubuntu.com/ubuntu|http://azure.archive.ubuntu.com/ubuntu|g; s|http://security.ubuntu.com/ubuntu|http://azure.archive.ubuntu.com/ubuntu|g" /etc/apt/sources.list.d/ubuntu.sources
+      fi
+      if apt-get "${apt_options[@]}" update -qq &&
+         apt-get "${apt_options[@]}" install --download-only -y -qq --no-install-recommends "${dependencies[@]}"; then
+        downloaded=1
+        break
+      fi
+      echo "Ubuntu mirror download failed: $mirror" >&2
+    done
+    test "$downloaded" = 1
+    apt-get "${apt_options[@]}" install --no-download -y -qq --no-install-recommends "${dependencies[@]}" >/dev/null
     test -x /opt/genycaster/AppRun
     # These libraries are system-managed, but the DEB MUST pull them in:
     # OpenGL/GLVND, ALSA and PulseAudio. A clean desktop install must not

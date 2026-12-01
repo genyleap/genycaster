@@ -1,0 +1,195 @@
+name: Recover v1.2.0 release from preserved CI packages (no compilation)
+on:
+  workflow_dispatch:
+    inputs:
+      confirm_recovery:
+        description: Qualify preserved Linux packages and publish original full release matrix
+        type: boolean
+        required: true
+        default: false
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: genycaster-v1.2.0-artifact-recovery
+  cancel-in-progress: false
+env:
+  SOURCE_RUN: '46646070167'
+  SOURCE_SHA: b31733c47dbc26be725cbf1776ce8b8f0d66478d
+  RELEASE_TAG: v1.2.0
+
+jobs:
+  recover-linux:
+    if: github.repository == 'genyleap/genycaster' && github.ref == 'refs/heads/main' && inputs.confirm_recovery
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify source run and exact preserved artifact
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN" > run.json
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN/jobs?per_page=100" > jobs.json
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/15491035406" > artifact.json
+          python3 - <<'PY'
+          import json, os
+          run=json.load(open("run.json"))
+          jobs=json.load(open("jobs.json"))["jobs"]
+          a=json.load(open("artifact.json"))
+          assert run["head_sha"]==os.environ["SOURCE_SHA"] and run["event"]=="workflow_dispatch"
+          assert run["head_branch"]=="main" and run["path"]==".github/workflows/ci.yml"
+          j=next(j for j in jobs if j["id"]==142638223038)
+          assert j["conclusion"]=="failure"
+          assert [s["name"] for s in j["steps"] if s["conclusion"]=="failure"]==["Package AppImage"]
+          assert a["name"]=="GenyCaster-linux-x86_64" and not a["expired"]
+          assert a["workflow_run"]["id"]==int(os.environ["SOURCE_RUN"])
+          assert a["digest"]=="sha256:40af424687b323a16d5ef61a467b9a3c903ddf8842623a0134bc8c6fcd711737"
+          PY
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/15491035406/zip" > linux.zip
+          echo '40af424687b323a16d5ef61a467b9a3c903ddf8842623a0134bc8c6fcd711737  linux.zip' | sha256sum -c -
+          mkdir -p dist
+          unzip -q linux.zip -d dist
+          test "$(find dist -maxdepth 1 -type f | wc -l)" -eq 3
+          chmod +x dist/GenyCaster-v1.2.0-linux-x86_64.AppImage
+          python3 ci/verify_platform_package.py linux dist/GenyCaster-v1.2.0-linux-x86_64.AppImage
+          python3 ci/verify_platform_package.py linux-deb dist/GenyCaster-v1.2.0-linux-x86_64.deb
+          (cd dist && sha256sum *.AppImage *.deb *.zsync > SHA256SUMS)
+      - name: Repeat unchanged clean-install qualification, no compilation
+        run: |
+          bash ci/smoke_linux_install.sh dist/GenyCaster-v1.2.0-linux-x86_64.deb dist/GenyCaster-v1.2.0-linux-x86_64.AppImage
+          (cd dist && sha256sum -c SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: recovered-linux-diagnostics
+          path: build/ci-linux-render-diagnostics/*.png
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GenyCaster-linux-x86_64
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 14
+
+  publish:
+    needs: recover-linux
+    if: github.repository == 'genyleap/genycaster' && github.ref == 'refs/heads/main' && inputs.confirm_recovery
+    runs-on: ubuntu-24.04
+    timeout-minutes: 100
+    permissions:
+      contents: write
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.SOURCE_SHA }}
+          persist-credentials: false
+      - name: Verify original release matrix including Intel qualification
+        run: |
+          set -euo pipefail
+          # Wait only for the original Intel qualification; do not rerun a build.
+          for attempt in $(seq 1 180); do
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN" > run.json
+            if [ "$(jq -r .status run.json)" = completed ]; then break; fi
+            sleep 20
+          done
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN/jobs?per_page=100" > jobs.json
+          python3 - <<'PY'
+          import json, os
+          run=json.load(open("run.json"))
+          assert run["head_sha"]==os.environ["SOURCE_SHA"] and run["status"]=="completed"
+          assert run["event"]=="workflow_dispatch" and run["head_branch"]=="main"
+          jobs=json.load(open("jobs.json"))["jobs"]
+          expected={
+              "Validate version and event",
+              "Linux AppImage and DEB (arm64, ubuntu-24.04-arm, linux_gcc_arm64, aarch64)",
+              "Android APK (arm64-v8a, android_arm64_v8a, arm64, AArch64)",
+              "WebAssembly (single-threaded)",
+              "macOS DMG (x86_64, macos-26-intel)",
+              "Windows NSIS installer (x86_64, windows-2022, amd64, x64-windows)",
+              "Windows NSIS installer (arm64, windows-11-arm, arm64, arm64-windows)",
+              "macOS DMG (arm64, macos-26)",
+              "macOS Intel packaged startup and DMG",
+          }
+          successful={j["name"] for j in jobs if j["conclusion"]=="success"}
+          assert expected <= successful, expected-successful
+          failed=[j for j in jobs if j["conclusion"] not in ("success","skipped")]
+          assert len(failed)==1 and failed[0]["id"]==142638223038 and failed[0]["conclusion"]=="failure"
+          PY
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          if gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then exit 1; fi
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$RELEASE_TAG" >/dev/null 2>&1; then exit 1; fi
+      - name: Download original verified packages and check their digests
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN/artifacts?per_page=100" > artifacts.json
+          for name in GenyCaster-linux-arm64 GenyCaster-macos-arm64 GenyCaster-macos-x86_64 GenyCaster-windows-arm64 GenyCaster-windows-x86_64 GenyCaster-android-arm64-v8a GenyCaster-web-wasm; do
+            entry="$(jq -ce --arg name "$name" '[.artifacts[]|select(.name==$name and .expired==false)] | if length==1 then .[0] else error("artifact count") end' artifacts.json)"
+            id="$(jq -r .id <<< "$entry")"
+            digest="$(jq -r .digest <<< "$entry")"
+            [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > payload.zip
+            printf '%s  payload.zip\n' "${digest#sha256:}" | sha256sum -c -
+            mkdir -p "artifacts/$name"
+            unzip -q payload.zip -d "artifacts/$name"
+            rm payload.zip
+          done
+      - uses: actions/download-artifact@v4
+        with:
+          name: GenyCaster-linux-x86_64
+          path: artifacts/GenyCaster-linux-x86_64
+      - name: Verify all eight artifact inventories and assemble native release
+        run: |
+          set -euo pipefail
+          for dir in artifacts/GenyCaster-*; do
+            test -s "$dir/SHA256SUMS"
+            (cd "$dir" && sha256sum --check --strict SHA256SUMS)
+          done
+          python3 ci/verify_platform_package.py web artifacts/GenyCaster-web-wasm/GenyCaster-v1.2.0-web-wasm.tar.gz
+          python3 ci/release_artifacts.py artifacts release
+          (cd release && sha256sum --check --strict SHA256SUMS)
+          python3 ci/release_notes.py --source release-notes/v1.2.0.json --version 1.2.0 --markdown release-notes/v1.2.0.md --check
+          cp release-notes/v1.2.0.md "$RUNNER_TEMP/release-body.md"
+          if find release -maxdepth 1 -name '*-selfsigned-UNNOTARIZED.dmg' | grep -q .; then
+            cat >> "$RUNNER_TEMP/release-body.md" <<'NOTICE'
+
+          ## macOS distribution notice
+
+          The self-signed DMGs are NOT Apple Developer ID signed or notarized.
+          Gatekeeper may block first launch and existing Keychain entries may require one-time reauthorization.
+          See the [macOS release signing guide](https://github.com/genyleap/genycaster/blob/main/docs/MACOS_RELEASE_SIGNING.md).
+          Do not disable Gatekeeper globally or install a root certificate.
+          NOTICE
+          fi
+          if find release -maxdepth 1 -name '*-adhoc-UNNOTARIZED.dmg' | grep -q .; then
+            exit 1
+          fi
+          cat >> "$RUNNER_TEMP/release-body.md" <<'PROVENANCE'
+
+          ## Build provenance
+
+          All packages were compiled by [CI 46646070167](https://github.com/genyleap/genycaster/actions/runs/46646070167), commit `b31733c4`. Linux x86_64 clean-install qualification was repeated using the preserved original packages after an Ubuntu mirror outage; no application was recompiled.
+          PROVENANCE
+      - name: Create original-source tag and publish as Actions bot
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          tag_object="$(gh api -X POST "repos/$GITHUB_REPOSITORY/git/tags" -f tag="$RELEASE_TAG" -f message="Genycaster v1.2.0 - verified original artifact matrix" -f object="$SOURCE_SHA" -f type=commit -f 'tagger[name]=github-actions[bot]' -f 'tagger[email]=41898282+github-actions[bot]@users.noreply.github.com' --jq .sha)"
+          [[ "$tag_object" =~ ^[a-f0-9]{40}$ ]]
+          gh api -X POST "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$RELEASE_TAG" -f sha="$tag_object" >/dev/null
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/tags/$tag_object" --jq .tagger.name)" = 'github-actions[bot]'
+      - uses: softprops/action-gh-release@v2
+        with:
+          token: ${{ github.token }}
+          tag_name: v1.2.0
+          name: GenyCaster v1.2.0
+          body_path: ${{ runner.temp }}/release-body.md
+          prerelease: false
+          draft: false
+          files: release/*
+          fail_on_unmatched_files: true
