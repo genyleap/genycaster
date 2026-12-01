@@ -1,0 +1,183 @@
+name: Experimental Qt WASM dynamic linking
+on:
+  push:
+    branches: [experiment/wasm-dynamic-20261201]
+    paths: [.github/workflows/wasm-dynamic-experiment.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: genycaster-wasm-dynamic-experiment
+  cancel-in-progress: true
+jobs:
+  shared:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    env:
+      LANG: C.UTF-8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: lukka/get-cmake@latest
+        with:
+          cmakeVersion: '4.4.4'
+      - uses: mymindstorm/setup-emsdk@v14
+        with:
+          version: '5.0.5'
+      - uses: jurplel/install-qt-action@v4
+        with:
+          version: '6.12.1'
+          target: desktop
+          arch: linux_gcc_64
+          modules: qtshadertools
+          cache: true
+      - name: Prepare shared SDK from official source
+        shell: bash
+        run: |
+          set -euxo pipefail
+          df -h .
+          sudo apt-get update
+          sudo apt-get install -y ninja-build python3-venv brotli
+          echo "HOST_QT=$QT_ROOT_DIR" >> "$GITHUB_ENV"
+          echo "SHARED_QT=$RUNNER_TEMP/qt-wasm-shared" >> "$GITHUB_ENV"
+          cd "$RUNNER_TEMP"
+          archive=qt-everywhere-src-6.12.1.tar.xz
+          curl --fail --location --retry 3 "https://download.qt.io/official_releases/qt/6.12/6.12.1/single/$archive" -o "$archive"
+          sha256sum "$archive"
+          tar -xJf "$archive"
+          mkdir qt-build
+          cd qt-build
+          ../qt-everywhere-src-6.12.1/configure -release -platform wasm-emscripten -shared -no-feature-thread -nomake tests -nomake examples -qt-host-path "$QT_ROOT_DIR" -prefix "$RUNNER_TEMP/qt-wasm-shared" -submodules qtbase,qtdeclarative,qtsvg,qtshadertools,qtmultimedia,qtquicktimeline,qtlottie -- -DFEATURE_ffmpeg=OFF
+          cmake --build . --parallel 3
+          cmake --install .
+          test -s "$RUNNER_TEMP/qt-wasm-shared/lib/libQt6Core.so"
+          df -h .
+      - name: Build and package minimal Qt Quick probe
+        shell: bash
+        run: |
+          set -euxo pipefail
+          mkdir -p "$RUNNER_TEMP/probe-src" "$GITHUB_WORKSPACE/dynamic-results"
+          cd "$RUNNER_TEMP/probe-src"
+          cat > CMakeLists.txt <<'EOF'
+          cmake_minimum_required(VERSION 3.22)
+          project(DynamicProbe LANGUAGES CXX)
+          find_package(Qt6 6.12 REQUIRED COMPONENTS Quick Qml)
+          get_target_property(qt_type Qt6::Core TYPE)
+          if(NOT qt_type STREQUAL "SHARED_LIBRARY")
+            message(FATAL_ERROR "Expected shared Qt")
+          endif()
+          qt_standard_project_setup(REQUIRES 6.12)
+          qt_add_executable(dynamic_probe main.cpp)
+          qt_add_qml_module(dynamic_probe URI DynamicProbe QML_FILES Main.qml)
+          target_link_libraries(dynamic_probe PRIVATE Qt6::Quick Qt6::Qml)
+          EOF
+          cat > main.cpp <<'EOF'
+          #include <QGuiApplication>
+          #include <QQmlApplicationEngine>
+          int main(int argc, char **argv) {
+              QGuiApplication app(argc, argv);
+              QQmlApplicationEngine engine;
+              engine.loadFromModule("DynamicProbe", "Main");
+              if (engine.rootObjects().isEmpty()) return 1;
+              return app.exec();
+          }
+          EOF
+          cat > Main.qml <<'EOF'
+          import QtQuick
+          import QtQuick.Window
+          Window {
+              width: 640; height: 360; visible: true
+              color: "#18212b"
+              Text { anchors.centerIn: parent; text: "Dynamic Qt probe"; color: "white"; font.pixelSize: 24 }
+              Component.onCompleted: console.log("DYNAMIC_PROBE_READY")
+          }
+          EOF
+          cmake -S . -B "$RUNNER_TEMP/probe-build" -G Ninja -DCMAKE_BUILD_TYPE=Release "-DCMAKE_TOOLCHAIN_FILE=$SHARED_QT/lib/cmake/Qt6/qt.toolchain.cmake" "-DQT_HOST_PATH=$HOST_QT"
+          cmake --build "$RUNNER_TEMP/probe-build" --parallel 3
+          cd "$RUNNER_TEMP/probe-build"
+          "$HOST_QT/bin/wasmdeployqt" dynamic_probe.wasm "--qt-wasm-dir=$SHARED_QT" "--qt-host-dir=$HOST_QT" "--qml-root-path=$RUNNER_TEMP/probe-src"
+          test -s qt_plugins.json
+          test -s qt_qml_imports.json
+          ln -s "$SHARED_QT" qt
+          cp dynamic_probe.html index.html
+          python3 -m venv "$RUNNER_TEMP/browser-env"
+          "$RUNNER_TEMP/browser-env/bin/pip" install playwright
+          "$RUNNER_TEMP/browser-env/bin/python" -m playwright install --with-deps chromium
+          python3 -m http.server 8765 --bind 127.0.0.1 > "$GITHUB_WORKSPACE/dynamic-results/probe-server.log" 2>&1 &
+          server=$!
+          trap 'kill "$server" || true' EXIT
+          "$RUNNER_TEMP/browser-env/bin/python" - <<'PY'
+          import json, os
+          from pathlib import Path
+          from playwright.sync_api import sync_playwright
+          out = Path(os.environ["GITHUB_WORKSPACE"]) / "dynamic-results"
+          with sync_playwright() as p:
+              browser = p.chromium.launch(args=["--enable-unsafe-swiftshader", "--use-gl=angle", "--use-angle=swiftshader"])
+              page = browser.new_page(viewport={"width": 960, "height": 600})
+              messages = []
+              page.on("console", lambda m: messages.append(m.text))
+              page.on("pageerror", lambda e: messages.append(str(e)))
+              try:
+                  with page.expect_console_message(predicate=lambda m: "DYNAMIC_PROBE_READY" in m.text, timeout=120000):
+                      page.goto("http://127.0.0.1:8765/index.html", wait_until="domcontentloaded")
+                  page.wait_for_timeout(2000)
+                  page.screenshot(path=str(out / "probe.png"))
+                  entries = page.evaluate("performance.getEntriesByType('resource').map(e=>({name:e.name,transfer:e.transferSize,decoded:e.decodedBodySize}))")
+                  (out / "probe-network.json").write_text(json.dumps(entries, indent=2))
+                  assert any(".so" in e["name"] for e in entries), "No dynamic library requests"
+              finally:
+                  (out / "probe-console.txt").write_text("\n".join(messages))
+                  browser.close()
+          PY
+          gzip -9 -c dynamic_probe.wasm > "$GITHUB_WORKSPACE/dynamic-results/dynamic_probe.wasm.gz"
+          wc -c dynamic_probe.wasm "$GITHUB_WORKSPACE/dynamic-results/dynamic_probe.wasm.gz"
+      - name: Attempt full GenyCaster dynamic build
+        shell: bash
+        run: |
+          set -euxo pipefail
+          # Only edit this disposable CI checkout; never main or production.
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("ui/CMakeLists.txt")
+          s = p.read_text()
+          old = "        target_link_libraries(genycaster PRIVATE\n            Qt6::qtquicktimelineplugin\n            Qt6::LottieVectorImageHelpersplugin)"
+          assert old in s
+          s = s.replace(old, """        get_target_property(_gc_qt_type Qt6::Core TYPE)
+                  if(NOT _gc_qt_type STREQUAL "SHARED_LIBRARY")
+                      target_link_libraries(genycaster PRIVATE
+                          Qt6::qtquicktimelineplugin
+                          Qt6::LottieVectorImageHelpersplugin)
+                  endif()""", 1)
+          p.write_text(s)
+          PY
+          cmake -S . -B build/dynamic-web -G Ninja -DCMAKE_BUILD_TYPE=Release "-DCMAKE_TOOLCHAIN_FILE=$SHARED_QT/lib/cmake/Qt6/qt.toolchain.cmake" "-DCMAKE_PREFIX_PATH=$SHARED_QT" "-DQT_HOST_PATH=$HOST_QT" -DFARCASTER_BUILD_TESTS=OFF -DFARCASTER_ENABLE_SEARCH=ON -DFARCASTER_ENABLE_CHANNELS=ON -DFARCASTER_ENABLE_CHAT=OFF -DFARCASTER_ENABLE_WALLET=OFF "-DGENYCASTER_PUBLIC_ORIGIN=https://genycaster.xyz" "-DGENYCASTER_SIWF_ORIGIN=https://genycaster.xyz"
+          cmake --build build/dynamic-web --target genycaster_wasm_asset_refresh --parallel 3
+          cd build/dynamic-web/bin
+          "$HOST_QT/bin/wasmdeployqt" genycaster.wasm "--qt-wasm-dir=$SHARED_QT" "--qt-host-dir=$HOST_QT" "--qml-root-path=$GITHUB_WORKSPACE/ui"
+          test -s qt_plugins.json
+          test -s qt_qml_imports.json
+          # Preserve only runtime directories; never package SDK headers or native host binaries.
+          mkdir -p qt
+          for dir in lib plugins qml; do cp -aL "$SHARED_QT/$dir" "qt/$dir"; done
+          python3 - <<'PY'
+          from pathlib import Path
+          import gzip, json, os
+          root = Path.cwd()
+          files = [root/"genycaster.wasm"] + sorted(p for p in (root/"qt").rglob("*") if p.is_file() and p.suffix==".so")
+          rows = []
+          for p in files:
+              data = p.read_bytes()
+              rows.append({"file": str(p.relative_to(root)), "raw": len(data), "gzip": len(gzip.compress(data, compresslevel=9, mtime=0))})
+          dest = Path(os.environ["GITHUB_WORKSPACE"])/"dynamic-results"/"full-size.json"
+          dest.write_text(json.dumps(rows, indent=2))
+          print(json.dumps(rows[:1], indent=2))
+          PY
+          tar -czf "$GITHUB_WORKSPACE/dynamic-results/genycaster-dynamic-experimental.tar.gz" .
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: genycaster-dynamic-experiment
+          path: dynamic-results/
+          if-no-files-found: warn
+          retention-days: 7
