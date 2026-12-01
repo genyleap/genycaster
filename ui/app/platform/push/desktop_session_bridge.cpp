@@ -64,8 +64,12 @@ bool startReceiver()
     }
     receiverLock=std::move(lock);
     receiver=createDesktopSessionReceiver([]{
-        if(foreground)foreground();
-        if(activationWake)activationWake();
+        const auto serial=generation;
+        QTimer::singleShot(0,owner,[serial]{
+            if(serial!=generation||shutdownRequested)return;
+            if(foreground)foreground();
+            if(serial==generation&&activationWake)activationWake();
+        });
     },[](const QString& title,const QString& text,const QIcon& icon,std::function<void()> activate){
         return presenter&&presenter(title,text,icon,std::move(activate));
     });
@@ -90,6 +94,7 @@ DesktopSessionBridge::DesktopSessionBridge(const QUrl& origin,std::function<void
     activationWake=[wake]{if(wake)wake(Wake::activation);};
     session::remove(QStringLiteral("suspended"));
     session::remove(QStringLiteral("quit-request"));
+    session::remove(QStringLiteral("activation"));
     // Retire any pre-upgrade companion without spawning or killing processes.
     auto state=session::read(QStringLiteral("binding"));
     if(session::valid(state)&&state.value(QStringLiteral("receiverRevision")).toInt()!=session::receiverRevision){
@@ -256,7 +261,6 @@ void DesktopSessionBridge::publishBadge(int count,qlonglong seenAt,bool authorit
     if(id.isEmpty()||seenAt<0)return;
     const auto now=QDateTime::currentMSecsSinceEpoch();
     const auto prior=session::read(QStringLiteral("badge"));
-    // Non-authoritative startup/refresh events only publish process presence.
     // Never replace a confirmed count with an empty GUI placeholder.
     QJsonObject next=session::validBadge(prior,id,now)?prior:QJsonObject{};
     if(authoritative){

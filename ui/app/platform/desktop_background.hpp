@@ -33,15 +33,13 @@ class QApplication;
 namespace genycaster::ui {
 class DesktopBackgroundController final : public QObject {
 public:
-    DesktopBackgroundController(QApplication& application, QWindow& window, bool externalTray=false);
+    DesktopBackgroundController(QApplication& application, QWindow& window);
     ~DesktopBackgroundController() override;
     void showMainWindow();
     void quitApplication();
-    void setTrayQuitHandler(std::function<void()> handler) { m_trayQuitHandler=std::move(handler); }
     [[nodiscard]] bool notificationAvailable() const;
     bool presentSessionNotification(const QString& title,const QString& message,const QIcon& icon,
         std::function<void()> activate);
-    void setExternalTray(bool owned);
     void setUnreadCount(int count);
     void observeNotificationActivity(qulonglong accountEpoch, qlonglong latestUnreadAt,
                                      bool enabled, std::function<void()> activate);
@@ -59,9 +57,7 @@ private:
     std::unique_ptr<QSystemTrayIcon> m_tray;
     QIcon m_trayBaseIcon;
     int m_unreadCount{-1};
-    bool m_externalTray{};
     QPointer<QShortcut> m_quitShortcut;
-    std::function<void()> m_trayQuitHandler;
     std::function<void()> m_notificationActivation{};
     qulonglong m_notificationAccountEpoch{0};
     qlonglong m_latestNotificationAt{0};

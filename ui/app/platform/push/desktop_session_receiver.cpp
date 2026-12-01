@@ -322,28 +322,38 @@ private:
         auto* watcher=new QDBusPendingCallWatcher(m_notifications.asyncCall(
             QStringLiteral("Notify"),QStringLiteral("Genycaster"),m_notification,
             QStringLiteral("genycaster"),title.toHtmlEscaped(),message.toHtmlEscaped(),
-            actions,hints,static_cast<int>(-1)),this);
-        connect(watcher,&QDBusPendingCallWatcher::finished,this,[this,watcher,receipt,ack,preview,avatarFile]{
+            actions,hints,static_cast<int>(-1)),QCoreApplication::instance());
+        // The daemon may acknowledge after sign-out destroys the receiver.
+        // Keep the short-lived watcher independent so that late alerts can be
+        // closed without retaining account state or dereferencing a dead owner.
+        const QPointer<SessionReceiver> receiver{this};
+        connect(watcher,&QDBusPendingCallWatcher::finished,watcher,[receiver,watcher,receipt,ack,preview,avatarFile]{
             const QDBusPendingReply<uint> response=*watcher;
             watcher->deleteLater();
-            if(m_stopping||suspended()||!sameBinding()){
-                if(!response.isError()&&response.value()!=0)m_notifications.asyncCall(QStringLiteral("CloseNotification"),response.value());
+            if(!receiver||!receiver->active()||receiver->suspended()||!receiver->sameBinding()){
+                if(!response.isError()&&response.value()!=0){
+                    auto close=QDBusMessage::createMethodCall(QString::fromLatin1(service),
+                        QString::fromLatin1(objectPath),QString::fromLatin1(interfaceName),QStringLiteral("CloseNotification"));
+                    close<<response.value();
+                    QDBusConnection::sessionBus().asyncCall(close);
+                }
                 return;
             }
-            if(response.isError()||response.value()==0){m_failures=std::min(2,m_failures+1);schedule();return;}
-            m_notification=response.value();
-            m_previewShown=preview;
-            m_avatarFile=avatarFile;
-            if(!preview.isEmpty()&&preview!=session::read(QStringLiteral("preview"))){
-                m_notifications.asyncCall(QStringLiteral("CloseNotification"),m_notification);
-                m_notification=0;m_previewShown={};m_avatarFile.reset();
+            if(response.isError()||response.value()==0){
+                receiver->m_failures=std::min(2,receiver->m_failures+1);receiver->schedule();return;
             }
-            if(!sameBinding()){stop();return;}
-            m_receipt=receipt;
+            receiver->m_notification=response.value();
+            receiver->m_previewShown=preview;
+            receiver->m_avatarFile=avatarFile;
+            if(!preview.isEmpty()&&preview!=session::read(QStringLiteral("preview"))){
+                receiver->closeNotification();
+                receiver->schedule();
+                return; // Retry with the current generic policy, without ACK.
+            }
+            receiver->m_receipt=receipt;
             // Acknowledge only after the desktop service accepts the alert.
-            // A failed deduplication write must not hide an undelivered event.
-            if(session::write(QStringLiteral("last-event"),receipt))m_ack=ack;
-            schedule(true);
+            if(session::write(QStringLiteral("last-event"),receipt))receiver->m_ack=ack;
+            receiver->schedule(true);
         });
 #elif defined(Q_OS_MACOS)
         std::shared_ptr<QTemporaryFile> attachment;

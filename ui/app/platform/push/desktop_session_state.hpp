@@ -34,20 +34,6 @@ inline constexpr auto privateFile = QFileDevice::ReadOwner | QFileDevice::WriteO
         && (directory?S_ISDIR(info.st_mode):S_ISREG(info.st_mode));
 #endif
 }
-[[nodiscard]] inline bool processAlive(qint64 pid)
-{
-    if(pid<=0)return false;
-#if defined(Q_OS_WIN)
-    if(pid>(std::numeric_limits<DWORD>::max)())return false;
-    std::unique_ptr<void,win::HandleRelease> handle(
-        OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION,FALSE,static_cast<DWORD>(pid)));
-    DWORD code{};
-    return handle&&GetExitCodeProcess(handle.get(),&code)&&code==STILL_ACTIVE;
-#else
-    if(pid>(std::numeric_limits<pid_t>::max)())return false;
-    return ::kill(static_cast<pid_t>(pid),0)==0||errno==EPERM;
-#endif
-}
 [[nodiscard]] inline QString directory()
 {
 #if defined(Q_OS_WIN)

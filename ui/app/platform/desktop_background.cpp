@@ -16,11 +16,10 @@
 
 namespace genycaster::ui {
 DesktopBackgroundController::DesktopBackgroundController(QApplication& application,
-                                                         QWindow& window, bool externalTray)
+                                                         QWindow& window)
     : m_application(application), m_window(&window),
       m_menu(std::make_unique<QMenu>()),
       m_tray(std::make_unique<QSystemTrayIcon>(QGuiApplication::windowIcon())),
-      m_externalTray(externalTray),
       m_quitShortcut(new QShortcut(QKeySequence::Quit, &window))
 {
     QApplication::setQuitOnLastWindowClosed(false);
@@ -33,7 +32,6 @@ DesktopBackgroundController::DesktopBackgroundController(QApplication& applicati
     m_quitAction = m_menu->addAction(QString{});
     retranslate();
     connect(m_quitAction, &QAction::triggered, this, [this]{
-        if(m_trayQuitHandler)m_trayQuitHandler();
         quitApplication();
     });
     m_trayBaseIcon=QGuiApplication::windowIcon();
@@ -50,7 +48,7 @@ DesktopBackgroundController::DesktopBackgroundController(QApplication& applicati
         if (activation) activation();
     });
     // show() also allows Qt to register if a tray becomes available later.
-    if(!m_externalTray)m_tray->show();
+    m_tray->show();
     if (m_quitShortcut->keys().isEmpty())
         m_quitShortcut->setKey(QKeySequence{Qt::CTRL | Qt::Key_Q});
     m_quitShortcut->setContext(Qt::ApplicationShortcut);
@@ -95,18 +93,11 @@ bool DesktopBackgroundController::notificationAvailable() const
 bool DesktopBackgroundController::presentSessionNotification(const QString& title,const QString& message,
     const QIcon& icon,std::function<void()> activate)
 {
-    if(m_quitting||m_externalTray||!notificationAvailable())return false;
+    if(m_quitting||!notificationAvailable())return false;
     m_notificationActivation=std::move(activate);
     if(icon.isNull())m_tray->showMessage(title,message,QSystemTrayIcon::NoIcon,5000);
     else m_tray->showMessage(title,message,icon,5000);
     return true; // Qt reports an attempt, not confirmed OS presentation.
-}
-
-void DesktopBackgroundController::setExternalTray(bool owned)
-{
-    if(m_externalTray==owned||m_quitting)return;
-    m_externalTray=owned;
-    m_tray->setVisible(!owned);
 }
 
 void DesktopBackgroundController::setUnreadCount(int count)
@@ -135,7 +126,7 @@ void DesktopBackgroundController::observeNotificationActivity(
     }
     if (latestUnreadAt <= m_latestNotificationAt) return;
     m_latestNotificationAt = latestUnreadAt;
-    if (!enabled || m_externalTray || !notificationAvailable() || !m_window || m_quitting) return;
+    if (!enabled || !notificationAvailable() || !m_window || m_quitting) return;
     if (m_window->isVisible() && m_window->visibility() != QWindow::Minimized && m_window->isActive()) return;
     m_notificationActivation = std::move(activate);
     // Privacy-first fallback: never expose account, actor, cast or text.

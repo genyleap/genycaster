@@ -58,7 +58,7 @@ class PackagingTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "Unstaged runtime executable or DLL"):
                 audit(stage, "arm64")
             helper.unlink()
-            self.assertEqual(audit(stage, "arm64"), 16)
+            self.assertEqual(audit(stage, "arm64"), 15)
             self.assertEqual(pe_machine(stage / "Genycaster.exe"), 0xAA64)
             self.assertTrue((stage / "qml/Farcaster/Client/plugin.dll").exists())
             self.assertFalse((stage / "include").exists())

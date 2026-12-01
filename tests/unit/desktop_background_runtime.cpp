@@ -79,8 +79,6 @@ int main(int argc, char** argv)
         assert(edge.red()>180&&edge.green()<100&&edge.blue()<130&&edge.alpha()>180);
         controller.setUnreadCount(12);
         controller.setUnreadCount(0);
-        controller.setExternalTray(true);
-        controller.setExternalTray(false);
         assert(QSystemTrayIcon::isSystemTrayAvailable() == tray);
         int phase = 0;
         int ticks = 0;

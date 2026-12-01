@@ -75,6 +75,30 @@ The JNI library is built and packaged only when Android FCM client configuration
 References: [Firebase C++ messaging setup](https://firebase.google.com/docs/cloud-messaging/cpp/get-started), [Firebase Android receive](https://firebase.google.com/docs/cloud-messaging/android/receive-messages), [Qt 6.12 JNI](https://doc.qt.io/qt-6.12/qjnienvironment.html).
 
 
+## Current desktop decision — single application process (1.2.0)
+
+The owner-approved desktop contract supersedes the independent-process and
+companion packaging decisions recorded in stages 6, 8–10 and the later macOS
+accessory correction below. Genycaster itself owns the asynchronous HTTPS
+session receiver. Close-to-Tray/minimize keeps delivery active; explicit Quit,
+sign-out, revocation or process termination stops it. No companion executable,
+accessory dispatch mode, autostart or second tray is shipped. The private
+binding revision retires older companions; a local lock prevents concurrent
+delivery during upgrade. The authenticated account controller starts delivery
+only for a verified device session and enabled subscription. A receiver failure
+stops the receiver, not the GUI. The wire name linux-session, scoped capability,
+leases, deduplication, read watermarks, private preview opt-in, localization,
+and authenticated target resolution remain unchanged.
+
+Linux presents via freedesktop D-Bus; macOS presents through UserNotifications
+in the actual application bundle; Windows reuses the single existing Qt tray.
+Windows presentation remains best-effort (no OS acceptance receipt). Mobile
+FCM/APNs and browser Service Worker paths are unaffected; optional provisioned
+desktop APNs/WNS remain outside the default release configuration. Native
+desktop presentation and resource qualification remain open.
+
+### Historical stages (superseded desktop process decisions)
+
 ## Stage 6 — Independent Linux desktop session
 
 Linux has no universal OS push broker. The opt-in GenycasterNotify companion runs independently of the GUI in the current logged-in desktop session. It links Qt Core, Network and DBus only and uses the freedesktop Notifications service. It is a bounded HTTPS pull transport (15–18 seconds idle, backoff to 60 seconds), not an OS push service. No automatic systemd service or autostart is installed. The agent terminates when its private session binding is removed or replaced, the session bus disappears, or the server rejects its capability. It can be restarted by the authenticated UI on reconciliation. It cannot deliver after logout from the desktop session, power-off, or force-killing the companion.

@@ -79,4 +79,3 @@ int main(int argc,char** argv)
     assert(!receiver->active());
     receiver->stop();
 }
-

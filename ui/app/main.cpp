@@ -1795,7 +1795,7 @@ int main(int argc, char* argv[])
         QObject::connect(&presentationBridge,&PresentationBridge::notificationsChanged,controller,syncBadge);
         syncBadge();
 #if defined(GENYCASTER_DESKTOP_SESSION_PUSH)
-        const auto syncTray=[&openProofConnections,controller,&presentationBridge,syncBadge]{
+        const auto syncTray=[&openProofConnections,&presentationBridge,syncBadge]{
             const bool enabled=openProofConnections.pushPreferences().value(QStringLiteral("enabled")).toBool();
             if(enabled)genycaster::push::DesktopSessionBridge::publishBadge(
                 presentationBridge.notificationUnreadCount(),presentationBridge.notificationSeenAtMs(),false);
