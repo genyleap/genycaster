@@ -9,15 +9,14 @@ from __future__ import annotations
 import argparse
 from datetime import datetime, timezone
 import hashlib
-from html import escape
 import json
 import os
 from pathlib import Path
 import re
-import shutil
 import subprocess
 import tempfile
 import time
+import xml.etree.ElementTree as ET
 
 from build_social_cards import ICON_PATHS, measure, png_dimensions
 from deploy_social_previews import with_tags, META
@@ -135,7 +134,9 @@ def render_card(tag: str) -> bytes:
     if not VERSION.fullmatch(tag):
         raise ValueError("Unsafe preview version")
     # Native dark palette, blue accent and continuous-corner surfaces.
-    mark = "".join(f'<path fill="{color}" d="{path}"/>' for color,path in ICON_PATHS)
+    mark = "".join(f'<path fill="{color}" d="{path}"/>' for color,path in ICON_PATHS[1:])
+    wordmark=ET.parse(ROOT/"ui/wasm/genycaster-wordmark-dark.svg").getroot()
+    wordmark_paths="".join(ET.tostring(p,encoding="unicode") for p in wordmark if p.tag.endswith("}path"))
     surfaces = [
         (30,30,1140,570,34,"#111317","#2C3038"),
         (805,120,300,300,72,"#0B0D12","#0088FF"),
@@ -143,19 +144,18 @@ def render_card(tag: str) -> bytes:
         (247,457,161,58,18,"#191D24","#303640"),
         (422,457,161,58,18,"#191D24","#303640"),
         (597,457,161,58,18,"#191D24","#303640"),
-        (72,68,145,44,16,"#082840","#1269AC"),
+        (72,68,200,44,16,"#082840","#1269AC"),
     ]
     paths = "".join(f'<path d="{squircle(x,y,w,h,r)}" fill="{fill}" stroke="{stroke}" stroke-width="2"/>' for x,y,w,h,r,fill,stroke in surfaces)
     svg = f'''<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630">
-    <defs><radialGradient id="halo"><stop stop-color="#007DFF" stop-opacity=".28"/><stop offset="1" stop-color="#0B0C0F" stop-opacity="0"/></radialGradient></defs>
     <rect width="1200" height="630" fill="#0B0C0F"/>
-    {paths}<ellipse cx="955" cy="270" rx="146" ry="146" fill="url(#halo)"/>
+    {paths}
+    <g transform="translate(72 140) scale(.46) translate(-525 -369)">{wordmark_paths}</g>
     <g transform="translate(806 121) scale(.582)">{mark}</g>
     <path d="M72 543 H1128" stroke="#30343B" stroke-width="1"/>
     </svg>'''
     layers = [
-        ("STABLE RELEASE", "DejaVu-Sans-Bold", 12, "#5EBAFF", 86, 80, 130),
-        ("GENYCASTER", "DejaVu-Sans-Bold", 35, "#F7F7F8", 72, 137, 690),
+        ("STABLE RELEASE", "DejaVu-Sans-Bold", 12, "#5EBAFF", 91, 80, 180),
         (tag, "DejaVu-Sans-Bold", 80 if len(tag)<12 else 48, "#008BFF", 68, 198, 690),
         ("Download the native app.", "DejaVu-Sans-Bold", 30, "#F7F7F8", 72, 319, 700),
         ("Farcaster and HyperSnap. One client.", "DejaVu-Sans", 22, "#A8ADB8", 72, 374, 690),
@@ -201,7 +201,7 @@ def publish(site: Path, source: Path, native: dict, landing: dict) -> int:
     if site.resolve(strict=True)!=site:
         raise ValueError("Unsafe web root")
     tag=native["release"]["tag"]; version=native["release"]["version"]
-    image_name=f"og-genycaster-download-v3-{tag}.png"
+    image_name=f"og-genycaster-download-v4-{tag}.png"
     image_path=site/image_name
     if image_path.is_symlink():
         raise ValueError("Unsafe image")
