@@ -18,8 +18,12 @@ import tempfile
 import time
 import xml.etree.ElementTree as ET
 
-from build_social_cards import ICON_PATHS, measure, png_dimensions
-from deploy_social_previews import with_tags, META
+if __package__:
+    from .build_social_cards import ICON_PATHS, measure, png_dimensions
+    from .deploy_social_previews import with_tags, META
+else:
+    from build_social_cards import ICON_PATHS, measure, png_dimensions
+    from deploy_social_previews import with_tags, META
 
 REPO = "genyleap/genycaster"
 ORIGIN = "https://genycaster.xyz"

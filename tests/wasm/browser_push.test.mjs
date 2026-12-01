@@ -3,13 +3,13 @@ import assert from 'node:assert/strict';
 import {createBrowserPushClient} from '../../ui/wasm/browser_push.mjs';
 import {deployment} from '../../ui/wasm/deployment_config.mjs';
 const id='11111111-2222-4333-8444-555555555555';
-function fixture() {
+function fixture({workerDelay=false,wrongWorker=false}={}) {
     let local=null,remote=null,sub=null,permission='default',prompts=0,subject='farcaster:42',blocked=false,subscriptionCount=0;
-    const calls=[];let listener;const secret='B'.repeat(43);
+    const calls=[];let listener,workerReads=0;const secret='B'.repeat(43);
     const environment={isSecureContext:true,location:{origin:deployment.publicOrigin,href:deployment.publicOrigin+'/genycaster.html'},
         PushManager:function(){},indexedDB:{},atob:globalThis.atob,
         Notification:{get permission(){return permission;},requestPermission(){prompts++;permission='granted';return Promise.resolve(permission);}},
-        navigator:{serviceWorker:{addEventListener:(name,fn)=>{listener=fn;},getRegistration:async()=>({active:{},pushManager:{
+        navigator:{serviceWorker:{addEventListener:(name,fn)=>{listener=fn;},getRegistration:async()=>({active:workerDelay&&++workerReads===1?null:{scriptURL:deployment.publicOrigin+(wrongWorker?'/other-sw.js':'/genycaster-sw.js')},pushManager:{
             getSubscription:async()=>sub,
             subscribe:async()=>{subscriptionCount++;return sub={toJSON:()=>({endpoint:'https://fcm.googleapis.com/fcm/send/test',keys:{p256dh:'test',auth:'test'}}),
                 unsubscribe:async()=>{sub=null;return true;}};}
@@ -117,4 +117,9 @@ test('rate-limited browser enrollment does not churn endpoints or repeat proof r
  await f.client.refresh('farcaster','42');assert.equal((await f.client.enable(['reply'])).reason,'retry_later');
  assert.equal(f.subscriptionCount,1);assert.equal(f.calls.filter(p=>p.endsWith('/push/subscriptions')).length,requests);
  await f.client.clear();assert.equal(f.sub,null);assert.equal(f.local,null);
+});
+
+test('refresh waits for the canonical worker to activate without prompting',async()=>{
+ const f=fixture({workerDelay:true});assert.equal((await f.client.refresh('farcaster','42')).available,true);assert.equal(f.prompts,0);
+ const wrong=fixture({wrongWorker:true});const state=await wrong.client.refresh('farcaster','42');assert.equal(state.available,false);assert.equal(state.reason,'worker_unavailable');assert.equal(wrong.prompts,0);
 });

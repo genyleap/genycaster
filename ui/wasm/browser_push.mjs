@@ -163,7 +163,7 @@ export function createBrowserPushClient({environment=globalThis,fetchImpl=enviro
         check(op);
         const json=sub.toJSON(),endpoint=JSON.stringify({endpoint:json.endpoint,keys:json.keys});
         if(attemptMatches()&&pendingAttempt.retryAt>Date.now())throw Error('push_retry_later');
-        pendingAttempt={subject:account.subject,endpoint:json.endpoint,retryAt:0};
+        pendingAttempt={subject:account.subject,endpoint:json.endpoint,retryAt:currentOwner?0:Date.now()+95000};
         const subscription={transport:'webpush',endpoint,kinds};
         let result;
         waitingForProof=true;proofs.clear();
