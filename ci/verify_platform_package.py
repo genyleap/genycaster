@@ -57,10 +57,11 @@ def validate_linux_deb(path: Path) -> None:
         require(package in dependencies,
                 f"Linux DEB missing {package} dependency for {soname}")
     listing = result.stdout
+    require("./opt/genycaster/usr/bin/GenycasterNotify" not in listing,
+            "Obsolete notification executable packaged in Linux DEB")
     for required in (
         "./opt/genycaster/AppRun",
         "./opt/genycaster/usr/bin/Genycaster",
-        "./opt/genycaster/usr/bin/GenycasterNotify",
         "./opt/genycaster/usr/lib/libstdc++.so.6",
         "./usr/share/applications/genycaster.desktop",
         "./usr/share/icons/hicolor/512x512/apps/genycaster.png",

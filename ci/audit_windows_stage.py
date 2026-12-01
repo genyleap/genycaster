@@ -69,7 +69,9 @@ def audit(stage: Path, arch: str, *, clean: bool = True) -> int:
                                 f"Unstaged runtime executable or DLL in SDK directory: {candidate}")
                 shutil.rmtree(directory)
 
-    for name in ("Genycaster.exe", "GenycasterNotify.exe", *RUNTIME_DLLS, "platforms/qwindows.dll"):
+    if (stage / "GenycasterNotify.exe").exists():
+        raise ValueError("Obsolete GenycasterNotify.exe must not be packaged")
+    for name in ("Genycaster.exe", *RUNTIME_DLLS, "platforms/qwindows.dll"):
         if not (stage / name).is_file():
             raise ValueError(f"Runtime dependency missing: {name}")
     if (stage / "sqldrivers").exists() or (stage / "Qt6Sql.dll").exists():
@@ -105,7 +107,7 @@ def audit(stage: Path, arch: str, *, clean: bool = True) -> int:
 
     binaries = sorted(path for path in stage.rglob("*")
                       if path.is_file() and path.suffix.lower() == ".dll")
-    binaries[:0] = [stage / "Genycaster.exe", stage / "GenycasterNotify.exe"]
+    binaries[:0] = [stage / "Genycaster.exe"]
     for path in binaries:
         machine = pe_machine(path)
         if machine != PE_MACHINES[arch]:

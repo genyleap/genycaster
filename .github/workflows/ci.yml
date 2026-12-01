@@ -447,7 +447,7 @@ jobs:
           set -euo pipefail
           mkdir -p dist AppDir/usr/bin AppDir/usr/share/applications \
             AppDir/usr/share/icons/hicolor/512x512/apps build/ci-linuxdeploy
-          cp build/native/bin/Genycaster build/native/bin/GenycasterNotify AppDir/usr/bin/
+          cp build/native/bin/Genycaster AppDir/usr/bin/
           # Copy Chromium's subprocess and immutable resources into the AppDir
           # before linuxdeploy so its ELF dependency walker can see them.
           python3 ci/stage_linux_webengine.py AppDir --qt-root "$QT_ROOT_DIR"
@@ -689,8 +689,8 @@ jobs:
             --include='qmldir' --exclude='*' "$GITHUB_WORKSPACE/ui/" "$QML_SCAN/"
           rm -f "$QML_SCAN/app/miniapp/EmbeddedBrowser.qml"
           rm -f "$QML_SCAN/components/apps/AndroidWebView.qml"
-          test -x "$APP/Contents/MacOS/GenycasterNotify"
-          "$QT_ROOT_DIR/bin/macdeployqt" "$APP" -executable="$APP/Contents/MacOS/GenycasterNotify" -qmldir="$QML_SCAN" -verbose=1
+          rm -f "$APP/Contents/MacOS/GenycasterNotify"
+          "$QT_ROOT_DIR/bin/macdeployqt" "$APP" -qmldir="$QML_SCAN" -verbose=1
           python3 ci/prune_macos_bundle.py "$APP" --qml-source "$GITHUB_WORKSPACE/ui"
           # Sign the final pruned bundle using the mode selected before compilation.
           bash ci/sign_macos_bundle.sh "$APP" "$signing_mode"
@@ -1065,7 +1065,8 @@ jobs:
           cmake --build build/native --target genycaster --parallel 3
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           New-Item -ItemType Directory -Force dist/app | Out-Null
-          Copy-Item build/native/bin/Genycaster.exe,build/native/bin/GenycasterNotify.exe dist/app/
+          Copy-Item build/native/bin/Genycaster.exe dist/app/
+          if (Test-Path dist/app/GenycasterNotify.exe) { Remove-Item dist/app/GenycasterNotify.exe -Force }
           # Windows now ships the same origin-bound Qt WebEngine Quick SDK
           # as Linux; the embedded drawer MUST be included in QML deployment.
           $scan = (Join-Path (Get-Location).Path 'build/windows-qml-scan')

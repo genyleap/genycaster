@@ -23,7 +23,7 @@ add_executable(desktop_session_badge_runtime
     "${ROOT}/ui/app/platform/push/desktop_session_receiver.cpp")
 target_compile_features(desktop_session_badge_runtime PRIVATE cxx_std_26)
 target_include_directories(desktop_session_badge_runtime PRIVATE "${ROOT}/ui/app/platform")
-target_link_libraries(desktop_session_badge_runtime PRIVATE Qt6::Core Qt6::Network Qt6::DBus)
+target_link_libraries(desktop_session_badge_runtime PRIVATE Qt6::Core Qt6::Gui Qt6::Network Qt6::DBus)
 set_target_properties(desktop_session_badge_runtime PROPERTIES AUTOMOC ON)
 add_test(NAME desktop_session_badge_sync COMMAND desktop_session_badge_runtime)
 set_tests_properties(desktop_session_badge_sync PROPERTIES TIMEOUT 10)

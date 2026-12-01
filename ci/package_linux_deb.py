@@ -21,13 +21,15 @@ def build(appdir: Path, output: Path, version: str, arch: str) -> Path:
         raise ValueError("Invalid GenyCaster package version")
     if arch not in {"x86_64", "arm64"}:
         raise ValueError("Unsupported Linux target architecture")
-    for required in ("AppRun", "usr/bin/Genycaster", "usr/bin/GenycasterNotify",
+    for required in ("AppRun", "usr/bin/Genycaster",
                      "usr/share/applications/genycaster.desktop",
                      "usr/share/icons/hicolor/512x512/apps/genycaster.png"):
         if not (appdir / required).exists():
             raise ValueError(f"Missing deployed AppDir entry: {required}")
-    if not os.access(appdir / "usr/bin/GenycasterNotify", os.X_OK):
-        raise ValueError("Notification receiver must be executable")
+    if (appdir / "usr/bin/GenycasterNotify").exists():
+        raise ValueError("Obsolete GenycasterNotify must not be packaged")
+    if not os.access(appdir / "usr/bin/Genycaster", os.X_OK):
+        raise ValueError("Genycaster must be executable")
     deb_arch = {"x86_64": "amd64", "arm64": "arm64"}[arch]
     deb_version = version.replace("-", "~", 1)
     output.mkdir(parents=True, exist_ok=True)

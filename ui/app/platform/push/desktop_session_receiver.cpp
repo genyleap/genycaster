@@ -39,7 +39,7 @@ constexpr auto interfaceName="org.freedesktop.Notifications";
 #endif
 
 // This public catalog contains no credentials or account data. Read the
-// selected language on demand so a running headless receiver follows changes.
+// selected language on demand so a running session receiver follows changes.
 [[nodiscard]] QString notificationText(const QString& key)
 {
     static const auto catalogs=[] {
@@ -69,7 +69,7 @@ public:
 #endif
 #if defined(Q_OS_LINUX) || defined(Q_OS_MACOS)
         // Crash leftovers are private to this receiver directory; never
-        // retain preview raster files longer than the companion lifetime.
+        // retain preview raster files longer than the session lifetime.
         const QDir directory(session::directory());
         if(!session::directory().isEmpty())
             for(const auto& name:directory.entryList({QStringLiteral("preview-avatar-*.png"),QStringLiteral("preview-avatar-*.jpg")},QDir::Files))
