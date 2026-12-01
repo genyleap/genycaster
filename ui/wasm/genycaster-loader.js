@@ -511,6 +511,33 @@ window.fetch=async function(input,options) {
 };
 const screen=$("qt-screen");
 let deferredCanvasFit=false,canvasGestureSettle=0,canvasGestureWatchdog=0;
+let viewportReleaseTimers=[],viewportReleaseSettled=false;
+const mobileWebKitViewport=typeof isWebKitRuntime!=="undefined"&&isWebKitRuntime
+    && typeof navigator!=="undefined"
+    && (/iPhone|iPad|iPod/i.test(navigator.userAgent||"")
+        ||(navigator.platform==="MacIntel"&&navigator.maxTouchPoints>1));
+function hasEditableFocus(){
+    const el=document.activeElement;
+    return !!el&&(el.matches?.("input,textarea,[contenteditable]:not([contenteditable=false])")
+        ||el.isContentEditable);
+}
+function cancelViewportRelease(){
+    for(const timer of viewportReleaseTimers)clearTimeout(timer);
+    viewportReleaseTimers=[];
+    viewportReleaseSettled=false;
+}
+function reconcileReleasedViewport(){
+    cancelViewportRelease();
+    // WebKit may omit visualViewport.resize at the end of keyboard dismissal.
+    // Re-read dimensions for a finite period, after the native animation.
+    for(const delay of [0,100,250,450,800,1200]){
+        viewportReleaseTimers.push(setTimeout(()=>{
+            if(hasEditableFocus())return;
+            if(delay>=450)viewportReleaseSettled=true;
+            fit();
+        },delay));
+    }
+}
 const canvasPointers=new Set();
 function flushCanvasFit(){
     clearTimeout(canvasGestureSettle);canvasGestureSettle=0;
@@ -554,9 +581,23 @@ function fit() {
     // scrolling the layout viewport. Keep the Qt canvas within that *visible*
     // rectangle, not at document y=0 behind the keyboard.
     const viewport=window.visualViewport;
-    const height=viewport?viewport.height:window.innerHeight;
-    const top=viewport?viewport.pageTop:window.scrollY;
-    const left=viewport?viewport.pageLeft:window.scrollX;
+    let height=viewport?viewport.height:window.innerHeight;
+    let top=viewport?viewport.pageTop:window.scrollY;
+    let left=viewport?viewport.pageLeft:window.scrollX;
+    // Only a settled, released keyboard on mobile WebKit can use the
+    // independent layout viewport as a recovery source. Never expand over
+    // an active editor, a pinch-zoomed page or a genuine orientation change.
+    if(viewportReleaseSettled&&mobileWebKitViewport&&!hasEditableFocus()
+        &&viewport&&Math.abs((viewport.scale||1)-1)<0.01){
+        const layout=document.documentElement;
+        const layoutHeight=layout.clientHeight;
+        if(Number.isFinite(layoutHeight)&&layoutHeight-height>100
+            &&Math.abs(layout.clientWidth-viewport.width)<2){
+            height=layoutHeight;
+            top=0;left=0;
+            if(window.scrollX||window.scrollY)window.scrollTo(0,0);
+        }
+    }
     screen.style.top=Math.round(top||0)+"px";
     screen.style.left=Math.round(left||0)+"px";
     screen.style.width=Math.round(viewport?viewport.width:window.innerWidth)+"px";
@@ -567,6 +608,18 @@ window.addEventListener("resize",fit);
 window.addEventListener("scroll",fit,{passive:true});
 window.visualViewport?.addEventListener("resize",fit);
 window.visualViewport?.addEventListener("scroll",fit);
+document.addEventListener("focusin",event=>{
+    if(event.target?.matches?.("input,textarea,[contenteditable]"))cancelViewportRelease();
+},true);
+document.addEventListener("focusout",event=>{
+    if(event.target?.matches?.("input,textarea,[contenteditable]"))reconcileReleasedViewport();
+},true);
+// DOM removal may not dispatch focusout consistently in WebKit.
+window.addEventListener("genycaster-editor-released",reconcileReleasedViewport);
+window.addEventListener("orientationchange",()=>{
+    cancelViewportRelease();fit();
+});
+window.addEventListener("pageshow",fit);
 fit();
 retry.addEventListener("click",()=>location.reload());
 async function enableOfflineCache() {

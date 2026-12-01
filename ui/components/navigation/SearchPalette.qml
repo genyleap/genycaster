@@ -10,6 +10,7 @@ Drawer {
 
     property Item blurSourceItem: null
     property bool compact: false
+    property bool closingBrowserEditor: false
     property var recentProfiles: []
     property var results: []
     property bool resultsBusy: false
@@ -165,6 +166,16 @@ Drawer {
         borderColor: Theme.dark ? Qt.rgba(1, 1, 1, 0.18) : Qt.rgba(0.08, 0.10, 0.15, 0.12)
     }
 
+    onAboutToShow: root.closingBrowserEditor = false
+    onAboutToHide: {
+        searchDebounce.stop()
+        if (Qt.platform.os === "wasm") {
+            // Release the DOM input before the closing animation changes
+            // its geometry. The editor timer must not remount it.
+            root.closingBrowserEditor = true
+            searchField.dismissSelectionActions()
+        } else if (root.compact) Qt.inputMethod.hide()
+    }
     onOpened: {
         searchField.text = ""
         root.suggestionsCleared()
@@ -172,6 +183,7 @@ Drawer {
     }
     onClosed: {
         searchDebounce.stop()
+        if (Qt.platform.os === "wasm") searchField.dismissSelectionActions()
         searchField.focus = false
         root.suggestionsCleared()
     }
@@ -266,8 +278,8 @@ Drawer {
             Layout.alignment: Qt.AlignTop
             implicitHeight: root.compact ? 54 : 62
             fillColor: Theme.editorSurface
-            borderWidth: searchField.activeFocus ? 2 : Theme.strokeHairline
-            borderColor: searchField.activeFocus ? Theme.focus : Theme.borderMuted
+            borderWidth: searchField.editingFocus ? 2 : Theme.strokeHairline
+            borderColor: searchField.editingFocus ? Theme.focus : Theme.borderMuted
             curveDepth: Theme.curveControl
 
             RowLayout {
@@ -279,12 +291,13 @@ Drawer {
 
                 Icon {
                     text: Theme.iconSearch
-                    color: searchField.activeFocus ? Theme.accent : Theme.textTertiary
+                    color: searchField.editingFocus ? Theme.accent : Theme.textTertiary
                     preferredSize: Theme.iconSizeLarge
                 }
 
                 DirectionAwareTextField {
                     id: searchField
+                    enabled: !root.closingBrowserEditor
                     Layout.fillWidth: true
                     background: null
                     font.pixelSize: Theme.typeBodySize

@@ -43,10 +43,12 @@
     function remove(field){
         fields.delete(field.token);
         field.input.style.pointerEvents='none';
-        if(document.activeElement===field.input)field.input.blur();
+        const wasFocused=document.activeElement===field.input;
+        if(wasFocused)field.input.blur();
         if(field.input instanceof HTMLInputElement||field.input instanceof HTMLTextAreaElement)field.input.value='';
         else field.input.textContent='';
         field.input.remove();
+        if(wasFocused)window.dispatchEvent(new Event('genycaster-editor-released'));
     }
     function paint(f){
         const active=document.activeElement===f.input;

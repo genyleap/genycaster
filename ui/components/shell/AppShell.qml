@@ -1315,7 +1315,7 @@ Item {
                                          || (feedbackDialog && feedbackDialog.opened)
                                          || (miniAppHost && miniAppHost.walletBrowserPickerActive)
                                          || (proWalletHost && proWalletHost.walletBrowserPickerActive)
-                                         || (searchPalette && searchPalette.opened)
+                                         || (searchPalette && searchPalette.visible)
                                          || (mobileCreateMenu && mobileCreateMenu.opened)
                                          || (contextDrawer && contextDrawer.opened)
                                          || (mediaGallery && mediaGallery.opened)

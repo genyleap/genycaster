@@ -79,7 +79,7 @@ test('iOS visual viewport panning keeps the Qt canvas above the keyboard',()=>{
   const context={
     window:{visualViewport:{height:420,pageTop:180,pageLeft:0},
       innerHeight:800,scrollY:0,scrollX:0},
-    screen:{style:{}},Math
+    screen:{style:{}},Math,canvasPointers:new Set(),canvasGestureSettle:0,viewportReleaseSettled:false
   };
   const fit=vm.runInNewContext('('+definition[0]+')',context);
   fit();
