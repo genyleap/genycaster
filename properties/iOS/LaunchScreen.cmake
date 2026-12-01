@@ -15,7 +15,9 @@ if(IOS AND _genyDefaultLaunchScreen AND CMAKE_GENERATOR MATCHES "^Ninja( Multi-C
     set(_launchSource "${CMAKE_CURRENT_LIST_DIR}/LaunchScreen.storyboard")
     set(_launchStage "${CMAKE_CURRENT_BINARY_DIR}/ios-launch-screen")
     set(_launchCompiled "${_launchStage}/LaunchScreen.storyboardc")
-    set(_launchStamp "${_launchStage}/complete")
+    # Track a real ibtool output, not a marker that may outlive the bundle.
+    set(_launchInfo "${_launchCompiled}/Info.plist")
+    set(_launchVerify "${CMAKE_CURRENT_LIST_DIR}/VerifyLaunchScreen.cmake")
     get_filename_component(_launchSdk "${CMAKE_OSX_SYSROOT}" NAME)
     string(TOLOWER "${_launchSdk}" _launchSdk)
     if(_launchSdk MATCHES "^iphonesimulator")
@@ -28,20 +30,20 @@ if(IOS AND _genyDefaultLaunchScreen AND CMAKE_GENERATOR MATCHES "^Ninja( Multi-C
         set(_launchMinimum 18.0)
     endif()
 
-    add_custom_command(OUTPUT "${_launchStamp}"
+    add_custom_command(OUTPUT "${_launchInfo}"
         COMMAND "${CMAKE_COMMAND}" -E rm -rf "${_launchStage}"
         COMMAND "${CMAKE_COMMAND}" -E make_directory "${_launchStage}"
         COMMAND xcrun --sdk "${_launchPlatform}" ibtool
             --minimum-deployment-target "${_launchMinimum}"
             --target-device iphone --target-device ipad
             --compile "${_launchCompiled}" "${_launchSource}"
-        COMMAND "${CMAKE_COMMAND}" -E touch "${_launchStamp}"
-        DEPENDS "${_launchSource}" "${CMAKE_CURRENT_LIST_FILE}"
+        COMMAND "${CMAKE_COMMAND}" "-DLAUNCH_COMPILED=${_launchCompiled}" -P "${_launchVerify}"
+        DEPENDS "${_launchSource}" "${CMAKE_CURRENT_LIST_FILE}" "${_launchVerify}"
         COMMENT "Compiling native Genycaster iOS launch storyboard"
         VERBATIM)
-    add_custom_target(genycaster_ios_launch_screen DEPENDS "${_launchStamp}")
+    add_custom_target(genycaster_ios_launch_screen DEPENDS "${_launchInfo}")
     add_dependencies(genycaster genycaster_ios_launch_screen)
-    set_property(TARGET genycaster APPEND PROPERTY LINK_DEPENDS "${_launchStamp}")
+    set_property(TARGET genycaster APPEND PROPERTY LINK_DEPENDS "${_launchInfo}")
     add_custom_command(TARGET genycaster POST_BUILD
         COMMAND "${CMAKE_COMMAND}" -E copy_directory "${_launchCompiled}"
             "$<TARGET_BUNDLE_DIR:genycaster>/LaunchScreen.storyboardc"
