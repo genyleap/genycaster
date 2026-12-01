@@ -59,6 +59,11 @@ jobs:
           python3 ci/verify_platform_package.py linux-deb dist/GenyCaster-v1.2.0-linux-x86_64.deb
           (cd dist && sha256sum *.AppImage *.deb *.zsync > SHA256SUMS)
       - name: Repeat unchanged clean-install qualification, no compilation
+        timeout-minutes: 17
+        env:
+          # The isolated container still has its own filesystem and no runner
+          # credentials; use the runner network to avoid Docker bridge faults.
+          GENYCASTER_SMOKE_DOCKER_NETWORK: host
         run: |
           bash ci/smoke_linux_install.sh dist/GenyCaster-v1.2.0-linux-x86_64.deb dist/GenyCaster-v1.2.0-linux-x86_64.AppImage
           (cd dist && sha256sum -c SHA256SUMS)

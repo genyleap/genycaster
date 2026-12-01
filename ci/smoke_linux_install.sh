@@ -35,32 +35,39 @@ esac
 docker run --rm --network "${GENYCASTER_SMOKE_DOCKER_NETWORK:-bridge}" \
   --mount "type=bind,src=$DIRECTORY,dst=/release,readonly" \
   --mount "type=bind,src=$CI_DIRECTORY,dst=/ci,readonly" \
+  --mount "type=bind,src=/etc/ssl/certs/ca-certificates.crt,dst=/run/genycaster-apt-ca.pem,readonly" \
   --mount "type=bind,src=$DIAGNOSTICS,dst=/diagnostics" \
   --env "GENYCASTER_DEB=$FILENAME" \
   --env "GENYCASTER_APPIMAGE=$APPIMAGE_FILE" \
   ubuntu:24.04 bash -euc '
     export DEBIAN_FRONTEND=noninteractive
-    # Bound transport retries and switch to another official Ubuntu archive
-    # only when the dependency download fails. APT signature verification
-    # remains enabled. Installation and the runtime checks are never skipped.
-    apt_options=(-o Acquire::Retries=2 -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20)
+    # Use the runner trust store for TLS bootstrap in minimal Ubuntu images.
+    # The package archive signatures are still checked by APT.
+    apt_options=(-o Acquire::Retries=1 -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15 -o Acquire::https::CaInfo=/run/genycaster-apt-ca.pem -o APT::Update::Error-Mode=any)
     dependencies=("/release/$GENYCASTER_DEB" xvfb xauth python3-pil libgl1-mesa-dri)
+    cp /etc/apt/sources.list.d/ubuntu.sources /tmp/genycaster-ubuntu.sources
+    mirrors=(default)
+    if [ "$(dpkg --print-architecture)" = amd64 ]; then mirrors=(azure default); fi
     downloaded=0
-    for mirror in default azure; do
+    for mirror in "${mirrors[@]}"; do
+      cp /tmp/genycaster-ubuntu.sources /etc/apt/sources.list.d/ubuntu.sources
+      sed -i "s|http://|https://|g" /etc/apt/sources.list.d/ubuntu.sources
       if [ "$mirror" = azure ]; then
-        # The x86 archive fallback must not rewrite ARM ports repositories.
-        [ "$(dpkg --print-architecture)" = amd64 ] || break
-        sed -i "s|http://archive.ubuntu.com/ubuntu|http://azure.archive.ubuntu.com/ubuntu|g; s|http://security.ubuntu.com/ubuntu|http://azure.archive.ubuntu.com/ubuntu|g" /etc/apt/sources.list.d/ubuntu.sources
+        sed -i "s|https://archive.ubuntu.com/ubuntu|https://azure.archive.ubuntu.com/ubuntu|g; s|https://security.ubuntu.com/ubuntu|https://azure.archive.ubuntu.com/ubuntu|g" /etc/apt/sources.list.d/ubuntu.sources
       fi
-      if apt-get "${apt_options[@]}" update -qq &&
-         apt-get "${apt_options[@]}" install --download-only -y -qq --no-install-recommends "${dependencies[@]}"; then
-        downloaded=1
-        break
+      echo "APT HTTPS mirror: $mirror — refreshing signed indexes"
+      if timeout --kill-after=5s 90s apt-get "${apt_options[@]}" update; then
+        echo "APT HTTPS mirror: $mirror — downloading dependencies"
+        if timeout --kill-after=5s 180s apt-get "${apt_options[@]}" install --download-only -y --no-install-recommends "${dependencies[@]}"; then
+          downloaded=1
+          break
+        fi
       fi
-      echo "Ubuntu mirror download failed: $mirror" >&2
+      echo "Ubuntu mirror download failed or timed out: $mirror" >&2
     done
     test "$downloaded" = 1
-    apt-get "${apt_options[@]}" install --no-download -y -qq --no-install-recommends "${dependencies[@]}" >/dev/null
+    echo "Dependency download complete; installing verified packages"
+    timeout --kill-after=5s 180s apt-get "${apt_options[@]}" install --no-download -y --no-install-recommends "${dependencies[@]}"
     test -x /opt/genycaster/AppRun
     # These libraries are system-managed, but the DEB MUST pull them in:
     # OpenGL/GLVND, ALSA and PulseAudio. A clean desktop install must not
