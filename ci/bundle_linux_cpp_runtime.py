@@ -34,6 +34,11 @@ if [ -z "${QT_QPA_PLATFORM:-}" ] && [ -n "${WAYLAND_DISPLAY:-}" ] &&
    [ ! -f "$appdir/usr/plugins/platforms/libqwayland-egl.so" ]; then
     export QT_QPA_PLATFORM=xcb
 fi
+# The receiver must own its own AppImage invocation, not the GUI mount.
+if [ "${1:-}" = "--desktop-session-receiver" ]; then
+    shift
+    exec "$appdir/usr/bin/GenycasterNotify" "$@"
+fi
 exec "$appdir/usr/bin/Genycaster" "$@"
 """.replace("{{EXISTING_LIBRARY_PATH}}", "$" + "{LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}")
 

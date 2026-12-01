@@ -20,7 +20,9 @@
 #endif
 
 namespace genycaster::push::session {
-#if defined(Q_OS_MACOS)
+#if defined(Q_OS_LINUX)
+inline constexpr int receiverRevision=12;
+#elif defined(Q_OS_MACOS)
 inline constexpr int receiverRevision=11;
 #else
 inline constexpr int receiverRevision=10;

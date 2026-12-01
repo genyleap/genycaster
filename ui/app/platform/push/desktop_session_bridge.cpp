@@ -42,6 +42,14 @@ bool startReceiver()
 {
 #if defined(Q_OS_MACOS)
     return QProcess::startDetached(helperPath(), {QStringLiteral("--desktop-session-receiver")});
+#elif defined(Q_OS_LINUX)
+    // A detached executable inside the GUI's AppImage mount can lose its
+    // runtime and plugins when the GUI exits. Re-enter the original image
+    // as an independent invocation so the receiver owns its own mount.
+    const auto image=qEnvironmentVariable("APPIMAGE");
+    if(QFileInfo(image).isAbsolute()&&QFileInfo(image).isExecutable())
+        return QProcess::startDetached(image,{QStringLiteral("--desktop-session-receiver")});
+    return QProcess::startDetached(helperPath(),{});
 #else
     return QProcess::startDetached(helperPath(), {});
 #endif

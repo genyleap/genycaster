@@ -24,8 +24,11 @@ def fixture_macos(app: Path) -> None:
     exe = contents / "MacOS/Genycaster"
     exe.parent.mkdir(parents=True)
     exe.write_bytes(b"\xcf\xfa\xed\xfe" + b"\x00" * 5000)
+    receiver = exe.with_name("GenycasterNotify")
+    receiver.write_bytes(exe.read_bytes())
+    receiver.chmod(0o755)
     (contents / "Info.plist").write_text("<plist/>")
-    for framework in ("QtCore", "QtGui", "QtQml", "QtQuick", "QtQuickControls2", "QtMultimedia"):
+    for framework in ("QtCore", "QtGui", "QtQml", "QtQuick", "QtQuickControls2", "QtMultimedia", "QtWidgets", "QtNetwork"):
         (contents / "Frameworks" / (framework + ".framework")).mkdir(parents=True)
     cocoa = contents / "PlugIns/platforms/libqcocoa.dylib"
     cocoa.parent.mkdir(parents=True)
