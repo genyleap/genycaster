@@ -73,3 +73,14 @@ test('macOS starts the receiver under the real bundle executable before GUI cons
     assert.match(bootstrap,/runDesktopSessionReceiver\(argc - 1, argv\)/);
     assert.match(read('properties/DesktopSessionPush.cmake'),/GENYCASTER_EMBEDDED_MAC_RECEIVER/);
 });
+
+test('startup motion is one readiness-gated cover, with native Android exit and reduced-motion support',()=>{
+    const main=read('ui/components/shell/Main.qml');
+    assert.match(main,/visible: rootWindow.startupPending \|\| opacity > 0/);
+    assert.match(main,/enabled: !rootWindow.startupPending && !startupSurface.visible/);
+    assert.match(main,/startupEntranceDuration: Theme.reduceMotion \? 0 : 300/);
+    assert.match(main,/startupExitDuration: Theme.reduceMotion \? 0 : 240/);
+    assert.match(main,/nativeStartup && Qt.platform.os !== "android"/);
+    assert.match(read('properties/Android/res/drawable-v31/geny_system_splash_mark.xml'),/<animated-vector/);
+    assert.match(read('ui/wasm/genycaster-shell.html'),/@keyframes boot-logo-enter/);
+});

@@ -1060,7 +1060,7 @@ function revealReady() {
     else {
         const retire=event=>{
             if(event && (event.target!==boot || event.propertyName!=="opacity"))return;
-            boot.removeEventListener("transitionend",retire);
+            boot.removeEventListener?.("transitionend",retire);
             boot.hidden=true;
         };
         boot.addEventListener("transitionend",retire);

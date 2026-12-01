@@ -116,7 +116,7 @@ ApplicationWindow {
         opacity: rootWindow.startupPending ? 1 : 0
         visible: rootWindow.startupPending || opacity > 0
         Behavior on opacity {
-            enabled: rootWindow.animateStartup && !rootWindow.startupPending
+            enabled: rootWindow.animateStartup && !Theme.reduceMotion
             NumberAnimation { duration: rootWindow.startupExitDuration; easing.type: Easing.OutCubic }
         }
         MouseArea { anchors.fill: parent; enabled: parent.visible }

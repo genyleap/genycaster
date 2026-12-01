@@ -3200,8 +3200,9 @@ GenyDrawer {
         modal: false
         closePolicy: Popup.NoAutoClose
         padding: 4
-        width: Math.min(420, Math.max(160, parent.width - 24),
-                        root.mentionEditor ? root.mentionEditor.width : 420)
+        readonly property real maxListHeight: Math.max(48, Math.min(288, parent ? parent.height - 32 : 288))
+        width: Math.min(420, Math.max(1, parent ? parent.width - 16 : 420),
+                        root.mentionEditor ? Math.max(160, root.mentionEditor.width) : 420)
         x: root.mentionEditor && parent ? Math.max(8, Math.min(parent.width - width - 8,
             root.mentionEditor.mapToItem(parent, root.mentionEditor.cursorRectangle.x, 0).x)) : 8
         y: {
@@ -3215,7 +3216,7 @@ GenyDrawer {
             return Math.max(8, Math.min(parent.height - height - 8, below))
         }
         height: Math.min(contentItem.implicitHeight + topPadding + bottomPadding,
-                         Math.max(64, parent.height - 16))
+                         Math.max(64, parent ? parent.height - 16 : 296))
         background: Rectangle {
             radius: 12
             color: Theme.surfaceRaised
@@ -3234,12 +3235,20 @@ GenyDrawer {
                         : qsTrId("genycaster.composer.mention_no_matches")
                 font.pixelSize: Theme.typeCaptionSize
             }
-            Repeater {
+            ListView {
+                id: nativeMentionList
+                width: parent.width
+                height: Math.min(contentHeight, mentionPopup.maxListHeight)
+                visible: count > 0
+                clip: true
+                boundsBehavior: Flickable.StopAtBounds
                 model: presentationBridge.mentionSuggestions
+                currentIndex: root.mentionIndex
+                onCurrentIndexChanged: if (currentIndex >= 0) positionViewAtIndex(currentIndex, ListView.Contain)
                 delegate: ItemDelegate {
                     required property var modelData
                     required property int index
-                    width: parent.width
+                    width: nativeMentionList.width
                     height: 48
                     hoverEnabled: true
                     highlighted: root.mentionIndex === index

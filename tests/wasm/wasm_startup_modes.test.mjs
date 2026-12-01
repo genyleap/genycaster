@@ -4,7 +4,7 @@ import vm from "node:vm";
 import {readFileSync} from "node:fs";
 
 const script=readFileSync(new URL("../../ui/wasm/genycaster-loader.js",import.meta.url),"utf8");
-function host({loaded=false,oldVersion="",version="aaaaaaaaaaaaaaaaaaaa",measured=false,withoutLength=false,studioTimed=false,authRestorePending=false,manualFrames=false}={}) {
+function host({loaded=false,oldVersion="",version="aaaaaaaaaaaaaaaaaaaa",measured=false,withoutLength=false,studioTimed=false,authRestorePending=false,manualFrames=false,reducedMotion=false}={}) {
     function element(tag="div") {
         const children=[];
         let text="";
@@ -29,7 +29,8 @@ function host({loaded=false,oldVersion="",version="aaaaaaaaaaaaaaaaaaaa",measure
         nodes.set(id,Object.assign(element(),{
             hidden:id==="genycaster-update-banner"||id==="genycaster-update-backdrop"||id==="genycaster-studio-intro",style:{},dataset:{},
             classList:{add:x=>classes.add(x),remove:x=>classes.delete(x),contains:x=>classes.has(x)},
-            handlers:{},addEventListener(type,handler){this.handlers[type]=handler;}
+            handlers:{},addEventListener(type,handler){this.handlers[type]=handler;},
+            removeEventListener(type,handler){if(this.handlers[type]===handler)delete this.handlers[type];}
         }));
     }
     const storage=new Map();
@@ -70,6 +71,7 @@ function host({loaded=false,oldVersion="",version="aaaaaaaaaaaaaaaaaaaa",measure
                         headers:{"Content-Type":"application/wasm"}
                     }),
             addEventListener(name,handler){listeners[name]=handler;},innerHeight:700,
+            matchMedia:query=>({matches:reducedMotion && query.includes("prefers-reduced-motion")}),
             setTimeout:(fn,delay)=>{
                 if(delay===2500)return 0;
                 if(studioTimed){timers.push({at:now+delay,fn});return timers.length;}
@@ -183,7 +185,7 @@ test("three intro phases: 2.7s studio, 5.5s partners, 2.6s Genycaster splash",()
     assert.equal(h.phase(),"ready","real Qt readiness is revealed after the splash");
     assert.equal(h.storage.get("genycaster.boot.loaded.v1"),"1");
 });
-test("returning visitors skip every intro timer and reveal immediately when ready",()=>{
+test("returning visitors skip intro holds and fade out on actual readiness",()=>{
     const h=host({loaded:true,oldVersion:"aaaaaaaaaaaaaaaaaaaa",studioTimed:true});
     const intro=h.nodes.get("genycaster-studio-intro");
     assert.equal(intro.hidden,true);
@@ -191,7 +193,11 @@ test("returning visitors skip every intro timer and reveal immediately when read
     assert.notEqual(h.phase(),"ready");
     h.qmlReady();
     assert.equal(h.phase(),"ready");
-    assert.equal(h.nodes.get("genycaster-boot").hidden,true);
+    const boot=h.nodes.get("genycaster-boot");
+    assert.equal(boot.hidden,false);
+    assert.equal(boot.classList.contains("finished"),true);
+    boot.handlers.transitionend({target:boot,propertyName:"opacity"});
+    assert.equal(boot.hidden,true);
     assert.equal(intro.hidden,true);
 });
 test("ready reveal waits for two separate animation frames",()=>{
@@ -213,6 +219,15 @@ test("a returning visitor with a new release sees real loading but never studio 
     h.qmlReady();
     assert.notEqual(h.phase(),"ready");
     h.authSettled();
+    assert.equal(h.phase(),"ready");
+    assert.equal(h.nodes.get("genycaster-boot").hidden,false);
+    h.advance(280);
+    assert.equal(h.nodes.get("genycaster-boot").hidden,true);
+});
+test("reduced motion skips the splash exit fade",()=>{
+    const h=host({loaded:true,oldVersion:"aaaaaaaaaaaaaaaaaaaa",studioTimed:true,reducedMotion:true});
+    h.config.qt.onLoaded();
+    h.qmlReady();
     assert.equal(h.phase(),"ready");
     assert.equal(h.nodes.get("genycaster-boot").hidden,true);
 });

@@ -47,3 +47,17 @@ test('browser and compact mention lookup reserve a rail; desktop uses the caret 
     assert.match(qml,/objectName: "composerBrowserMentionSuggestions"/);
     assert.match(qml,/currentMentionToken\(root.mentionDock\)/);
 });
+
+test('mention results retain canonical legacy FIDs for HyperSnap writers and reject native-only FIDs for legacy writers',()=>{
+    const binding=readFileSync(new URL("../../ui/app/runtime/bindings.cpp",import.meta.url),"utf8");
+    assert.match(binding,/!nativeAccount && fid >= \(1ULL << 32\)/);
+    assert.doesNotMatch(binding,/\(fid >= \(1ULL << 32\)\) != nativeAccount/);
+    assert.match(binding,/runtime->service->openSearch\(/);
+    assert.match(binding,/isCurrentMentionSearch\(generation\)/);
+    assert.match(binding,/notificationAccountEpoch\(\) == epoch/);
+    assert.match(qml,/resolveMentionByFid\(block, token.start, token.length,\s*String\(row.fidString\)/);
+    assert.match(qml,/mentionSearchFailed/);
+    assert.match(qml,/readonly property bool mentionDock: root.browserMentionDock \|\| root.compact/);
+    assert.match(qml,/if \(below \+ height <= parent.height - 8\) return below/);
+    assert.match(qml,/id: nativeMentionList/);
+});
