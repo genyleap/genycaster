@@ -103,16 +103,17 @@ test("platform-specific CMake and packaging stay isolated from the shared Qt pro
     // incident/dependency is an architecture regression, not a fix.
     for (const platform of ["Android", "iOS", "macOS", "WebAssembly", "Windows", "Linux"]) {
         const platformDir = resolve(root, "cmake/platform", platform);
-        assert.deepEqual(readdirSync(platformDir), ["configure.cmake"], platform);
+        assert.ok(readdirSync(platformDir).includes("configure.cmake"), platform);
+        assert.ok(read("properties/" + platform + "/Build.cmake").includes("_genyPhase"), platform);
     }
     for (const platform of ["Android", "iOS", "WebAssembly", "Windows", "Linux"]) {
-        assert.match(cmake, new RegExp("cmake/platform/" + platform + "/configure\\.cmake"));
+        assert.match(read("properties/" + platform + "/Build.cmake"), new RegExp("cmake/platform/" + platform + "/configure\\.cmake"));
     }
     assert.match(ui, /cmake\/platform\/macOS\/configure\.cmake/);
     assert.match(ui, /genycaster_macos_setup_browser\(\)/);
     assert.match(ui, /properties\/ConfigureTarget\.cmake/);
-    assert.match(cmake, /genycaster_android_setup_openssl\(\)/);
-    assert.match(cmake, /genycaster_android_setup_boost_headers\(\)/);
+    assert.match(read("properties/Android/Build.cmake"), /genycaster_android_setup_openssl\(\)/);
+    assert.match(read("properties/Android/Build.cmake"), /genycaster_android_setup_boost_headers\(\)/);
     assert.match(read("cmake/platform/Android/configure.cmake"), /genycaster_require_android_qt_tls/);
     assert.match(read("cmake/platform/WebAssembly/configure.cmake"), /genycaster_wasm_setup_boost_headers/);
 });

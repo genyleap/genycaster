@@ -17,8 +17,8 @@ const nativeDesktopExpr = extract(
 const widthExpr = extract("    width: ", "\n    height: ");
 const heightExpr = extract("    height: ", "\n    //");
 const nativeDesktop = new Function("Qt", "return (" + nativeDesktopExpr + ")");
-const initialWidth = new Function("nativeDesktop", "Screen", "Qt", "return (" + widthExpr + ")");
-const initialHeight = new Function("nativeDesktop", "Screen", "Qt", "return (" + heightExpr + ")");
+const initialWidth = new Function("nativeDesktop", "Screen", "nativeMobile", "return (" + widthExpr + ")");
+const initialHeight = new Function("nativeDesktop", "Screen", "nativeMobile", "return (" + heightExpr + ")");
 
 test("native Windows, macOS and Linux launch with desktop layout", () => {
     for (const os of ["windows", "osx", "linux"]) {
@@ -42,21 +42,26 @@ test("window fits the available desktop geometry without changing user resize", 
     assert.doesNotMatch(qml, /onWidthChanged\s*:|onHeightChanged\s*:/);
 });
 
-test("Android and browser keep their previous platform-controlled viewport", () => {
-    for (const os of ["android", "wasm"]) {
-        assert.equal(nativeDesktop({ platform: { os } }), false);
-        assert.equal(initialWidth(false, { desktopAvailableWidth: 1920 }, { platform: { os } }), 430);
-        assert.equal(initialHeight(false, { desktopAvailableHeight: 1080 }, { platform: { os } }), 860);
+test("Android and iOS use the real screen size while the browser keeps its initial viewport", () => {
+    const theme = readFileSync(new URL("../../ui/theme/Theme.qml", import.meta.url), "utf8");
+    const mobileExpr = theme.match(/readonly property bool nativeMobile: (.+)/)[1];
+    const nativeMobile = new Function("Qt", "return (" + mobileExpr + ")");
+    for (const os of ["android", "ios", "wasm"]) {
+        const Qt = { platform: { os } };
+        assert.equal(nativeDesktop(Qt), false);
+        const mobile = nativeMobile(Qt);
+        assert.equal(mobile, os !== "wasm");
+        assert.equal(initialWidth(false, { width: 412 }, mobile), mobile ? 412 : 430);
+        assert.equal(initialHeight(false, { height: 915 }, mobile), mobile ? 915 : 860);
     }
     assert.match(qml, /minimumWidth: nativeDesktop \? 360 : 0/);
     assert.match(qml, /minimumHeight: nativeDesktop \? 640 : 0/);
 });
 
 test("iOS expands the native scene without hiding system chrome", () => {
-    const Qt = { platform: { os: "ios" } };
     for (const [width, height] of [[402, 874], [820, 1180], [1180, 820]]) {
-        assert.equal(initialWidth(false, { width }, Qt), width);
-        assert.equal(initialHeight(false, { height }, Qt), height);
+        assert.equal(initialWidth(false, { width }, true), width);
+        assert.equal(initialHeight(false, { height }, true), height);
     }
     assert.match(qml, /visibility: Qt\.platform\.os === "ios" \? Window\.Maximized : Window\.AutomaticVisibility/);
     assert.doesNotMatch(qml, /onWidthChanged\s*:|onHeightChanged\s*:/);

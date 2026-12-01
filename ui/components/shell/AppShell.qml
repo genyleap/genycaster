@@ -848,8 +848,7 @@ Item {
     readonly property bool isReady: presentationBridge.architectureState.length > 0
     // Handsets retain the touch navigation hierarchy even in landscape.
     // iPad uses the actual Qt viewport, including split and floating windows.
-    readonly property bool phonePlatform: Qt.platform.os === "android"
-                                          || (Qt.platform.os === "ios" && (typeof nativeIosTablet === "undefined" || !nativeIosTablet))
+    readonly property bool phonePlatform: Theme.nativeHandset
     readonly property bool largeDesktop: !phonePlatform && width >= Theme.breakpointLargeDesktop
     readonly property bool desktop: !phonePlatform && width >= Theme.breakpointCompactDesktop
     readonly property bool compactDesktop: !phonePlatform && width >= Theme.breakpointNarrow

@@ -80,6 +80,8 @@ bool DesktopSessionBridge::available()
         &&QFileInfo(helperPath()).isExecutable()
 #if defined(Q_OS_LINUX)
         &&QDBusConnection::sessionBus().isConnected()
+#elif defined(Q_OS_MACOS)
+        &&QSystemTrayIcon::isSystemTrayAvailable()
 #else
         &&QSystemTrayIcon::isSystemTrayAvailable()&&QSystemTrayIcon::supportsMessages()
 #endif

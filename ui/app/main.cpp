@@ -287,12 +287,12 @@ void selectAndroidEmulatorRenderer()
 // while letting the platform close an active software keyboard first.
 class AndroidBackDispatcher final : public QObject {
 public:
-    AndroidBackDispatcher(QQuickWindow* window, QObject* shell)
-        : QObject{window}, m_window{window}, m_shell{shell} {}
+    explicit AndroidBackDispatcher(QQuickWindow* window)
+        : QObject{window}, m_window{window} {}
 
 protected:
     bool eventFilter(QObject* watched, QEvent* event) override {
-        if (watched != m_window || !m_shell ||
+        if (watched != m_window ||
             (event->type() != QEvent::KeyPress && event->type() != QEvent::KeyRelease))
             return false;
         const auto* key = static_cast<QKeyEvent*>(event);
@@ -308,8 +308,10 @@ protected:
         if (QGuiApplication::inputMethod()
             && QGuiApplication::inputMethod()->isVisible())
             return false;
+        auto* const shell = m_window->findChild<QObject*>(QStringLiteral("appShell"));
+        if (!shell) return false;
         QVariant handled{};
-        if (!QMetaObject::invokeMethod(m_shell.data(), "handlePlatformBack",
+        if (!QMetaObject::invokeMethod(shell, "handlePlatformBack",
                                        Q_RETURN_ARG(QVariant, handled)))
             return false;
         if (handled.toBool()) {
@@ -333,7 +335,6 @@ protected:
 
 private:
     QQuickWindow* m_window{};
-    QPointer<QObject> m_shell{};
     int m_consumedKey{0};
 };
 #endif
@@ -1750,6 +1751,8 @@ int main(int argc, char* argv[])
 #if defined(Q_OS_IOS)
     qInfo() << "Genycaster startup: controllers ready ms" << startupElapsedMs();
 #endif
+    engine.rootContext()->setContextProperty(QStringLiteral("synchronousShellDiagnostics"),
+        isSmokeTest || isVisualTest || isRuntimeSmokeTest);
     engine.loadFromModule(QStringLiteral("Farcaster.Client"), QStringLiteral("Main"));
     if (engine.rootObjects().isEmpty()) {
 #if defined(Q_OS_WASM)
@@ -1878,9 +1881,8 @@ int main(int argc, char* argv[])
             << mainWindow->rendererInterface()->graphicsApi();
 #endif
 #if defined(Q_OS_ANDROID)
-    if (auto* shell = mainWindow->findChild<QObject*>(QStringLiteral("appShell"))) {
-        mainWindow->installEventFilter(new AndroidBackDispatcher{mainWindow, shell});
-    }
+    // The native shell may still be incubating when Main is constructed.
+    mainWindow->installEventFilter(new AndroidBackDispatcher{mainWindow});
 #endif
 #if (defined(Q_OS_LINUX) && !defined(Q_OS_ANDROID) && defined(GENYCASTER_HAS_LINUX_MINIAPP_WIDGETS)) \
  || (defined(Q_OS_WIN) && defined(GENYCASTER_HAS_WINDOWS_MINIAPP_HOST))

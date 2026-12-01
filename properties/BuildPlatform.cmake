@@ -1,0 +1,48 @@
+# The root project owns composition order, not target implementation.
+# A macro keeps all option and dependency values in the caller's scope.
+macro(genycaster_platform phase)
+    set(_genyPhase "${phase}")
+    if(_genyPhase STREQUAL "TEST_DEFAULTS")
+        # Android APK builds should compile the product, not host/device test runners.
+        # Keep the flag opt-in on Android; explicit cache overrides are respected for
+        # developers intentionally cross-compiling device tests.
+        set(_farcasterBuildTestsDefault ON)
+        if(ANDROID OR IOS)
+            set(_farcasterBuildTestsDefault OFF)
+        endif()
+    endif()
+    if(_genyPhase STREQUAL "MINIAPP_DEFAULTS")
+        set(_farcasterMiniAppsDefault OFF)
+        if(FARCASTER_BUILD_UI AND (CMAKE_SYSTEM_NAME STREQUAL "Darwin" OR ANDROID OR IOS))
+            set(_farcasterMiniAppsDefault ON)
+        endif()
+    endif()
+    if(_genyPhase STREQUAL "VAULT_DEFAULTS")
+        set(_farcasterQtKeychainSignerVaultDefault OFF)
+        if(FARCASTER_ENABLE_PROTOCOL_SIGNING AND NOT APPLE)
+            # Non-Apple shipping builds use QtKeychain as the portable secure-secret
+            # boundary: Windows Credential Store, Linux Secret Service/KWallet, and
+            # Android Keystore. Apple keeps the direct Security.framework adapter.
+            set(_farcasterQtKeychainSignerVaultDefault ON)
+        endif()
+    endif()
+    if(_genyPhase STREQUAL "WALLET_POLICY")
+        if(FARCASTER_BUILD_UI AND (ANDROID OR IOS) AND FARCASTER_ENABLE_MINIAPPS)
+            set(FARCASTER_ENABLE_BROWSER_WALLET_BRIDGE ON CACHE BOOL "Mini App EIP-1193 transport" FORCE)
+        endif()
+    endif()
+    if(WIN32)
+        include("${CMAKE_SOURCE_DIR}/properties/Windows/Build.cmake")
+    elseif(IOS)
+        include("${CMAKE_SOURCE_DIR}/properties/iOS/Build.cmake")
+    elseif(ANDROID)
+        include("${CMAKE_SOURCE_DIR}/properties/Android/Build.cmake")
+    elseif(EMSCRIPTEN)
+        include("${CMAKE_SOURCE_DIR}/properties/WebAssembly/Build.cmake")
+    elseif(APPLE)
+        include("${CMAKE_SOURCE_DIR}/properties/macOS/Build.cmake")
+    elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        include("${CMAKE_SOURCE_DIR}/properties/Linux/Build.cmake")
+    endif()
+    unset(_genyPhase)
+endmacro()

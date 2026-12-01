@@ -4,6 +4,9 @@ import QtCore
 
 QtObject {
     id: theme
+    readonly property bool nativeMobile: Qt.platform.os === "android" || Qt.platform.os === "ios"
+    readonly property bool nativeHandset: nativeMobile
+        && (Qt.platform.os !== "ios" || typeof nativeIosTablet === "undefined" || !nativeIosTablet)
     // Palette changes are one atomic UI operation, not hundreds of independent
     // surface color animations competing with a frozen backdrop snapshot.
     property bool paletteSwitchInProgress: false

@@ -41,3 +41,13 @@ manifest is deployed with the **same** public filename,
 Do not copy GenyConnect's VPN permissions, background services or old Apple
 deployment keys into GenyCaster. Package properties follow GenyCaster's actual
 capabilities and current Qt target contracts.
+
+## Build policy ownership
+
+The root CMake project calls the phase dispatcher in `BuildPlatform.cmake`.
+Each target owns its build policy in `<platform>/Build.cmake`; the existing
+toolchain implementations in `cmake/platform/` remain the source of truth
+for low-level compiler/SDK probes. `PreProject.cmake` dispatches early
+generator and local-device selection before CMake chooses a toolchain.
+Packaging is still selected through `ConfigureTarget.cmake`.
+Do not add target-specific dependency or generator checks to the root file.

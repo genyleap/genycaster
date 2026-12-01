@@ -363,10 +363,11 @@ def main() -> None:
     assert "name: iOS arm64 unsigned device app" in workflow
     # Apple module builds must retain C++26 and use a module-aware generator.
     root_cmake = Path("CMakeLists.txt").read_text(encoding="utf-8")
-    assert root_cmake.index('if(CMAKE_GENERATOR STREQUAL "Xcode")') < root_cmake.index("project(Genycaster")
+    assert root_cmake.index("include(properties/PreProject.cmake)") < root_cmake.index("project(Genycaster")
+    assert 'if(CMAKE_GENERATOR STREQUAL "Xcode")' in Path("properties/macOS/Generator.cmake").read_text()
     assert "set(CMAKE_CXX_STANDARD 26)" in root_cmake
     assert "set(CMAKE_CXX_SCAN_FOR_MODULES ON)" in root_cmake
-    assert "genycaster_ios_validate_crypto()" in root_cmake
+    assert "genycaster_ios_validate_crypto()" in Path("properties/iOS/Build.cmake").read_text()
     presets = json.loads(Path("CMakePresets.json").read_text(encoding="utf-8"))
     configure = {preset["name"]: preset for preset in presets["configurePresets"]}
     builds = {preset["name"]: preset for preset in presets["buildPresets"]}
@@ -401,8 +402,8 @@ def main() -> None:
     assert 'Qt6MultimediaConfig.cmake' in local_toolchain
     assert 'set(CMAKE_SYSTEM_NAME iOS' in local_toolchain
     assert 'set(Qt6_DIR' in local_toolchain
-    assert root_cmake.index('if(GENYCASTER_LOCAL_IOS_DEVICE)') < root_cmake.index('project(Genycaster')
-    assert 'select-local-device.cmake' in root_cmake
+    assert 'if(GENYCASTER_LOCAL_IOS_DEVICE)' in Path('properties/iOS/PreProject.cmake').read_text()
+    assert 'select-local-device.cmake' in Path('properties/iOS/PreProject.cmake').read_text()
     assert 'CACHE STRING "Target Qt prefix" FORCE' in local_toolchain
     assert 'CACHE FILEPATH "Target Qt qmake" FORCE' in local_toolchain
     for name in ("ios-device", "ios-simulator"):
@@ -415,7 +416,7 @@ def main() -> None:
     assert "EXPECTED_HASH" in ios_platform and "TLS_VERIFY ON" in ios_platform
     assert "SDKROOT=" in ios_platform and "-isysroot" in ios_platform
     assert "add_library(OpenSSL::Crypto STATIC IMPORTED GLOBAL)" in ios_platform
-    assert "genycaster_ios_setup_boost_headers()" in root_cmake
+    assert "genycaster_ios_setup_boost_headers()" in Path("properties/iOS/Build.cmake").read_text()
     ios_package = Path("properties/iOS/Configure.cmake").read_text(encoding="utf-8")
     assert 'include("${CMAKE_CURRENT_LIST_DIR}/FFmpeg.cmake")' in ios_package
     assert 'include("${CMAKE_CURRENT_LIST_DIR}/AppIcon.cmake")' in ios_package
@@ -519,7 +520,7 @@ def main() -> None:
     android_options = Path("cmake/platform/Android/configure.cmake").read_text(encoding="utf-8")
     assert "add_link_options(" in android_options
     assert "max-page-size=16384" in android_options
-    assert "genycaster_android_apply_toolchain_options()" in Path("CMakeLists.txt").read_text(encoding="utf-8")
+    assert "genycaster_android_apply_toolchain_options()" in Path("properties/Android/Build.cmake").read_text(encoding="utf-8")
     assert "$ANDROID_HOME/build-tools/35.0.0/apksigner" in workflow
     assert "genycaster-ci-test-signed.apk" in workflow
     assert '"$signer" verify --verbose --print-certs "$selected"' in workflow

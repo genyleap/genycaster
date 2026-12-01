@@ -354,7 +354,7 @@ GenyDrawer {
     // Resolve the overlay from the stable host, never from this popup:
     // Popup.Overlay.overlay depends on its own parent/window association.
     readonly property Item composerOverlayHost: root.hostItem ? root.hostItem.Overlay.overlay : null
-    parent: (root.compact || Qt.platform.os === "ios") && root.composerOverlayHost
+    parent: (root.compact || Theme.nativeMobile) && root.composerOverlayHost
             ? root.composerOverlayHost : root.hostItem
     topPadding: root.compact ? root.topSafeInset : sheetTopInset
     bottomPadding: root.compact ? Math.max(root.bottomSafeInset, root.keyboardBottomInset)
@@ -806,6 +806,7 @@ GenyDrawer {
     }
 
     function publishCurrent() {
+        if (!root.opened || root.closingBrowserEditors) return
         root.synchronizeEditorState()
         if (!root.withinAccountCharacterLimit || !root.hasPublishableContent()
                 || root.attachedMediaCount > root.maxMediaUploads
@@ -854,11 +855,13 @@ GenyDrawer {
         interval: 80
         repeat: false
         onTriggered: {
-            if (!root.opened || !root.compact || root.editorMode !== "visual" || Qt.platform.os === "wasm") return
-            if (!mobilePlainEditor.editingFocus) {
-                if (Qt.platform.os === "wasm") mobilePlainEditor.requestSystemEditor()
-                else mobilePlainEditor.focusEditing()
+            if (!root.opened || root.editorMode !== "visual" || Qt.platform.os === "wasm") return
+            if (!root.compact) {
+                if (!visualEditor.focusFirstEditor() && ++root.initialFocusAttempts < 8)
+                    initialComposerFocus.restart()
+                return
             }
+            if (!mobilePlainEditor.editingFocus) mobilePlainEditor.focusEditing()
             root.ensureEditorVisible(mobilePlainEditor)
             if (!mobilePlainEditor.editingFocus && ++root.initialFocusAttempts < 3)
                 initialComposerFocus.restart()
@@ -971,11 +974,10 @@ GenyDrawer {
             richComposer.insertCastReference(String(root.quotedCast.castId || ""),
                                              Number(root.quotedCast.authorFid || 0))
         }
-        if (root.compact) {
+        if (root.compact)
             mobilePlainEditor.text = root.mobileDocumentText()
-            if (root.initialAction !== "media" && Qt.platform.os !== "wasm")
-                initialComposerFocus.restart()
-        }
+        if (root.initialAction !== "media" && Qt.platform.os !== "wasm")
+            initialComposerFocus.restart()
         // Opening an ordinary Cast pulls the latest account draft immediately.
         // A reply, quote or handoff stays isolated; the native adapter refuses
         // to replace text once the user begins editing this opening.
@@ -1157,6 +1159,8 @@ GenyDrawer {
                     prominent: true
                     compact: true
                     text: qsTrId("genycaster.pro.publish_thread")
+                    focusPolicy: Qt.NoFocus
+                    shortcut: ""
                     onClicked: {
                         if (!root.pendingPublicationCasts.length
                                 || presentationBridge.writeBusy
@@ -1902,8 +1906,6 @@ GenyDrawer {
             else root.close()
         }
     }
-    Shortcut { sequence: "Ctrl+Return"; enabled: root.opened && !emojiPicker.opened && !stickerPicker.opened; onActivated: root.publishCurrent() }
-    Shortcut { sequence: "Meta+Return"; enabled: root.opened && !emojiPicker.opened && !stickerPicker.opened; onActivated: root.publishCurrent() }
     Shortcut { sequences: [StandardKey.Undo]; enabled: root.opened && !emojiPicker.opened && !stickerPicker.opened && richComposer.canUndo; onActivated: richComposer.undo() }
     Shortcut { sequences: [StandardKey.Redo]; enabled: root.opened && !emojiPicker.opened && !stickerPicker.opened && richComposer.canRedo; onActivated: richComposer.redo() }
     Shortcut { sequence: "Ctrl+K"; enabled: root.opened && !emojiPicker.opened && !stickerPicker.opened; onActivated: root.openLinkFromSelection() }
@@ -1972,6 +1974,8 @@ GenyDrawer {
                     enabled: !presentationBridge.writeBusy && !mediaUpload.busy
                              && root.statsImageFileUrl.length === 0
                              && root.withinAccountCharacterLimit && root.hasPublishableContent()
+                    focusPolicy: Qt.NoFocus
+                    shortcut: ""
                     onClicked: root.publishCurrent()
                 }
             }
@@ -2027,6 +2031,8 @@ GenyDrawer {
                     enabled: !presentationBridge.writeBusy && !mediaUpload.busy
                              && root.statsImageFileUrl.length === 0
                              && root.withinAccountCharacterLimit && root.hasPublishableContent()
+                    focusPolicy: Qt.NoFocus
+                    shortcut: ""
                     onClicked: root.publishCurrent()
                 }
             }

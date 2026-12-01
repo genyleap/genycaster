@@ -14,8 +14,7 @@ Popup {
     property bool fullScreen: false
     // Native handset dialogs arrive from the bottom; desktop dialogs keep
     // their centered fade unless a caller explicitly requests sheet motion.
-    property bool slideFromBottom: Qt.platform.os === "android"
-        || (Qt.platform.os === "ios" && (typeof nativeIosTablet === "undefined" || !nativeIosTablet))
+    property bool slideFromBottom: Theme.nativeHandset
     readonly property real hiddenSheetY: parent ? Math.max(parent.height, y + height) : y + height
 
     modal: true

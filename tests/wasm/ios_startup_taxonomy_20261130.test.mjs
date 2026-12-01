@@ -2,9 +2,10 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 const read = p => readFileSync(new URL("../../"+p, import.meta.url),"utf8");
-test("iOS startup retains the same branded asset until shell incubation completes",()=>{
+test("native startup retains the branded asset until shell incubation completes",()=>{
     const qml=read("ui/components/shell/Main.qml");
-    assert.match(qml,/asynchronous: Qt.platform.os === "ios"/);
+    assert.match(qml,/asynchronous: rootWindow.nativeStartup/);
+    assert.match(qml,/nativeStartup: nativeDesktop \|\| nativeMobile/);
     assert.match(qml,/visible: status === Loader.Ready/);
     assert.match(qml,/shellLoader.status !== Loader.Ready/);
     assert.match(qml,/!presentationBridge.authenticationStateObserved/);
@@ -69,7 +70,7 @@ test("indexed short cast resolver has hash and author fallbacks and validates co
 
 test("native handset modal uses shared bottom entrance including composer confirmations",()=>{
     const modal=read("ui/components/controls/GenyModal.qml");
-    assert.match(modal,/property bool slideFromBottom: Qt.platform.os === "android"/);
+    assert.match(modal,/property bool slideFromBottom: Theme.nativeHandset/);
     assert.match(modal,/from: control.slideFromBottom \? control.hiddenSheetY : control.y/);
     assert.match(modal,/duration: control.slideFromBottom && !Theme.reduceMotion/);
     const qml=read("ui/components/composer/ComposerDrawer.qml");

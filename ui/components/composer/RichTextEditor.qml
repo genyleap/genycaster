@@ -62,6 +62,18 @@ Item {
         return html.replace(/ $/, "&nbsp;")
     }
 
+    function focusFirstEditor() {
+        if (root.activeEditor && root.activeEditor.editingFocus) return true
+        for (let i = 0; i < Math.min(list.count, 12); ++i) {
+            const delegate = list.itemAtIndex(i)
+            const editor = delegate && delegate.item && delegate.item.textInput
+            if (editor && editor.visible && editor.enabled) {
+                editor.focusEditing()
+                return editor.editingFocus
+            }
+        }
+        return false
+    }
     function insertTextAtCursor(value) {
         if (root.activeEditor === null || root.activeBlockIndex < 0 || !value || value.length === 0)
             return false
@@ -449,6 +461,7 @@ Item {
         id: textEditorComponent
         Superellipse {
             id: blockSurface
+            property alias textInput: editor
             // One editable text block fills the available composer work
             // area. Previously it was 86px high inside a 320px outer card,
             // leaving a nested tiny input and a large inaccessible blank area.

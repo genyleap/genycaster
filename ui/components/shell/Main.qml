@@ -11,6 +11,7 @@ ApplicationWindow {
     // launch as a desktop application, not with the phone-sized 430x860
     // canvas. Size only the initial window; normal user resize breaks the
     // bindings and is never overridden by a resize handler or timer.
+    readonly property bool nativeMobile: Theme.nativeMobile
     readonly property bool nativeDesktop: Qt.platform.os === "windows"
                                           || Qt.platform.os === "osx"
                                           || Qt.platform.os === "linux"
@@ -20,11 +21,11 @@ ApplicationWindow {
     width: nativeDesktop
            ? Math.min(1560, Screen.desktopAvailableWidth > 0
                       ? Math.max(360, Screen.desktopAvailableWidth - 48) : 1560)
-           : Qt.platform.os === "ios" ? Screen.width : 430
+           : nativeMobile ? Screen.width : 430
     height: nativeDesktop
             ? Math.min(940, Screen.desktopAvailableHeight > 0
                        ? Math.max(640, Screen.desktopAvailableHeight - 48) : 940)
-            : Qt.platform.os === "ios" ? Screen.height : 860
+            : nativeMobile ? Screen.height : 860
     // Only resizable desktop windows have a minimum size. A gesture bar or
     // software keyboard can reduce mobile and browser viewports below 640dp.
     minimumWidth: nativeDesktop ? 360 : 0
@@ -65,7 +66,7 @@ ApplicationWindow {
 
     // The shell tree can exist before the local account/Setup decision is
     // known. Keep the startup surface until both are actually presentable.
-    readonly property bool nativeStartup: Qt.platform.os === "ios"
+    readonly property bool nativeStartup: nativeDesktop || nativeMobile
     readonly property bool startupPending: nativeStartup
         && (!shellLoader || shellLoader.status !== Loader.Ready
             || !presentationBridge.authenticationStateObserved)
@@ -79,19 +80,20 @@ ApplicationWindow {
         }
     }
 
-    // On iOS, incubate the large shell in event-loop slices. A lightweight
-    // first frame uses the same mark as UIKit rather than a blank window.
-    // Other platforms retain synchronous shell construction.
+    // Every native target presents the lightweight branded surface while
+    // the shell and local account state settle. Diagnostics deliberately
+    // construct synchronously because they inspect the initial object tree.
     Loader {
         id: shellLoader
         anchors.fill: parent
-        asynchronous: Qt.platform.os === "ios"
+        asynchronous: rootWindow.nativeStartup && (typeof synchronousShellDiagnostics === "undefined" || !synchronousShellDiagnostics)
         visible: status === Loader.Ready
+        enabled: !rootWindow.startupPending
         sourceComponent: Component {
             AppShell { }
         }
         onLoaded: {
-            if (Qt.platform.os === "ios")
+            if (rootWindow.nativeStartup)
                 console.info("Genycaster startup: shell ready")
         }
         onStatusChanged: {
@@ -103,7 +105,9 @@ ApplicationWindow {
     Rectangle {
         anchors.fill: parent
         z: 10001
+        objectName: "nativeStartupSurface"
         visible: rootWindow.startupPending
+        MouseArea { anchors.fill: parent; enabled: parent.visible }
         color: Theme.background
         Image {
             anchors.centerIn: parent

@@ -1,20 +1,6 @@
 cmake_minimum_required(VERSION 3.30)
 
-# The named C++ module graph requires a module-aware CMake generator.
-# Reject Xcode before Qt dependency probes obscure the underlying failure.
-if(CMAKE_GENERATOR STREQUAL "Xcode")
-    message(FATAL_ERROR
-        "Genycaster requires C++26 named modules; the CMake Xcode generator "
-        "cannot build their dependency graph. Use Ninja with LLVM Clang. "
-        "For Apple targets, see the apple presets and docs/10-build-deployment-profiles.md. "
-        "Use a fresh build directory when changing generators.")
-endif()
-
-# Explicit target selection for a Qt Creator custom device kit.
-option(GENYCASTER_LOCAL_IOS_DEVICE "Resolve the local physical iOS SDK before project()" OFF)
-if(GENYCASTER_LOCAL_IOS_DEVICE)
-    include("${CMAKE_CURRENT_LIST_DIR}/cmake/platform/iOS/select-local-device.cmake")
-endif()
+include(properties/PreProject.cmake)
 
 project(Genycaster
     VERSION 1.1.0
@@ -49,17 +35,8 @@ if(NOT EXISTS "${GENYCASTER_RELEASE_NOTES_FILE}"
     message(FATAL_ERROR "Missing release notes JSON or generated GitHub Markdown for ${GENYCASTER_RELEASE_TAG}")
 endif()
 
-# Platform-specific compiler, SDK and sandbox setup lives with that platform.
-# Shared product configuration remains independent of the deployment target.
-if(WIN32)
-    include("${CMAKE_SOURCE_DIR}/cmake/platform/Windows/configure.cmake")
-elseif(IOS)
-    include("${CMAKE_SOURCE_DIR}/cmake/platform/iOS/configure.cmake")
-elseif(ANDROID)
-    include("${CMAKE_SOURCE_DIR}/cmake/platform/Android/configure.cmake")
-elseif(EMSCRIPTEN)
-    include("${CMAKE_SOURCE_DIR}/cmake/platform/WebAssembly/configure.cmake")
-endif()
+include(properties/BuildPlatform.cmake)
+genycaster_platform(TOOLCHAIN)
 
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
 include(AimcppProjectChecks)
@@ -67,28 +44,15 @@ include(ProjectWarnings)
 include(ArchitectureGuards)
 include(Sanitizers)
 
-# Android APK builds should compile the product, not host/device test runners.
-# Keep the flag opt-in on Android; explicit cache overrides are respected for
-# developers intentionally cross-compiling device tests.
-set(_farcasterBuildTestsDefault ON)
-if(ANDROID OR IOS)
-    set(_farcasterBuildTestsDefault OFF)
-endif()
+genycaster_platform(TEST_DEFAULTS)
 option(FARCASTER_BUILD_TESTS "Build unit, contract, integration and architecture tests"
     ${_farcasterBuildTestsDefault})
 unset(_farcasterBuildTestsDefault)
-
-if(ANDROID)
-    genycaster_android_apply_test_policy()
-endif()
+genycaster_platform(TEST_POLICY)
 
 option(FARCASTER_BUILD_UI "Build the Qt Quick presentation shell" ON)
 
-# Linux-specific relocation and packaging policies belong to the Linux
-# build configuration, not to the shared project defaults.
-if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND FARCASTER_BUILD_UI)
-    include("${CMAKE_SOURCE_DIR}/cmake/platform/Linux/configure.cmake")
-endif()
+genycaster_platform(BUILD_POLICY)
 
 set(_genycasterPublicDataDefault OFF)
 if(FARCASTER_BUILD_UI)
@@ -237,35 +201,14 @@ set(GENYCASTER_DEFAULT_PUBLIC_BASE_URL "" CACHE STRING
 option(FARCASTER_ENABLE_SOCIAL "Enable social product composition" ON)
 option(FARCASTER_ENABLE_FEED "Enable feed product composition" ON)
 option(FARCASTER_ENABLE_CHANNELS "Enable channels product composition" OFF)
-set(_farcasterMiniAppsDefault OFF)
-if(FARCASTER_BUILD_UI AND (CMAKE_SYSTEM_NAME STREQUAL "Darwin" OR ANDROID OR IOS))
-    set(_farcasterMiniAppsDefault ON)
-endif()
+genycaster_platform(MINIAPP_DEFAULTS)
 option(FARCASTER_ENABLE_MINIAPPS "Enable Mini Apps product composition" ${_farcasterMiniAppsDefault})
 unset(_farcasterMiniAppsDefault)
 option(FARCASTER_ENABLE_CHAT "Enable chat product composition" OFF)
 option(FARCASTER_ENABLE_SEARCH "Enable search product composition" OFF)
 option(FARCASTER_ENABLE_NOTIFICATIONS "Enable notifications product composition" ON)
 option(FARCASTER_ENABLE_WALLET "Enable wallet product composition" OFF)
-# Full native mobile SDK is the product default. Migrate old public-only
-# developer caches so neither local nor release builds silently omit it.
-if(ANDROID)
-    set(GENYCASTER_ANDROID_MINIAPP_SCOPE "native-sdk" CACHE STRING
-        "Android Mini App host: native-sdk or public-only")
-    set_property(CACHE GENYCASTER_ANDROID_MINIAPP_SCOPE PROPERTY STRINGS native-sdk public-only)
-    if(GENYCASTER_ANDROID_MINIAPP_SCOPE STREQUAL "native-sdk")
-        set(FARCASTER_ENABLE_MINIAPPS ON CACHE BOOL "Native Android SDK host" FORCE)
-    elseif(GENYCASTER_ANDROID_MINIAPP_SCOPE STREQUAL "public-only")
-        # Legacy cache migration: the product now requires native SDK.
-        message(STATUS "Migrating Android Mini App public-only configuration to native SDK")
-        set(GENYCASTER_ANDROID_MINIAPP_SCOPE "native-sdk" CACHE STRING "Android Mini App host" FORCE)
-        set(FARCASTER_ENABLE_MINIAPPS ON CACHE BOOL "Native Android SDK host" FORCE)
-    else()
-        message(FATAL_ERROR "Unknown Android Mini App scope")
-    endif()
-elseif(IOS)
-    set(FARCASTER_ENABLE_MINIAPPS ON CACHE BOOL "Native iOS SDK host" FORCE)
-endif()
+genycaster_platform(MINIAPP_POLICY)
 option(FARCASTER_ENABLE_DERIVED_CAST_VIEWS
     "Enable optional public view-count analytics in the Qt client" ON)
 
@@ -320,13 +263,7 @@ option(
 )
 unset(_farcasterProtocolSigningDefault)
 
-set(_farcasterQtKeychainSignerVaultDefault OFF)
-if(FARCASTER_ENABLE_PROTOCOL_SIGNING AND NOT APPLE)
-    # Non-Apple shipping builds use QtKeychain as the portable secure-secret
-    # boundary: Windows Credential Store, Linux Secret Service/KWallet, and
-    # Android Keystore. Apple keeps the direct Security.framework adapter.
-    set(_farcasterQtKeychainSignerVaultDefault ON)
-endif()
+genycaster_platform(VAULT_DEFAULTS)
 option(
     FARCASTER_ENABLE_QTKEYCHAIN_SIGNER_VAULT
     "Enable the QtKeychain-backed secure signer vault on non-Apple platforms"
@@ -398,9 +335,7 @@ option(
     ${_farcasterMiniAppWalletBridgeDefault}
 )
 unset(_farcasterMiniAppWalletBridgeDefault)
-if(FARCASTER_BUILD_UI AND (ANDROID OR IOS) AND FARCASTER_ENABLE_MINIAPPS)
-    set(FARCASTER_ENABLE_BROWSER_WALLET_BRIDGE ON CACHE BOOL "Mini App EIP-1193 transport" FORCE)
-endif()
+genycaster_platform(WALLET_POLICY)
 
 set(_farcasterSignerAttestationProviderDefault OFF)
 if(FARCASTER_BUILD_UI AND FARCASTER_ENABLE_PROTOCOL_SIGNING)
@@ -440,48 +375,27 @@ set(CMAKE_CXX_EXTENSIONS ON)
 set(CMAKE_CXX_SCAN_FOR_MODULES ON)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
-if(ANDROID)
-    genycaster_android_apply_toolchain_options()
-elseif(IOS)
-    if(FARCASTER_ENABLE_PROTOCOL_SIGNING OR FARCASTER_ENABLE_COMPATIBILITY_PROVIDERS
-       OR FARCASTER_ENABLE_BROWSER_WALLET_AUTHORIZER OR FARCASTER_ENABLE_BROWSER_WALLET_BRIDGE)
-        genycaster_ios_validate_crypto()
-    endif()
-    if(FARCASTER_BUILD_UI)
-        genycaster_ios_setup_boost_headers()
-    endif()
-endif()
+genycaster_platform(COMPILER_OPTIONS)
 
 include(CTest)
 
 if(FARCASTER_BUILD_UI)
     find_package(Qt6 6.12 REQUIRED COMPONENTS Quick Qml QuickControls2 Network Multimedia Concurrent LinguistTools)
-    if(ANDROID)
-        # The app can compile while Qt for Android was built with SSL disabled,
-        # but every HTTPS provider will then fail at runtime. Reject that SDK
-        # before building an APK that deceptively appears ready to connect.
-        # Defined by the Android platform configure.cmake
-        genycaster_require_android_qt_tls("${Qt6Network_INCLUDE_DIRS}")
-    endif()
+    genycaster_platform(QT_VALIDATION)
     set(QT_QML_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/qml")
 
     if(QT_KNOWN_POLICY_QTP0004)
         qt_policy(SET QTP0004 NEW)
     endif()
     if(QT_KNOWN_POLICY_QTP0002)
-        # Required for generator expressions in QT_ANDROID_EXTRA_LIBS.
+        # Preserve generator expressions in target deployment properties.
         qt_policy(SET QTP0002 NEW)
     endif()
 
     qt_standard_project_setup(REQUIRES 6.12)
 endif()
 
-# Prepare Android-only target dependencies before provider subdirectories.
-# Neither Boost nor OpenSSL may link host (macOS/Homebrew) binaries into APKs.
-if(ANDROID AND FARCASTER_BUILD_UI)
-    genycaster_android_setup_openssl()
-    genycaster_android_setup_boost_headers()
-endif()
+genycaster_platform(DEPENDENCIES)
 
 add_subdirectory(src/foundation)
 add_subdirectory(src/domain)
@@ -543,17 +457,7 @@ endif()
 if(FARCASTER_BUILD_TESTS AND BUILD_TESTING)
     add_subdirectory(tests)
 
-    if(APPLE)
-        find_package(Python3 REQUIRED COMPONENTS Interpreter)
-        add_test(
-            NAME macos_sdk_include_guard
-            COMMAND
-                "${Python3_EXECUTABLE}"
-                "${CMAKE_SOURCE_DIR}/ci/check_macos_sdk_includes.py"
-                "${CMAKE_BINARY_DIR}/compile_commands.json"
-        )
-        set_tests_properties(macos_sdk_include_guard PROPERTIES LABELS "architecture;macos")
-    endif()
+    genycaster_platform(TESTS)
 endif()
 
 farcaster_register_architecture_guard()
