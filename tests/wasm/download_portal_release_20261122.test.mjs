@@ -16,12 +16,13 @@ const releases = {
   android:{arm64:'android-arm64-v8a.apk'}
 };
 const manifest = () => ({
-  schema:1,
+  schema:1,release:{version:"1.2.0",publishedAt:"2026-12-01T13:49:50Z"},
   platforms:Object.fromEntries(Object.entries(releases).map(([os,arches])=>
     [os,Object.fromEntries(Object.entries(arches).map(([arch,suffix])=>[arch,{
-      sha256:'a'.repeat(64),version:'1.2.0',
+      sha256:'a'.repeat(64),version:'1.2.0',size:120000000,
       url:github+'GenyCaster-v1.2.0-'+suffix,
-      ...(os==='macos'?{distribution:'ad-hoc-unnotarized'}:{})
+      ...(os==='macos'?{distribution:'ad-hoc-unnotarized'}:{}),
+      ...(os==='linux'?{deb:{url:github+'GenyCaster-v1.2.0-'+suffix.replace('.AppImage','.deb'),sha256:'b'.repeat(64),size:100000000}}:{})
     }]))]))
 });
 
@@ -44,7 +45,7 @@ class Element {
 
 function harness({os='Windows NT 10.0',data=manifest(),fail=false,withShapes=false,route=null}={}) {
   const ids = Object.fromEntries([
-    'selected-name','selected-icon','selected-description','selected-version','release-number','file-name','file-hash',
+    'selected-name','selected-icon','selected-description','selected-version','release-number','file-name','file-hash','file-size','release-date',
     'detected','detected-text','arch-block','architectures','arch-tip',
     'platform-list','release-bullet','release-label','format-text','arch-text',
     'download-primary','primary-text','download-pending','alternatives','trust-notice','trust-text'
@@ -109,9 +110,9 @@ test('dedicated canonical page is compact, English-only, and uses native geometr
   assert.ok(css.includes('.platform[aria-pressed="true"] .platform-symbol {background-color:var(--accent)'));
   assert.ok(!html.includes('<img src="/assets/platforms/'));
   assert.ok(script.includes('$("selected-icon").dataset.platform = platform'));
-  assert.match(html,/src="\/download\/download\.js\?v=8"/);
+  assert.match(html,/src="\/download\/download\.js\?v=9"/);
   assert.match(script,/history\.replaceState\(history\.state/);
-  assert.match(html,/https:\/\/github.com\/genyleap\/genycaster\/releases\/download\/v1.2.0\/SHA256SUMS/);
+  assert.match(html,/https:\/\/github.com\/genyleap\/genycaster\/releases\/latest\/download\/SHA256SUMS/);
   assert.match(css,/@media\(max-width:690px\)/);
   assert.doesNotMatch(css,/html\[dir="rtl"\]/);
   assert.doesNotMatch(css,/radial-gradient|--glow|box-shadow:0 0/);
@@ -202,8 +203,8 @@ test('Superellipse SVG must never cover bare labels, architecture text or badges
   assert.doesNotMatch(rule[1],/z-index:\s*0\s*;/);
   assert.match(css,/\.gs-shaped\s*\{[^}]*isolation:isolate/);
   assert.match(css,/\.gs-shaped > :not\(svg\.gs-shape\) \{position:relative;z-index:1\}/);
-  assert.match(html,/class="version">v1\.2\.0 · Stable/);
-  assert.match(html,/Version 1\.2\.0<\/span>/);
+  assert.match(html,/class="version" data-latest-version>Latest stable release/);
+  assert.match(html,/Latest stable release<\/span>/);
   assert.match(script,/button\.textContent = label/);
   assert.match(script,/label\.textContent = !loaded/);
 });
@@ -230,7 +231,7 @@ test('download palette matches Theme.qml built-in Geny day and night colors',()=
     assert.ok(theme.includes(token+': "'+value+'"'),token+' changed upstream');
     assert.ok(css.includes(variable+':'+value+';'),variable+' does not match '+token);
   }
-  assert.match(html,/download\.css\?v=8/);
+  assert.match(html,/download\.css\?v=9/);
 });
 
 test('download page always presents the canonical clean URL without index.html', async()=>{
@@ -283,8 +284,8 @@ test('legacy redirect mounts download without painting About or navigating again
     documentElement:{lang:'en'},
     getElementById(id){return ['download-primary','platform-list'].includes(id)?{}:null;},
     querySelector(selector){
-      if(selector==='link[rel="stylesheet"]')return {getAttribute:()=>'/download/download.css?v=8'};
-      if(selector.startsWith('script['))return {getAttribute:()=>'/download/download.js?v=8'};
+      if(selector==='link[rel="stylesheet"]')return {getAttribute:()=>'/download/download.css?v=9'};
+      if(selector.startsWith('script['))return {getAttribute:()=>'/download/download.js?v=9'};
       return null;
     }
   };
@@ -322,7 +323,7 @@ test('legacy redirect mounts download without painting About or navigating again
 
 test('legacy bootstrap loads in head before About scripts and never defers',()=>{
   const deploy=read('ci/deploy_download_page.py');
-  assert.match(deploy,/script_tag = '<script src="\/download\/about-forward\.js\?v=8"><\/script>'/);
+  assert.match(deploy,/script_tag = '<script src="\/download\/about-forward\.js\?v=9"><\/script>'/);
   assert.match(deploy,/after = after\.replace\(marker, marker \+ chr\(10\)/);
   assert.match(deploy,/before\.replace\(legacy_tag, ""\)\.replace\(prior_tag, ""\)/);
 });
@@ -364,3 +365,13 @@ test('Qt exponent-4 SVG outline mounts once per platform and updates architectur
   const arch=h.ids.architectures.children.find(t=>t.dataset.arch==='arm64');
   assert.ok(arch.children[0]?.attrs.viewBox,'new architecture options must receive paths');
 });
+
+ test('catalog selects a future stable version and displays size; unverified alternate is hidden',async()=>{
+ const data=manifest(); data.release.version='2.3.4';
+ for(const arches of Object.values(data.platforms)) for(const r of Object.values(arches)) {
+ r.version='2.3.4';r.url=r.url.replaceAll('1.2.0','2.3.4');if(r.deb)r.deb.url=r.deb.url.replaceAll('1.2.0','2.3.4');
+ }
+ const h=harness({data});await h.ready();assert.equal(h.ids['selected-version'].textContent,'v2.3.4');assert.equal(h.ids['file-size'].textContent,'120 MB');
+ h.choose('linux');assert.equal(h.ids.alternatives.hidden,false);data.platforms.linux.x64.deb.url='https://evil.example/a.deb';
+ const invalid=harness({data});await invalid.ready();invalid.choose('linux');assert.equal(invalid.ids.alternatives.hidden,true);
+ });

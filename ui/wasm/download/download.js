@@ -12,8 +12,10 @@
       location.search + location.hash);
   }
   const $ = (id) => document.getElementById(id);
-  const version = "1.2.0";
-  const releasePrefix = "https://github.com/genyleap/genycaster/releases/download/v1.2.0/";
+  let version = null;
+  let releasePrefix = null;
+  let publishedAt = null;
+  const releaseBase = "https://github.com/genyleap/genycaster/releases/download/";
   const supported = Object.freeze({
     windows: {name:"Windows", desc:"descWindows", format:"EXE", arches:{x64:"Windows x64",arm64:"Windows ARM64"}},
     macos: {name:"macOS",desc:"descMac",format:"DMG",arches:{arm64:"Apple Silicon",x64:"Intel"}},
@@ -21,18 +23,26 @@
     android: {name:"Android",desc:"descAndroid",format:"APK",arches:{arm64:"Android ARM64-v8a"}},
     ios: {name:"iOS / iPadOS",desc:"descIos",format:"—",arches:{}}
   });
-  // Explicit filenames observed in the existing GitHub v1.2.0 Release.
-  // Never build a live installer link from an untrusted catalog filename.
+  // Only these platform/architecture suffixes are permitted. The stable
+  // version is read from the verified first-party release catalog.
   const names = Object.freeze({
-    windows:{x64:"GenyCaster-v1.2.0-windows-x86_64.exe",arm64:"GenyCaster-v1.2.0-windows-arm64.exe"},
-    macos:{arm64:"GenyCaster-v1.2.0-macos-arm64-selfsigned-UNNOTARIZED.dmg",x64:"GenyCaster-v1.2.0-macos-x86_64-selfsigned-UNNOTARIZED.dmg"},
-    linux:{x64:"GenyCaster-v1.2.0-linux-x86_64.AppImage",arm64:"GenyCaster-v1.2.0-linux-arm64.AppImage"},
-    android:{arm64:"GenyCaster-v1.2.0-android-arm64-v8a.apk"}
+    windows:{x64:"windows-x86_64.exe",arm64:"windows-arm64.exe"},
+    macos:{arm64:"macos-arm64.dmg",x64:"macos-x86_64.dmg"},
+    linux:{x64:"linux-x86_64.AppImage",arm64:"linux-arm64.AppImage"},
+    android:{arm64:"android-arm64-v8a.apk"}
   });
-  const debNames = Object.freeze({
-    x64:"GenyCaster-v1.2.0-linux-x86_64.deb",
-    arm64:"GenyCaster-v1.2.0-linux-arm64.deb"
-  });
+  const debNames = Object.freeze({x64:"linux-x86_64.deb",arm64:"linux-arm64.deb"});
+  const byteSize = n => Number.isSafeInteger(n)&&n>0
+    ? new Intl.NumberFormat("en",{maximumFractionDigits:1}).format(n/1e6)+" MB" : "—";
+  function releaseAge(value) {
+    const time=Date.parse(value);
+    if (!Number.isFinite(time)) return "—";
+    const days=Math.max(0,Math.floor((Date.now()-time)/86400000));
+    if (days===0) return "Today";
+    if (days<30) return new Intl.RelativeTimeFormat("en",{numeric:"auto"}).format(-days,"day");
+    if (days<365) return new Intl.RelativeTimeFormat("en",{numeric:"auto"}).format(-Math.floor(days/30),"month");
+    return new Intl.RelativeTimeFormat("en",{numeric:"auto"}).format(-Math.floor(days/365),"year");
+  }
   const copy = Object.freeze({
       skip:"Skip to downloads",webLink:"Open web app",eyebrow:"GENYCASTER / PUBLIC RELEASE",
       headlineFirst:"Your GenyCaster.",headlineSecond:"Any device.",intro:"Pick your platform, choose the processor, and download. No account needed to get the app.",
@@ -77,7 +87,8 @@
     if (!record || typeof record !== "object" || record.version !== version ||
         !/^[a-f0-9]{64}$/.test(record.sha256 || "")) return null;
     let filename = names[os]?.[arch];
-    if (!filename || typeof record.url !== "string") return null;
+    if (!filename || typeof record.url !== "string" || !Number.isSafeInteger(record.size) || record.size<=0) return null;
+    filename = "GenyCaster-v"+version+"-"+filename;
     if (os === "macos") {
       // Only the three known signing modes and exact architecture filenames
       // are accepted; never derive an asset name from the catalog URL.
@@ -94,7 +105,11 @@
       if (url.protocol !== "https:" || url.origin !== "https://github.com" ||
           url.username || url.password || url.hash || url.search) return null;
     } catch (_) { return null; }
-    return Object.freeze({url:exact,sha256:record.sha256,version:record.version,
+    const deb=record.deb;
+    const validDeb=os==="linux"&&deb&&deb.url===releasePrefix+"GenyCaster-v"+version+"-"+debNames[arch]&&
+      /^[a-f0-9]{64}$/.test(deb.sha256||"")&&Number.isSafeInteger(deb.size)&&deb.size>0;
+    return Object.freeze({url:exact,sha256:record.sha256,version:record.version,size:record.size,
+      deb:validDeb?Object.freeze({url:deb.url,sha256:deb.sha256,size:deb.size}):null,
       distribution:os === "macos" ? record.distribution : null});
   }
   function preferredArch() {
@@ -145,6 +160,12 @@
       platform === "ios" ? "No iOS build" : "Installer not available";
     $("file-hash").textContent = ready ? entry.sha256.slice(0,16) + "…" : "—";
     $("file-hash").setAttribute("title",ready ? entry.sha256 : "");
+    $("file-size").textContent=ready?byteSize(entry.size):"—";
+    $("release-date").textContent=ready?releaseAge(publishedAt):"—";
+    $("release-date").setAttribute("title",ready?new Date(publishedAt).toISOString():"");
+    document.querySelectorAll("[data-latest-version]").forEach(node=>{
+      node.textContent=version?"v"+version+" · Stable":"Latest stable release";
+    });
     $("release-bullet").classList.toggle("available",ready);
     $("release-label").textContent = platform === "ios" ? dict("unavailable") :
       !loaded ? dict("checking") : ready ? dict("available") : dict("unavailable");
@@ -168,13 +189,13 @@
     const alternatives = $("alternatives");
     alternatives.replaceChildren();
     alternatives.hidden = true;
-    if (ready && platform === "linux") {
-      const altName = debNames[arch];
+    if (ready && platform === "linux" && entry.deb) {
       const alt = document.createElement("a");
-      alt.href = releasePrefix + altName;
+      alt.href = entry.deb.url;
       alt.target = "_blank";
       alt.rel = "noopener noreferrer";
-      alt.textContent = dict("linuxAlt") + " ↗";
+      alt.textContent = dict("linuxAlt") + " · " + byteSize(entry.deb.size) + " ↗";
+      alt.setAttribute("title","SHA-256: "+entry.deb.sha256);
       const label = document.createElement("span");
       label.textContent = dict("otherFormat");
       alternatives.append(label,alt);
@@ -284,6 +305,11 @@
       if (data.schema !== 1 || !data.platforms ||
           typeof data.platforms !== "object" || Array.isArray(data.platforms))
         throw new Error("Unexpected release catalog");
+      if (!/^\d{1,8}\.\d{1,8}\.\d{1,8}$/.test(data.release?.version||"") || !Number.isFinite(Date.parse(data.release?.publishedAt)))
+        throw new Error("Invalid stable release identity");
+      version=data.release.version;
+      publishedAt=data.release.publishedAt;
+      releasePrefix=releaseBase+"v"+version+"/";
       const safe = Object.create(null);
       for (const [os, info] of Object.entries(supported)) {
         safe[os] = Object.create(null);
