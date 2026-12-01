@@ -22,34 +22,21 @@ class NsisConfigurationTests(unittest.TestCase):
             root = Path(tmp)
             src = root / "src"
             src.mkdir()
-            for name in ("properties", "ui", "ci", "LICENSE", "THIRD_PARTY_NOTICES.md"):
+            for name in ("properties", "ui", "LICENSE", "THIRD_PARTY_NOTICES.md"):
                 (src / name).symlink_to(SOURCE / name,
-                    target_is_directory=name in ("properties", "ui", "ci"))
+                    target_is_directory=name in ("properties", "ui"))
             cmake_source = (
                 "cmake_minimum_required(VERSION 3.25)\n"
-                "project(GenyCaster VERSION 1.0.0 LANGUAGES CXX)\n"
-                'file(WRITE "@{CMAKE_BINARY_DIR}/stub.cpp" "int main(){return 0;}")\n'
-                'add_executable(genycaster "@{CMAKE_BINARY_DIR}/stub.cpp")\n'
+                "project(GenyCaster VERSION 1.0.0 LANGUAGES NONE)\n"
                 'file(WRITE "@{CMAKE_BINARY_DIR}/thirdparty.hpp" "SDK-only")\n'
                 'install(FILES "@{CMAKE_BINARY_DIR}/thirdparty.hpp" DESTINATION include)\n'
-                # This fixture parses CPack, not the Qt desktop build. Model
-                # the imported targets and resource registration explicitly;
-                # actual receiver compilation is covered by native CI.
-                'foreach(component Core Network Widgets)\n'
-                '  add_library(Qt6::@{component} INTERFACE IMPORTED)\n'
-                'endforeach()\n'
-                'function(qt_add_resources)\nendfunction()\n'
-                'function(farcaster_enable_warnings)\nendfunction()\n'
-                'file(WRITE "@{CMAKE_BINARY_DIR}/Qt6Config.cmake" "set(Qt6_FOUND TRUE)\\n")\n'
-                'file(WRITE "@{CMAKE_BINARY_DIR}/Qt6ConfigVersion.cmake" "set(PACKAGE_VERSION 6.12.1)\\nset(PACKAGE_VERSION_COMPATIBLE TRUE)\\n")\n'
-                'set(Qt6_DIR "@{CMAKE_BINARY_DIR}")\n'
-                # Select the Windows configuration branch after host compiler
-                # detection; this fixture never links a Windows executable.
-                'set(CMAKE_SYSTEM_NAME Windows)\nset(WIN32 TRUE)\n'
+                # Package-only configuration deliberately needs no C++ compiler or Qt SDK.
                 'set(GENYCASTER_RELEASE_VERSION "1.0.0-rc1")\n'
                 f'set(GENYCASTER_WINDOWS_PACKAGE_ARCH "{arch}")\n'
-                'include("@{CMAKE_SOURCE_DIR}/properties/Windows/Configure.cmake")\n'
+                'include("@{CMAKE_SOURCE_DIR}/properties/Windows/Package.cmake")\n'
             ).replace("@{", chr(36) + "{")
+            self.assertIn('include("${CMAKE_CURRENT_LIST_DIR}/Package.cmake")',
+                          (SOURCE / "properties/Windows/Configure.cmake").read_text())
             # Simulate one runtime payload and a third-party CMake install
             # rule (e.g., QtKeychain headers). Only Runtime may be shipped.
             stage = src / "dist/app"

@@ -160,7 +160,7 @@ def main() -> None:
     assert "export module genycaster.ui.desktop.instance;" in desktop_module
     assert "import genycaster.ui.desktop.instance;" in Path("ui/app/main.cpp").read_text(encoding="utf-8")
     entry = Path("ui/app/main.cpp").read_text(encoding="utf-8")
-    windows = Path("properties/Windows/Configure.cmake").read_text(encoding="utf-8")
+    windows = Path("properties/Windows/Configure.cmake").read_text(encoding="utf-8") + "\n" + Path("properties/Windows/Package.cmake").read_text(encoding="utf-8")
     rc = Path("properties/Windows/Genycaster.rc.in").read_text(encoding="utf-8")
     for token in ("QLockFile", "QLocalServer", "QLocalSocket",
                   "UserAccessOption", "requestActivate()", "showNormal()"):

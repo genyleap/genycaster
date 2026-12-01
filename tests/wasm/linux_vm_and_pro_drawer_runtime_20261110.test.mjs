@@ -6,7 +6,7 @@ const read = path => readFileSync(path, 'utf8');
 const source = read('ui/app/main.cpp');
 const drawer = read('ui/components/profile/GenyProDetailsDrawer.qml');
 const smoke = read('ci/smoke_linux_install.sh');
-const installer = read('properties/Windows/Configure.cmake');
+const installer = read('properties/Windows/Package.cmake');
 const nsis = read('properties/Windows/NSISOptions.cmake.in');
 
 test('Parallels Linux virtual GPU selects CPU renderer before Qt initializes', () => {
