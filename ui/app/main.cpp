@@ -343,8 +343,10 @@ private:
 
 int main(int argc, char* argv[])
 {
+#if defined(GENYCASTER_DESKTOP_SESSION_PUSH)
     // A stale pre-upgrade invocation must not start an extra GUI process.
     if (argc >= 2 && std::string_view{argv[1]} == "--desktop-session-receiver") return 64;
+#endif
 #if defined(GENYCASTER_WINDOWS_PUSH)
     if(const auto result=genycaster::push::WindowsPushBridge::dispatchColdPush(argc,argv))return *result;
 #endif

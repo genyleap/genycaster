@@ -23,6 +23,7 @@ else()
     target_link_libraries(genycaster PRIVATE Qt6::Widgets)
     if(WIN32)
         target_link_libraries(genycaster PRIVATE advapi32)
+        target_compile_definitions(genycaster PRIVATE NOMINMAX)
     elseif(APPLE)
         enable_language(OBJCXX)
         target_sources(genycaster PRIVATE
