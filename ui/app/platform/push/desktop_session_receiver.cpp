@@ -1,6 +1,7 @@
 // Independent desktop-session receiver. Never loads QML, account cookies or social clients.
 // Linux uses D-Bus, macOS uses UserNotifications, Windows uses the tray adapter.
 #include "desktop_session_state.hpp"
+#include "desktop_session_receiver.hpp"
 #if defined(Q_OS_MACOS)
 #include "macos_receiver_activation.hpp"
 #include "macos_receiver_notifications.hpp"
@@ -385,7 +386,10 @@ private:
 #if defined(Q_OS_LINUX)
         if(!m_bus.isConnected()){stop();return;}
 #elif defined(Q_OS_MACOS)
-        if(!m_macNotificationAvailable){m_failures=2;schedule();return;}
+        if(!m_macNotificationAvailable){
+            qWarning("Genycaster: native notification delegate unavailable");
+            m_failures=2;schedule();return;
+        }
         if(m_macPresenting)return;
 #else
         if(!QSystemTrayIcon::isSystemTrayAvailable()||!QSystemTrayIcon::supportsMessages()){stop();return;}
@@ -600,7 +604,7 @@ private:
 } // namespace
 } // namespace genycaster::push
 
-int main(int argc,char** argv)
+int genycaster::push::runDesktopSessionReceiver(int argc,char** argv)
 {
 #if defined(Q_OS_LINUX)
     QCoreApplication application(argc,argv);
@@ -642,4 +646,10 @@ int main(int argc,char** argv)
     genycaster::push::SessionReceiver receiver;
     return application.exec();
 }
+#if !defined(GENYCASTER_EMBEDDED_MAC_RECEIVER)
+int main(int argc,char** argv)
+{
+    return genycaster::push::runDesktopSessionReceiver(argc,argv);
+}
+#endif
 #include "desktop_session_receiver.moc"

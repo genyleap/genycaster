@@ -11,7 +11,8 @@ file(COPY "${CMAKE_SOURCE_DIR}/properties/Android/" DESTINATION "${_genycasterAn
     PATTERN "push-src" EXCLUDE PATTERN "push-res" EXCLUDE)
 file(REMOVE_RECURSE "${_genycasterAndroidPackage}/push-src" "${_genycasterAndroidPackage}/push-res")
 file(GLOB_RECURSE _genyAndroidSources CONFIGURE_DEPENDS
-    "${CMAKE_SOURCE_DIR}/properties/Android/src/*.java")
+    "${CMAKE_SOURCE_DIR}/properties/Android/src/*.java"
+    "${CMAKE_SOURCE_DIR}/properties/Android/res/*.xml")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${_genyAndroidSources}
     "${CMAKE_SOURCE_DIR}/properties/Android/AndroidManifest.xml"
     "${CMAKE_SOURCE_DIR}/properties/Android/res/xml/miniapp_network_security.xml")

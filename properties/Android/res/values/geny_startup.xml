@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="geny_startup_background">#F1F1F3</color>
+    <bool name="geny_startup_light_bars">true</bool>
+    <style name="GenycasterLaunchBase" parent="@android:style/Theme.DeviceDefault.NoActionBar">
+        <item name="android:windowBackground">@drawable/geny_startup</item>
+        <item name="android:statusBarColor">@color/geny_startup_background</item>
+        <item name="android:navigationBarColor">@color/geny_startup_background</item>
+        <item name="android:windowLightStatusBar">@bool/geny_startup_light_bars</item>
+        <item name="android:windowLightNavigationBar">@bool/geny_startup_light_bars</item>
+    </style>
+    <style name="GenycasterLaunchTheme" parent="GenycasterLaunchBase"/>
+</resources>

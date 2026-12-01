@@ -20,7 +20,11 @@
 #endif
 
 namespace genycaster::push::session {
+#if defined(Q_OS_MACOS)
+inline constexpr int receiverRevision=11;
+#else
 inline constexpr int receiverRevision=10;
+#endif
 inline constexpr auto privateFile = QFileDevice::ReadOwner | QFileDevice::WriteOwner;
 [[nodiscard]] inline bool owned(const QString& path, bool directory)
 {

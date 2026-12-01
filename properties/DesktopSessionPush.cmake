@@ -44,6 +44,19 @@ else()
             "${CMAKE_SOURCE_DIR}/ui/app/platform/push/macos_receiver_notifications.mm")
         set_target_properties(genycaster_notify PROPERTIES OBJCXX_STANDARD 20 OBJCXX_STANDARD_REQUIRED ON)
         target_link_libraries(genycaster_notify PRIVATE "-framework AppKit" "-framework UserNotifications")
+        # On macOS the actual bundle executable owns notification identity.
+        # Keep the compatibility helper, but dispatch the receiver early in Genycaster.
+        target_sources(genycaster PRIVATE
+            "${CMAKE_SOURCE_DIR}/ui/app/platform/push/desktop_session_receiver.cpp"
+            "${CMAKE_SOURCE_DIR}/ui/app/platform/push/macos_receiver_activation.mm"
+            "${CMAKE_SOURCE_DIR}/ui/app/platform/push/macos_receiver_notifications.mm")
+        target_compile_definitions(genycaster PRIVATE GENYCASTER_EMBEDDED_MAC_RECEIVER=1)
+        target_link_libraries(genycaster PRIVATE "-framework AppKit" "-framework UserNotifications")
+        set_target_properties(genycaster PROPERTIES OBJCXX_STANDARD 20 OBJCXX_STANDARD_REQUIRED ON)
+        qt_add_resources(genycaster "session_notification_catalog" PREFIX "/notify"
+            BASE "${CMAKE_CURRENT_BINARY_DIR}" FILES "${_notificationJson}")
+        qt_add_resources(genycaster "session_notification_icon" PREFIX "/notify"
+            BASE "${CMAKE_SOURCE_DIR}/properties/Linux" FILES "${CMAKE_SOURCE_DIR}/properties/Linux/genycaster.png")
         # A companion in Contents/MacOS can use the containing app's Qt frameworks.
         set_target_properties(genycaster_notify PROPERTIES INSTALL_RPATH "@executable_path/../Frameworks" BUILD_RPATH "@executable_path/../Frameworks")
         # Ninja/Make must refresh the bundled copy even on a helper-only edit.

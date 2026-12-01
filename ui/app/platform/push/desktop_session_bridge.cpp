@@ -1,5 +1,8 @@
 #include "desktop_session_bridge.hpp"
 #include "desktop_session_state.hpp"
+#if defined(Q_OS_MACOS)
+#include "macos_receiver_notifications.hpp"
+#endif
 #if defined(Q_OS_LINUX)
 #include <QDBusConnection>
 #else
@@ -23,6 +26,9 @@ QString mainPresenceNonce;
 bool shutdownRequested=false;
 QString helperPath()
 {
+#if defined(Q_OS_MACOS)
+    return QCoreApplication::applicationFilePath();
+#else
     return QDir(QCoreApplication::applicationDirPath()).filePath(QStringLiteral(
 #if defined(Q_OS_WIN)
         "GenycasterNotify.exe"
@@ -30,6 +36,15 @@ QString helperPath()
         "GenycasterNotify"
 #endif
     ));
+#endif
+}
+bool startReceiver()
+{
+#if defined(Q_OS_MACOS)
+    return QProcess::startDetached(helperPath(), {QStringLiteral("--desktop-session-receiver")});
+#else
+    return QProcess::startDetached(helperPath(), {});
+#endif
 }
 QString launcher()
 {
@@ -53,6 +68,16 @@ DesktopSessionBridge::DesktopSessionBridge(const QUrl& origin,std::function<void
     mainPresenceNonce=capability();
     shutdownRequested=false;
     session::remove(QStringLiteral("suspended"));
+#if defined(Q_OS_MACOS)
+    // macOS may route foreground presentation and taps to the GUI process
+    // instead of the accessory receiver. Both use the same validated receipt.
+    if (!installMacReceiverNotifications([](QJsonObject receipt) {
+        if (activationAllowed(receipt.value(QStringLiteral("subscriptionId")).toString().toStdString(),
+                              receipt.value(QStringLiteral("eventId")).toString().toStdString(),
+                              binding().toStdString()))
+            static_cast<void>(session::write(QStringLiteral("activation"), receipt));
+    })) qWarning("Genycaster: GUI notification delegate unavailable");
+#endif
     auto* watcher=new QFileSystemWatcher(this);
     const auto dir=session::directory();
     if(!dir.isEmpty())m_eventDriven=watcher->addPath(dir);
@@ -73,7 +98,13 @@ DesktopSessionBridge::DesktopSessionBridge(const QUrl& origin,std::function<void
         if(wake&&QFileInfo::exists(session::path(QStringLiteral("activation"))))wake(Wake::activation);
     });
 }
-DesktopSessionBridge::~DesktopSessionBridge() { cancelAcquisition(); }
+DesktopSessionBridge::~DesktopSessionBridge()
+{
+#if defined(Q_OS_MACOS)
+    removeMacReceiverNotifications();
+#endif
+    cancelAcquisition();
+}
 bool DesktopSessionBridge::available()
 {
     return session::originValid(configuredOrigin)&&!session::directory().isEmpty()
@@ -116,7 +147,7 @@ bool DesktopSessionBridge::bind(const QString& id)
     if(!session::valid(state)||!session::write(QStringLiteral("binding"),state))return false;
     // A replaced binding must launch a successor even while the old agent
     // is still releasing the singleton lock.
-    if(previous!=state ? QProcess::startDetached(helperPath(),{}) : ensureReceiver())return true;
+    if(previous!=state ? startReceiver() : ensureReceiver())return true;
     session::remove(QStringLiteral("binding"));
     return false;
 }
@@ -130,7 +161,7 @@ bool DesktopSessionBridge::ensureReceiver()
         state.insert(QStringLiteral("receiverRevision"),session::receiverRevision);
         state.insert(QStringLiteral("launcher"),launcher());
         if(!session::write(QStringLiteral("binding"),state))return false;
-        return QProcess::startDetached(helperPath(),{});
+        return startReceiver();
     }
     // Avoid spawning a redundant agent on every foreground refresh.
     // The agent itself still owns the real lock.
@@ -138,7 +169,7 @@ bool DesktopSessionBridge::ensureReceiver()
     lock.setStaleLockTime(0);
     if(!lock.tryLock(0))return lock.error()==QLockFile::LockFailedError;
     lock.unlock();
-    return QProcess::startDetached(helperPath(),{});
+    return startReceiver();
 }
 void DesktopSessionBridge::suspendReceiver()
 {

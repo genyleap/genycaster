@@ -59,9 +59,15 @@ NSString* notificationId(const QString& event)
 bool installMacReceiverNotifications(std::function<void(QJsonObject)> activate)
 {
     // A raw, unbundled executable does not have a Notification Center identity.
-    if (!NSBundle.mainBundle.bundleIdentifier.length) return false;
+    if (!NSBundle.mainBundle.bundleIdentifier.length) {
+        qWarning("Genycaster: missing Notification Center bundle identity");
+        return false;
+    }
     auto* center=UNUserNotificationCenter.currentNotificationCenter;
-    if (!center || (center.delegate && center.delegate != delegate)) return false;
+    if (!center || (center.delegate && center.delegate != delegate)) {
+        qWarning("Genycaster: Notification Center unavailable or delegate already owned");
+        return false;
+    }
     activation=std::move(activate);
     if (!delegate) delegate=[GenycasterSessionNotificationDelegate new];
     center.delegate=delegate;
@@ -154,6 +160,10 @@ void showMacReceiverNotification(const QJsonObject& receipt, const QString& titl
     [center getNotificationSettingsWithCompletionHandler:^(UNNotificationSettings* settings){
         dispatch_async(dispatch_get_main_queue(), ^{
             if (!stillAllowed()) { completed(false); return; }
+            if (!settings) { qWarning("Genycaster: notification settings unavailable"); completed(false); return; }
+            if (settings.authorizationStatus == UNAuthorizationStatusDenied) {
+                qWarning("Genycaster: macOS notification authorization denied");
+            }
             if (settings.authorizationStatus == UNAuthorizationStatusNotDetermined) {
                 [center requestAuthorizationWithOptions:UNAuthorizationOptionAlert
                     completionHandler:^(BOOL granted,NSError* error){

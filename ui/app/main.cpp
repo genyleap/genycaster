@@ -11,6 +11,9 @@
 #include <QGuiApplication>
 #if defined(GENYCASTER_DESKTOP_SESSION_PUSH)
 #include "platform/push/desktop_session_bridge.hpp"
+#if defined(Q_OS_MACOS)
+#include "platform/push/desktop_session_receiver.hpp"
+#endif
 #endif
 #if defined(GENYCASTER_APPLE_PUSH)
 #include "platform/push/apple_push_bridge.hpp"
@@ -343,6 +346,14 @@ private:
 
 int main(int argc, char* argv[])
 {
+#if defined(Q_OS_MACOS) && defined(GENYCASTER_DESKTOP_SESSION_PUSH)
+    // LaunchServices/UserNotifications identifies the actual bundle executable.
+    // Dispatch before constructing the GUI, account runtime or QML engine.
+    if (argc >= 2 && std::string_view{argv[1]} == "--desktop-session-receiver") {
+        for (int i = 1; i < argc; ++i) argv[i] = argv[i + 1];
+        return genycaster::push::runDesktopSessionReceiver(argc - 1, argv);
+    }
+#endif
 #if defined(GENYCASTER_WINDOWS_PUSH)
     if(const auto result=genycaster::push::WindowsPushBridge::dispatchColdPush(argc,argv))return *result;
 #endif
@@ -1883,6 +1894,51 @@ int main(int argc, char* argv[])
 #if defined(Q_OS_ANDROID)
     // The native shell may still be incubating when Main is constructed.
     mainWindow->installEventFilter(new AndroidBackDispatcher{mainWindow});
+    // The Android OS splash and Qt sticky drawable share the same artwork.
+    // Release only after the ready shell (or a diagnostic) has rendered.
+    auto startupFrame = std::make_shared<QMetaObject::Connection>();
+    *startupFrame = QObject::connect(mainWindow, &QQuickWindow::frameSwapped, &application,
+        [mainWindow, startupFrame] {
+            if (mainWindow->property("startupPending").toBool()
+                    && !mainWindow->property("startupFailed").toBool()) return;
+            QObject::disconnect(*startupFrame);
+            QNativeInterface::QAndroidApplication::hideSplashScreen();
+        }, Qt::QueuedConnection);
+    // Follow the actual app palette, including manual theme overrides. On
+    // Android 15+ edge-to-edge may own bar colors; icon contrast still applies.
+    const auto syncAndroidBars = [mainWindow] {
+        const auto color = mainWindow->color();
+        const auto argb = static_cast<jint>(color.rgba());
+        const bool light = color.lightnessF() > 0.5;
+        (void)QNativeInterface::QAndroidApplication::runOnAndroidMainThread([argb, light] {
+            if (!QNativeInterface::QAndroidApplication::isActivityContext()) return QVariant{};
+            const QJniObject activity = QNativeInterface::QAndroidApplication::context();
+            const auto window = activity.callObjectMethod("getWindow", "()Landroid/view/Window;");
+            if (!window.isValid()) return QVariant{};
+            const int sdk = QNativeInterface::QAndroidApplication::sdkVersion();
+            window.callMethod<void>("setStatusBarColor", "(I)V", argb);
+            window.callMethod<void>("setNavigationBarColor", "(I)V", argb);
+            if (sdk >= 30) {
+                const auto controller = window.callObjectMethod("getInsetsController", "()Landroid/view/WindowInsetsController;");
+                if (controller.isValid()) {
+                    constexpr jint mask = 8 | 16; // light status/navigation bar appearance
+                    controller.callMethod<void>("setSystemBarsAppearance", "(II)V", light ? mask : 0, mask);
+                }
+            } else {
+                const auto decor = window.callObjectMethod("getDecorView", "()Landroid/view/View;");
+                if (decor.isValid()) {
+                    const jint mask = 0x2000 | (sdk >= 26 ? 0x10 : 0);
+                    const auto flags = decor.callMethod<jint>("getSystemUiVisibility", "()I");
+                    decor.callMethod<void>("setSystemUiVisibility", "(I)V", (flags & ~mask) | (light ? mask : 0));
+                }
+            }
+            return QVariant{};
+        });
+    };
+    QObject::connect(mainWindow, &QQuickWindow::colorChanged, &application, syncAndroidBars);
+    QObject::connect(&application, &QGuiApplication::applicationStateChanged, mainWindow,
+        [syncAndroidBars](Qt::ApplicationState state) { if (state == Qt::ApplicationActive) syncAndroidBars(); });
+    syncAndroidBars();
 #endif
 #if (defined(Q_OS_LINUX) && !defined(Q_OS_ANDROID) && defined(GENYCASTER_HAS_LINUX_MINIAPP_WIDGETS)) \
  || (defined(Q_OS_WIN) && defined(GENYCASTER_HAS_WINDOWS_MINIAPP_HOST))

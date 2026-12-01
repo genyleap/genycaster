@@ -71,6 +71,7 @@ ApplicationWindow {
         && (!shellLoader || shellLoader.status !== Loader.Ready
             || !presentationBridge.authenticationStateObserved)
     property bool startupRuntimeFailed: false
+    readonly property bool startupFailed: startupRuntimeFailed || shellLoader.status === Loader.Error
     Connections {
         target: presentationBridge
         enabled: rootWindow.nativeStartup
@@ -115,7 +116,9 @@ ApplicationWindow {
             height: 96
             sourceSize.width: Math.ceil(width * Screen.devicePixelRatio)
             sourceSize.height: Math.ceil(height * Screen.devicePixelRatio)
-            source: rootWindow.nativeStartup
+            // Android uses Qt’s sticky native splash, not a second QML logo.
+            // On failure the native overlay is released to this diagnostic surface.
+            source: rootWindow.nativeStartup && (Qt.platform.os !== "android" || rootWindow.startupFailed)
                 ? "qrc:/qt/qml/Farcaster/Client/assets/branding/genycaster-launch.svg" : ""
             fillMode: Image.PreserveAspectFit
         }

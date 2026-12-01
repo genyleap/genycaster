@@ -10,7 +10,7 @@ test('composer publication cannot be triggered by a keyboard shortcut or acciden
     for(const call of calls){
         const prefix=drawer.slice(call.index-120,call.index);
         assert.match(prefix,/focusPolicy: Qt.NoFocus/);
-        assert.match(prefix,/shortcut: ""/);
+        assert.doesNotMatch(prefix,/shortcut\s*:/);
     }
     assert.match(drawer,/function publishCurrent\(\) \{\s*if \(!root.opened \|\| root.closingBrowserEditors\) return/);
     assert.match(drawer,/visualEditor.focusFirstEditor\(\)/);
@@ -51,4 +51,25 @@ test('root CMake is a platform-neutral phase composition',()=>{
     assert.match(read('properties/macOS/Generator.cmake'),/CMAKE_GENERATOR STREQUAL "Xcode"/);
     for(const target of ['Android','iOS','macOS','Linux','Windows','WebAssembly'])
         assert.match(read('properties/BuildPlatform.cmake'),new RegExp('properties/'+target+'/Build\\.cmake'));
+});
+
+test('Android uses one sticky native startup surface and releases after a ready frame',()=>{
+    const manifest=read('properties/Android/AndroidManifest.xml');
+    const main=read('ui/components/shell/Main.qml');
+    const bootstrap=read('ui/app/main.cpp');
+    assert.match(manifest,/android.app.splash_screen_sticky/);
+    assert.match(manifest,/@drawable\/geny_startup/);
+    assert.match(main,/Qt.platform.os !== "android" \|\| rootWindow.startupFailed/);
+    assert.match(bootstrap,/QNativeInterface::QAndroidApplication::hideSplashScreen\(\)/);
+    assert.match(bootstrap,/setSystemBarsAppearance/);
+    assert.match(read('properties/Android/res/values-v31/geny_startup.xml'),/windowSplashScreenAnimatedIcon/);
+});
+test('macOS starts the receiver under the real bundle executable before GUI construction',()=>{
+    const bridge=read('ui/app/platform/push/desktop_session_bridge.cpp');
+    const bootstrap=read('ui/app/main.cpp');
+    assert.match(bridge,/return QCoreApplication::applicationFilePath\(\);/);
+    assert.match(bridge,/--desktop-session-receiver/);
+    assert.match(bridge,/installMacReceiverNotifications\(\[\]\(QJsonObject receipt\)/);
+    assert.match(bootstrap,/runDesktopSessionReceiver\(argc - 1, argv\)/);
+    assert.match(read('properties/DesktopSessionPush.cmake'),/GENYCASTER_EMBEDDED_MAC_RECEIVER/);
 });

@@ -25,7 +25,7 @@
         android:allowBackup="false"
         android:fullBackupContent="@xml/secure_backup_rules"
         android:dataExtractionRules="@xml/secure_data_extraction_rules"
-        android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
+        android:theme="@style/GenycasterLaunchTheme">
 
         <activity
             android:name="org.qtproject.qt.android.bindings.QtActivity"
@@ -37,6 +37,10 @@
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
+            <meta-data android:name="android.app.splash_screen_drawable"
+                android:resource="@drawable/geny_startup"/>
+            <meta-data android:name="android.app.splash_screen_sticky"
+                android:value="true"/>
             <meta-data android:name="android.app.lib_name"
                 android:value="-- %%INSERT_APP_LIB_NAME%% --"/>
             <meta-data android:name="android.app.arguments"
