@@ -23,6 +23,18 @@ def job_source(workflow: str, name: str, following: str) -> str:
     return workflow.split(begin, 1)[1].split(end, 1)[0]
 
 class ReleaseWorkflowIntegrityTest(unittest.TestCase):
+    def test_locked_service_dependencies_precede_first_import(self) -> None:
+        gate = job_source(WORKFLOW.read_text(encoding="utf-8"), "gate", "linux")
+        for service, first_test in (
+            ("media-gateway", "node --test services/test/deployment_config.test.mjs"),
+            ("account-sync", "services/account-sync/test/cloud_state.test.mjs"),
+            ("quick-auth", "npm test --prefix services/quick-auth"),
+        ):
+            with self.subTest(service=service):
+                install = "npm ci --prefix services/" + service + " --ignore-scripts --no-audit --no-fund"
+                self.assertEqual(gate.count(install), 1)
+                self.assertLess(gate.index(install), gate.index(first_test))
+
     def test_single_complete_linux_stage(self) -> None:
         s = WORKFLOW.read_text(encoding="utf-8")
         linux = job_source(s, "linux", "macos")
