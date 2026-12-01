@@ -321,3 +321,9 @@ preview retains the generic alert. WebKit iOS web apps may ignore custom
 notification icons; native APNs service extensions and native WNS rich
 presentation require separate provisioned implementations and OS tests.
 The desktop tray fallback is subject to OS presentation policies.
+
+### Native macOS notification identity and Android launch continuity (2026-12-01)
+
+The default macOS session receiver is dispatched through the actual bundle executable with `--desktop-session-receiver` before constructing the GUI or account runtime. Its accessory process still uses the existing private capability, receipt validation, preview opt-in, lease acknowledgements and shutdown rules. The GUI also registers the native notification delegate for foreground presentation and validated activation callbacks. Legacy helper packaging remains compatible; APNs-provisioned builds are unchanged. Banner/list presentation and cold activation must be qualified on a signed macOS device, independently of badge counts.
+
+Android uses Qt's sticky native splash drawable with the same launch artwork and system light/dark canvas as the OS starting window. The QML startup cover remains an input/readiness gate but renders no second logo on normal Android startup. The native drawable is removed after a ready or diagnostic frame; system-bar contrast follows the application palette after removal. Desktop/iOS startup and WebAssembly shell behavior are unchanged. Native device visual verification remains required.

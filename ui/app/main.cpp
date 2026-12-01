@@ -1894,19 +1894,12 @@ int main(int argc, char* argv[])
 #if defined(Q_OS_ANDROID)
     // The native shell may still be incubating when Main is constructed.
     mainWindow->installEventFilter(new AndroidBackDispatcher{mainWindow});
-    // The Android OS splash and Qt sticky drawable share the same artwork.
-    // Release only after the ready shell (or a diagnostic) has rendered.
-    auto startupFrame = std::make_shared<QMetaObject::Connection>();
-    *startupFrame = QObject::connect(mainWindow, &QQuickWindow::frameSwapped, &application,
-        [mainWindow, startupFrame] {
-            if (mainWindow->property("startupPending").toBool()
-                    && !mainWindow->property("startupFailed").toBool()) return;
-            QObject::disconnect(*startupFrame);
-            QNativeInterface::QAndroidApplication::hideSplashScreen();
-        }, Qt::QueuedConnection);
     // Follow the actual app palette, including manual theme overrides. On
     // Android 15+ edge-to-edge may own bar colors; icon contrast still applies.
-    const auto syncAndroidBars = [mainWindow] {
+    const auto startupComplete = std::make_shared<bool>(false);
+    const auto syncAndroidBars = [mainWindow, startupComplete] {
+        // Keep the launch theme’s bar contrast until the native splash exits.
+        if (!*startupComplete) return;
         const auto color = mainWindow->color();
         const auto argb = static_cast<jint>(color.rgba());
         const bool light = color.lightnessF() > 0.5;
@@ -1938,7 +1931,19 @@ int main(int argc, char* argv[])
     QObject::connect(mainWindow, &QQuickWindow::colorChanged, &application, syncAndroidBars);
     QObject::connect(&application, &QGuiApplication::applicationStateChanged, mainWindow,
         [syncAndroidBars](Qt::ApplicationState state) { if (state == Qt::ApplicationActive) syncAndroidBars(); });
-    syncAndroidBars();
+    // The Android OS splash and Qt sticky drawable share the same artwork.
+    // Release only after the ready shell (or a diagnostic) has rendered.
+    auto startupFrame = std::make_shared<QMetaObject::Connection>();
+    *startupFrame = QObject::connect(mainWindow, &QQuickWindow::frameSwapped, &application,
+        [mainWindow, startupFrame, startupComplete, syncAndroidBars] {
+            if (mainWindow->property("startupPending").toBool()
+                    && !mainWindow->property("startupFailed").toBool()) return;
+            QObject::disconnect(*startupFrame);
+            QNativeInterface::QAndroidApplication::hideSplashScreen();
+            *startupComplete = true;
+            syncAndroidBars();
+        }, Qt::QueuedConnection);
+    mainWindow->update();
 #endif
 #if (defined(Q_OS_LINUX) && !defined(Q_OS_ANDROID) && defined(GENYCASTER_HAS_LINUX_MINIAPP_WIDGETS)) \
  || (defined(Q_OS_WIN) && defined(GENYCASTER_HAS_WINDOWS_MINIAPP_HOST))

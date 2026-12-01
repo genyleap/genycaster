@@ -12,7 +12,14 @@ beside the main executable. Run it explicitly:
 ./GenycasterNotify --test-notification
 ```
 
-On macOS use the full path inside the app bundle if necessary. The first command
+On macOS use the actual bundle executable for the current native receiver diagnostics:
+
+```sh
+./Genycaster.app/Contents/MacOS/Genycaster --desktop-session-receiver --check
+./Genycaster.app/Contents/MacOS/Genycaster --desktop-session-receiver --test-notification
+```
+
+The legacy companion binary is still staged for compatibility; the default macOS transport now dispatches the independent accessory process through the actual bundle executable before GUI initialization. The first command
 reports private-storage, TLS support and local presentation availability; on macOS
 it also reports dockHidden=true for the accessory-only companion.
 The second requests a generic local notification and exits; it neither reads a
