@@ -117,5 +117,14 @@ int main(int argc, char** argv)
         || editor.mentionFids().size() != 1 || editor.mentionFids().first().toULongLong() != 77) return 25;
     if (!editor.setBlockFormattedText(0, QStringLiteral("<a href='genycaster-mention://77/alice'>@alic</a>"))
         || !editor.mentionFids().isEmpty()) return 26;
+    // Decimal native FIDs must survive selection without a JS Number round-trip.
+    editor.newDocument();
+    if (!editor.setBlockText(0, QStringLiteral("@native"))
+        || !editor.resolveMentionByFid(0, 0, 7, QStringLiteral("9007199254740993"),
+                                       QStringLiteral("native"), {}, true)) return 27;
+    if (editor.mentionFids().size() != 1
+        || editor.mentionFids().first().toULongLong() != 9007199254740993ULL) return 28;
+    if (editor.resolveMentionByFid(0, 0, 7, QStringLiteral("18446744073709551616"),
+                                   QStringLiteral("invalid"))) return 29;
     return 0;
 }

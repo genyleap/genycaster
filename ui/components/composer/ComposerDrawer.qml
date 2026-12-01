@@ -3238,7 +3238,7 @@ GenyDrawer {
             ListView {
                 id: nativeMentionList
                 width: parent.width
-                height: Math.min(contentHeight, mentionPopup.maxListHeight)
+                height: Math.min(count * 48, mentionPopup.maxListHeight)
                 visible: count > 0
                 clip: true
                 boundsBehavior: Flickable.StopAtBounds

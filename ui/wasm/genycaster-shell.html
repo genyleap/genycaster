@@ -145,9 +145,10 @@
 @media(prefers-reduced-motion:reduce){.studio-scene{transition:none}}
 .boot-content{width:min(380px,100%);padding:24px 8px;display:flex;flex-direction:column;align-items:center;text-align:center;margin-inline:auto}
 .boot-mark{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:13px;width:100%;margin-bottom:52px;text-align:center}
-.boot-glyph{display:block;width:74px;height:74px;object-fit:contain;animation:boot-logo-enter .30s cubic-bezier(.22,.61,.36,1) both}
+.boot-glyph{display:block;width:74px;height:74px;object-fit:contain}
+#genycaster-boot:not([data-intro="on"]) .boot-glyph{animation:boot-logo-enter .30s cubic-bezier(.22,.61,.36,1) both}
 @keyframes boot-logo-enter{from{opacity:0;transform:scale(.88)}to{opacity:1;transform:scale(1)}}
-@media(prefers-reduced-motion:reduce){.boot-glyph{animation:none}}
+@media(prefers-reduced-motion:reduce){#genycaster-boot:not([data-intro="on"]) .boot-glyph{animation:none}}
 .boot-wordmark-wrap{position:relative;display:block;width:min(260px,75vw);max-width:100%}
 .boot-wordmark{display:block;width:100%;height:auto;object-fit:contain;object-position:center}
 .boot-beta{position:absolute;top:-15px;right:0;display:block;padding:2px 5px;font-size:10px;font-weight:750;letter-spacing:.08em;color:#f7f8fa;opacity:.78;line-height:1;white-space:nowrap}
