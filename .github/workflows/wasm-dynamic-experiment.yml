@@ -99,7 +99,7 @@ jobs:
           "$HOST_QT/bin/wasmdeployqt" dynamic_probe.wasm "--qt-wasm-dir=$SHARED_QT" "--qt-host-dir=$HOST_QT" "--qml-root-path=$RUNNER_TEMP/probe-src"
           test -s qt_plugins.json
           test -s qt_qml_imports.json
-          ln -s "$SHARED_QT" qt
+          if [[ ! -e qt ]]; then ln -s "$SHARED_QT" qt; fi
           cp dynamic_probe.html index.html
           python3 -m venv "$RUNNER_TEMP/browser-env"
           "$RUNNER_TEMP/browser-env/bin/pip" install playwright
@@ -150,6 +150,12 @@ jobs:
                           Qt6::LottieVectorImageHelpersplugin)
                   endif()""", 1)
           p.write_text(s)
+          loader = Path("ui/wasm/genycaster-loader.js")
+          s = loader.read_text()
+          import re
+          s, n = re.subn(r'            locateFile:\(file,prefix\)=>\{.*?\n            \},\n            qt:\{', '            qt:{\n                preload:["qt_plugins.json","qt_qml_imports.json"],', s, count=1, flags=re.S)
+          assert n == 1, "Expected custom locateFile block"
+          loader.write_text(s)
           PY
           cmake -S . -B build/dynamic-web -G Ninja -DCMAKE_BUILD_TYPE=Release "-DCMAKE_TOOLCHAIN_FILE=$SHARED_QT/lib/cmake/Qt6/qt.toolchain.cmake" "-DCMAKE_PREFIX_PATH=$SHARED_QT" "-DQT_HOST_PATH=$HOST_QT" -DFARCASTER_BUILD_TESTS=OFF -DFARCASTER_ENABLE_SEARCH=ON -DFARCASTER_ENABLE_CHANNELS=ON -DFARCASTER_ENABLE_CHAT=OFF -DFARCASTER_ENABLE_WALLET=OFF "-DGENYCASTER_PUBLIC_ORIGIN=https://genycaster.xyz" "-DGENYCASTER_SIWF_ORIGIN=https://genycaster.xyz"
           cmake --build build/dynamic-web --target genycaster_wasm_asset_refresh --parallel 3
@@ -174,6 +180,43 @@ jobs:
           print(json.dumps(rows[:1], indent=2))
           PY
           tar -czf "$GITHUB_WORKSPACE/dynamic-results/genycaster-dynamic-experimental.tar.gz" .
+      - name: Smoke test complete application in Chromium
+        shell: bash
+        run: |
+          set -euxo pipefail
+          cd build/dynamic-web/bin
+          python3 -m http.server 8766 --bind 127.0.0.1 > "$GITHUB_WORKSPACE/dynamic-results/full-server.log" 2>&1 &
+          server=$!
+          trap 'kill "$server" || true' EXIT
+          "$RUNNER_TEMP/browser-env/bin/python" - <<'PY'
+          import json, os
+          from pathlib import Path
+          from playwright.sync_api import sync_playwright
+          out = Path(os.environ["GITHUB_WORKSPACE"]) / "dynamic-results"
+          with sync_playwright() as p:
+              browser = p.chromium.launch(args=["--enable-unsafe-swiftshader", "--use-gl=angle", "--use-angle=swiftshader"])
+              context = browser.new_context(service_workers="block", viewport={"width": 1280, "height": 800})
+              page = context.new_page()
+              messages = []
+              failures = []
+              page.on("console", lambda m: messages.append(m.text))
+              page.on("pageerror", lambda e: messages.append(str(e)))
+              page.on("requestfailed", lambda r: failures.append({"url":r.url,"failure":r.failure}))
+              try:
+                  page.goto("http://127.0.0.1:8766/genycaster.html", wait_until="domcontentloaded")
+                  page.wait_for_function("['ready','failed'].includes(document.querySelector('#genycaster-boot')?.dataset.phase)", timeout=240000)
+                  phase = page.locator("#genycaster-boot").get_attribute("data-phase")
+                  page.screenshot(path=str(out / "full.png"))
+                  entries = page.evaluate("performance.getEntriesByType('resource').map(e=>({name:e.name,transfer:e.transferSize,decoded:e.decodedBodySize}))")
+                  (out / "full-network.json").write_text(json.dumps(entries, indent=2))
+                  assert phase == "ready", "GenyCaster bootstrap failed"
+                  assert page.locator("#qt-screen canvas").count() > 0, "No rendered Qt canvas"
+                  assert any(".so" in e["name"] for e in entries), "No dynamic library requests"
+              finally:
+                  (out / "full-console.txt").write_text("\n".join(messages))
+                  (out / "full-request-failures.json").write_text(json.dumps(failures,indent=2))
+                  browser.close()
+          PY
       - uses: actions/upload-artifact@v4
         if: always()
         with:
