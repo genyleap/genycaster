@@ -49,6 +49,34 @@
             <source>New GenyBuzz</source>
             <translation>새 GenyBuzz</translation>
         </message>
+        <message id="genycaster.notifications.system_actor_reply">
+            <source>%1 replied to your cast</source>
+            <translation>%1님이 내 캐스트에 답글을 남겼습니다</translation>
+        </message>
+        <message id="genycaster.notifications.system_actor_mention">
+            <source>%1 mentioned you</source>
+            <translation>%1님이 나를 언급했습니다</translation>
+        </message>
+        <message id="genycaster.notifications.system_actor_reaction">
+            <source>%1 reacted to your cast</source>
+            <translation>%1님이 내 캐스트에 반응했습니다</translation>
+        </message>
+        <message id="genycaster.notifications.system_actor_recast">
+            <source>%1 recast your cast</source>
+            <translation>%1님이 내 캐스트를 리캐스트했습니다</translation>
+        </message>
+        <message id="genycaster.notifications.system_actor_follow">
+            <source>%1 followed you</source>
+            <translation>%1님이 나를 팔로우했습니다</translation>
+        </message>
+        <message id="genycaster.notifications.system_actor_quote">
+            <source>%1 quoted your cast</source>
+            <translation>%1님이 내 캐스트를 인용했습니다</translation>
+        </message>
+        <message id="genycaster.notifications.system_actor_buzz">
+            <source>%1 sent you a GenyBuzz</source>
+            <translation>%1님이 GenyBuzz를 보냈습니다</translation>
+        </message>
         <message id="genycaster.notifications.system_verification">
             <source>Verifying notification setup.</source>
             <translation>알림 설정을 확인하는 중입니다.</translation>

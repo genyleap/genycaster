@@ -17,6 +17,7 @@ IDS = {key: PREFIX + key for key in (
     "channel", "title", "activity", "reply", "mention", "reaction", "recast",
     "follow", "quote", "buzz", "verification", "unread",
 )}
+IDS.update({"actor_" + key: PREFIX + "actor_" + key for key in ("reply", "mention", "reaction", "recast", "follow", "quote", "buzz")})
 IDS.update(open="genycaster.desktop.open", quit="genycaster.desktop.quit")
 MARKER = "/* notification-catalog:begin */"
 END = "/* notification-catalog:end */"
@@ -43,7 +44,7 @@ def load_catalogs(directory: Path) -> dict[str, dict[str, str]]:
             text = "".join(translation.itertext()).strip()
             if not text or len(text) > 256 or re.search(r"[\x00-\x1f\x7f]", text):
                 raise ValueError(f"Invalid notification text {locale}: {identifier}")
-            if sorted(re.findall(r"%[1-9n]", text)) != (["%1"] if identifier == IDS["unread"] else []):
+            if sorted(re.findall(r"%[1-9n]", text)) != (["%1"] if identifier == IDS["unread"] or identifier.startswith(PREFIX + "actor_") else []):
                 raise ValueError(f"Invalid notification placeholders {locale}: {identifier}")
             messages[identifier] = text
         if set(messages) != set(IDS.values()):

@@ -49,6 +49,34 @@
             <source>New GenyBuzz</source>
             <translation>新しい GenyBuzz</translation>
         </message>
+        <message id="genycaster.notifications.system_actor_reply">
+            <source>%1 replied to your cast</source>
+            <translation>%1 があなたのキャストに返信しました</translation>
+        </message>
+        <message id="genycaster.notifications.system_actor_mention">
+            <source>%1 mentioned you</source>
+            <translation>%1 があなたをメンションしました</translation>
+        </message>
+        <message id="genycaster.notifications.system_actor_reaction">
+            <source>%1 reacted to your cast</source>
+            <translation>%1 があなたのキャストにリアクションしました</translation>
+        </message>
+        <message id="genycaster.notifications.system_actor_recast">
+            <source>%1 recast your cast</source>
+            <translation>%1 があなたのキャストをリキャストしました</translation>
+        </message>
+        <message id="genycaster.notifications.system_actor_follow">
+            <source>%1 followed you</source>
+            <translation>%1 があなたをフォローしました</translation>
+        </message>
+        <message id="genycaster.notifications.system_actor_quote">
+            <source>%1 quoted your cast</source>
+            <translation>%1 があなたのキャストを引用しました</translation>
+        </message>
+        <message id="genycaster.notifications.system_actor_buzz">
+            <source>%1 sent you a GenyBuzz</source>
+            <translation>%1 があなたに GenyBuzz を送りました</translation>
+        </message>
         <message id="genycaster.notifications.system_verification">
             <source>Verifying notification setup.</source>
             <translation>通知設定を確認しています。</translation>

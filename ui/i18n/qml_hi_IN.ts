@@ -49,6 +49,34 @@
             <source>New GenyBuzz</source>
             <translation>नया GenyBuzz</translation>
         </message>
+        <message id="genycaster.notifications.system_actor_reply">
+            <source>%1 replied to your cast</source>
+            <translation>%1 ने आपके कास्ट का जवाब दिया</translation>
+        </message>
+        <message id="genycaster.notifications.system_actor_mention">
+            <source>%1 mentioned you</source>
+            <translation>%1 ने आपका उल्लेख किया</translation>
+        </message>
+        <message id="genycaster.notifications.system_actor_reaction">
+            <source>%1 reacted to your cast</source>
+            <translation>%1 ने आपके कास्ट पर प्रतिक्रिया दी</translation>
+        </message>
+        <message id="genycaster.notifications.system_actor_recast">
+            <source>%1 recast your cast</source>
+            <translation>%1 ने आपका कास्ट फिर से साझा किया</translation>
+        </message>
+        <message id="genycaster.notifications.system_actor_follow">
+            <source>%1 followed you</source>
+            <translation>%1 ने आपको फ़ॉलो किया</translation>
+        </message>
+        <message id="genycaster.notifications.system_actor_quote">
+            <source>%1 quoted your cast</source>
+            <translation>%1 ने आपके कास्ट को उद्धृत किया</translation>
+        </message>
+        <message id="genycaster.notifications.system_actor_buzz">
+            <source>%1 sent you a GenyBuzz</source>
+            <translation>%1 ने आपको GenyBuzz भेजा</translation>
+        </message>
         <message id="genycaster.notifications.system_verification">
             <source>Verifying notification setup.</source>
             <translation>सूचना सेटअप की पुष्टि हो रही है।</translation>

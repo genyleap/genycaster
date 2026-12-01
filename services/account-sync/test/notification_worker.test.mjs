@@ -94,3 +94,21 @@ test('optional preview extraction does not misattribute grouped reactions or exp
     assert.equal(events[1].preview,undefined);
     assert.deepEqual(events[2].preview,{actor:'Carol',text:''});
 });
+
+test('compact authored messages and complementary same-FID profile fields retain previews',()=>{
+    const avatar='https://i.imgur.com/avatar.png';
+    const person={fid:7,display_name:'Alice',pfp_url:avatar};
+    const rows=[
+        {type:'reply',timestamp:time,user:person,cast:{hash,text:'Compact reply'}},
+        {type:'mention',timestamp:time,user:{user:{fid:7,display_name:'Alice'}},cast:{hash,author:{fid:7,pfp_url:avatar}},text:'Envelope mention'},
+        {type:'quote',timestamp:time,user:{fid:7,display_name:'Alice'},cast:{hash,author:{fid:8,pfp_url:avatar},text:'Wrong author'}},
+        {type:'recast',timestamp:time,user:person,cast:{hash,author:{fid:42},text:'Original cast'}},
+        {type:'reply',timestamp:time,user:person,cast:{hash:'b'.repeat(40),author:{display_name:'Unknown'},text:'Unverified author'}}];
+    const result=normalizeIndexedNotifications({notifications:rows},'42',now).events;
+    assert.deepEqual(result.map(e=>e.preview),[
+        {actor:'Alice',text:'Compact reply',avatar},
+        {actor:'Alice',text:'Envelope mention',avatar},
+        {actor:'Alice',text:'',avatar},
+        {actor:'Alice',text:'',avatar}
+    ]);
+});

@@ -49,6 +49,34 @@
             <source>New GenyBuzz</source>
             <translation>Novo GenyBuzz</translation>
         </message>
+        <message id="genycaster.notifications.system_actor_reply">
+            <source>%1 replied to your cast</source>
+            <translation>%1 respondeu ao seu cast</translation>
+        </message>
+        <message id="genycaster.notifications.system_actor_mention">
+            <source>%1 mentioned you</source>
+            <translation>%1 mencionou você</translation>
+        </message>
+        <message id="genycaster.notifications.system_actor_reaction">
+            <source>%1 reacted to your cast</source>
+            <translation>%1 reagiu ao seu cast</translation>
+        </message>
+        <message id="genycaster.notifications.system_actor_recast">
+            <source>%1 recast your cast</source>
+            <translation>%1 republicou seu cast</translation>
+        </message>
+        <message id="genycaster.notifications.system_actor_follow">
+            <source>%1 followed you</source>
+            <translation>%1 começou a seguir você</translation>
+        </message>
+        <message id="genycaster.notifications.system_actor_quote">
+            <source>%1 quoted your cast</source>
+            <translation>%1 citou seu cast</translation>
+        </message>
+        <message id="genycaster.notifications.system_actor_buzz">
+            <source>%1 sent you a GenyBuzz</source>
+            <translation>%1 enviou um GenyBuzz para você</translation>
+        </message>
         <message id="genycaster.notifications.system_verification">
             <source>Verifying notification setup.</source>
             <translation>Verificando a configuração das notificações.</translation>

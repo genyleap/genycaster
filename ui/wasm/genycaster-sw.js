@@ -262,7 +262,10 @@ async function privateNotificationPreview(wake,strings) {
         const icon=avatar&&["image/png","image/jpeg"].includes(avatar.mime)&&typeof avatar.data==="string"&&
             avatar.data.length<=32768&&/^[A-Za-z0-9+/]+={0,2}$/.test(avatar.data)
             ?"data:"+avatar.mime+";base64,"+avatar.data:null;
-        return {title:strings[value.category],body:[actor,text].filter(Boolean).join(" — ")||strings.activity,icon,
+        const template=strings["actor_"+value.category];
+        const named=actor&&typeof template==="string"&&template.includes("%1");
+        return {title:named?template.replace("%1",()=>actor):strings[value.category],
+            body:named?text:([actor,text].filter(Boolean).join(" — ")||strings.activity),icon,
             capability:before.previewCapability};
     }catch{return null;}
 }
@@ -311,7 +314,7 @@ self.addEventListener("push",event=>{
             catch{preview=null;}
         }
         await self.registration.showNotification(preview?.title||strings.title,{
-            body:preview?.body||strings.activity,...(preview?.icon?{icon:preview.icon}:{}),tag,data:wake,renotify:false
+            body:preview?preview.body:strings.activity,...(preview?.icon?{icon:preview.icon}:{}),tag,data:wake,renotify:false
         });
         await applyNotificationBadge(wake,status.badge);
         if(preview){

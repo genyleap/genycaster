@@ -1,47 +1,41 @@
-// Return only small, bounded raster bytes from the configured media gateway.
-// No device-facing remote URL; no arbitrary origin or credentials.
+// Return only bounded, re-encoded raster bytes from the configured gateway.
+// The device never receives a remote image URL or an arbitrary network target.
+import sharp from 'sharp';
 import {previewAvatar} from './notification_delivery.mjs';
-const limit=24*1024;
-function dimensions(bytes,mime) {
-    if(mime==='image/png'&&bytes.length>=33&&bytes.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10]))&&
-        bytes.readUInt32BE(8)===13&&bytes.toString('ascii',12,16)==='IHDR')
-        return [bytes.readUInt32BE(16),bytes.readUInt32BE(20)];
-    if(mime!=='image/jpeg'||bytes.length<4||bytes.readUInt16BE(0)!==0xffd8)return null;
-    for(let i=2;i+4<=bytes.length;){
-        if(bytes[i++]!==0xff)return null;
-        while(i<bytes.length&&bytes[i]===0xff)i++;
-        const marker=bytes[i++];
-        if(marker===0xda||marker===0xd9||i+2>bytes.length)return null;
-        const length=bytes.readUInt16BE(i);
-        if(length<2||i+length>bytes.length)return null;
-        if([0xc0,0xc1,0xc2].includes(marker)&&length>=8)
-            return [bytes.readUInt16BE(i+5),bytes.readUInt16BE(i+3)];
-        i+=length;
-    }
-    return null;
-}
+const inputLimit=2*1024*1024, outputLimit=24*1024;
+const formats=new Map([['image/jpeg','jpeg'],['image/png','png'],['image/webp','webp'],['image/avif','heif'],['image/gif','gif']]);
+let active=0;
 export async function privatePreviewMedia(preview,gateway,fetchImpl=fetch) {
     if(!preview)return null;
     const {avatar,...text}=preview;
-    if(!previewAvatar(avatar))return text;
-    try{
+    if(!previewAvatar(avatar)||active>=4)return text;
+    active++;
+    try {
         const url=new URL('/v1/browser/images',gateway);
         url.searchParams.set('url',avatar);
-        const response=await fetchImpl(url,{redirect:'error',signal:AbortSignal.timeout(1800),
-            headers:{accept:'image/jpeg,image/png'}});
+        const response=await fetchImpl(url,{redirect:'error',signal:AbortSignal.timeout(2200),
+            headers:{accept:'image/webp,image/png,image/jpeg,image/gif'}});
         if(!response.ok||!response.body)return text;
         const mime=response.headers.get('content-type')?.split(';')[0];
-        if(!['image/jpeg','image/png'].includes(mime)||Number(response.headers.get('content-length'))>limit){
+        if(!formats.has(mime)||Number(response.headers.get('content-length'))>inputLimit){
             await response.body.cancel();return text;
         }
         const reader=response.body.getReader(),chunks=[];let size=0;
-        try{
+        try {
             for(;;){const {done,value}=await reader.read();if(done)break;
-                size+=value.byteLength;if(size>limit){await reader.cancel();return text;}
+                size+=value.byteLength;if(size>inputLimit){await reader.cancel();return text;}
                 chunks.push(Buffer.from(value));}
         }finally{reader.releaseLock();}
-        const bytes=Buffer.concat(chunks),dim=dimensions(bytes,mime);
-        if(!dim||dim.some(n=>n<1||n>256))return text;
-        return {...text,avatar:{mime,data:bytes.toString('base64')}};
+        // Decode only the first frame, cap source pixels, strip metadata,
+        // normalize orientation and dimensions; never preserve upstream bytes.
+        const input=sharp(Buffer.concat(chunks),{limitInputPixels:4194304,failOn:'error',pages:1});
+        const meta=await input.metadata();
+        if(meta.format!==formats.get(mime)||!meta.width||!meta.height||
+            meta.width*meta.height>4194304)return text;
+        const bytes=await input.rotate().resize(128,128,{fit:'cover',position:'centre'})
+            .flatten({background:'#e5e7eb'}).jpeg({quality:78,mozjpeg:true}).timeout({seconds:1}).toBuffer();
+        if(!bytes.length||bytes.length>outputLimit)return text;
+        return {...text,avatar:{mime:'image/jpeg',data:bytes.toString('base64')}};
     }catch{return text;}
+    finally{active--;}
 }

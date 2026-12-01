@@ -49,6 +49,34 @@
             <source>New GenyBuzz</source>
             <translation>جنی‌باز جدید</translation>
         </message>
+        <message id="genycaster.notifications.system_actor_reply">
+            <source>%1 replied to your cast</source>
+            <translation>%1 به کست شما پاسخ داد</translation>
+        </message>
+        <message id="genycaster.notifications.system_actor_mention">
+            <source>%1 mentioned you</source>
+            <translation>%1 شما را منشن کرد</translation>
+        </message>
+        <message id="genycaster.notifications.system_actor_reaction">
+            <source>%1 reacted to your cast</source>
+            <translation>%1 به کست شما واکنش نشان داد</translation>
+        </message>
+        <message id="genycaster.notifications.system_actor_recast">
+            <source>%1 recast your cast</source>
+            <translation>%1 کست شما را بازنشر کرد</translation>
+        </message>
+        <message id="genycaster.notifications.system_actor_follow">
+            <source>%1 followed you</source>
+            <translation>%1 شما را دنبال کرد</translation>
+        </message>
+        <message id="genycaster.notifications.system_actor_quote">
+            <source>%1 quoted your cast</source>
+            <translation>%1 کست شما را نقل کرد</translation>
+        </message>
+        <message id="genycaster.notifications.system_actor_buzz">
+            <source>%1 sent you a GenyBuzz</source>
+            <translation>%1 یک GenyBuzz برای شما فرستاد</translation>
+        </message>
         <message id="genycaster.notifications.system_verification">
             <source>Verifying notification setup.</source>
             <translation>در حال تأیید تنظیمات اعلان‌ها.</translation>

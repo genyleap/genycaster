@@ -255,6 +255,29 @@ public final class GenyPush {
             default:return R.string.geny_push_title;
         }
     }
+    private static int actorActivityTitle(String category) {
+        switch(category) {
+            case "reply":return R.string.geny_push_actor_reply;
+            case "mention":return R.string.geny_push_actor_mention;
+            case "reaction":return R.string.geny_push_actor_reaction;
+            case "recast":return R.string.geny_push_actor_recast;
+            case "follow":return R.string.geny_push_actor_follow;
+            case "quote":return R.string.geny_push_actor_quote;
+            case "buzz":return R.string.geny_push_actor_buzz;
+            default:return 0;
+        }
+    }
+    private static boolean namedPreview(JSONObject details) {
+        if(details==null)return false;
+        String actor=details.optString("actor","");
+        return !actor.isEmpty()&&actor.length()<=160&&details.optString("text","").length()<=480
+            &&actorActivityTitle(details.optString("category"))!=0;
+    }
+    private static String previewTitle(Context c,JSONObject details) {
+        if(namedPreview(details))return translated(c,actorActivityTitle(details.optString("category")))
+            .replace("%1",details.optString("actor"));
+        return translated(c,activityTitle(details==null?null:details.optString("category")));
+    }
     public static synchronized boolean setPresentation(Context c,String id,String capability,String origin) {
         if(!id.equals(binding(c))||!capability.matches("[A-Za-z0-9_-]{43}")||!validOrigin(origin))return false;
         return prefs(c).edit().putString("presentation_capability",capability).putString("presentation_origin",origin).commit();
@@ -368,7 +391,7 @@ public final class GenyPush {
         // Bound the OS queue even when the app is never opened.
         for(int i=0;i<=active.size()-MAX_ALERTS;i++)manager.cancel(active.get(i).getTag(),ALERT);
         Notification.Builder child=alertBuilder(c)
-            .setContentTitle(translated(c,activityTitle(details==null?null:details.optString("category"))))
+            .setContentTitle(previewTitle(c,details))
             .setContentText(previewBody(c,details))
             .setStyle(new Notification.BigTextStyle().bigText(previewBody(c,details)))
             .setPublicVersion(publicAlert).setContentIntent(openIntent(c,id,event))
@@ -408,6 +431,7 @@ public final class GenyPush {
         if(details==null)return translated(c,R.string.geny_push_activity);
         String actor=details.optString("actor",""),text=details.optString("text","");
         if(actor.length()>160||text.length()>480)return translated(c,R.string.geny_push_activity);
+        if(namedPreview(details))return text;
         if(actor.isEmpty())return text.isEmpty()?translated(c,R.string.geny_push_activity):text;
         return text.isEmpty()?actor:actor+" — "+text;
     }

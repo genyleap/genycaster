@@ -8,7 +8,7 @@ const code=execFileSync('python3',['-c',
     'from pathlib import Path; from ci.generate_notification_catalog import load_catalogs,render_worker; print(render_worker(Path("ui/wasm/genycaster-sw.js").read_text(),load_catalogs(Path("ui/i18n"))))'],
     {cwd:root,encoding:'utf8'});
 const wake={version:2,eventId:'social:test',kind:'inbox-wake',subscriptionId:'11111111-2222-4333-8444-555555555555'};
-function fixture(active=true,windows=[],localId=wake.subscriptionId,mode="",capability="",language="en",systemLanguage="en-US",badge=null,prior=null) {
+function fixture(active=true,windows=[],localId=wake.subscriptionId,mode="",capability="",language="en",systemLanguage="en-US",badge=null,prior=null,detail={category:"reply",actor:"Alice",text:"Private activity"}) {
     const handlers={},shown=[],requests=[],opened=[],badges=[];
     const stored=new Map([['language',language],['active',localId?{id:localId,previewCapability:capability}:null],['badge',prior]]);
     const indexedDB={open(){
@@ -26,7 +26,7 @@ function fixture(active=true,windows=[],localId=wake.subscriptionId,mode="",capa
         clients:{matchAll:async()=>windows,openWindow:async url=>opened.push(url)}};
     vm.runInNewContext(code,{self,URL,AbortSignal,fetch:async(url,options)=>{
         requests.push({url:String(url),options});
-        if(String(url).endsWith("/preview/read"))return {ok:true,text:async()=>JSON.stringify({category:"reply",actor:"Alice",text:"Private activity"})};
+        if(String(url).endsWith("/preview/read"))return {ok:true,text:async()=>JSON.stringify(detail)};
         return {ok:true,json:async()=>({active,badge})};
     }});
     async function fire(name,props) {
@@ -100,8 +100,8 @@ test('WebKit push-only worker never registers a fetch interceptor',async()=>{
 test('opted-in preview uses only scoped uncached HTTPS capability; notification data remains opaque',async()=>{
     const capability='A'.repeat(43),f=fixture(true,[],wake.subscriptionId,'',capability);
     await f.fire('push',{data:{text:()=>JSON.stringify(wake)}});
-    assert.equal(f.shown[0][0],'New reply');
-    assert.equal(f.shown[0][1].body,'Alice — Private activity');
+    assert.equal(f.shown[0][0],'Alice replied to your cast');
+    assert.equal(f.shown[0][1].body,'Private activity');
     const req=f.requests.find(r=>r.url.endsWith('/preview/read'));
     assert.equal(req.options.credentials,'omit');assert.equal(req.options.cache,'no-store');
     assert.equal(req.options.headers.Authorization,'GenycasterPreview '+capability);
@@ -119,8 +119,8 @@ test('cold worker follows the application locale, then system locale, with Engli
     }
     const detailed=fixture(true,[],wake.subscriptionId,'','A'.repeat(43),'es');
     await detailed.fire('push',{data:{text:()=>JSON.stringify(wake)}});
-    assert.equal(detailed.shown[0][0],'Nueva respuesta');
-    assert.equal(detailed.shown[0][1].body,'Alice — Private activity');
+    assert.equal(detailed.shown[0][0],'Alice respondió a tu cast');
+    assert.equal(detailed.shown[0][1].body,'Private activity');
 });
 
 test('background badge uses authenticated count independently of private preview and rejects older watermarks',async()=>{
@@ -136,4 +136,17 @@ test('background badge uses authenticated count independently of private preview
     const revoked=fixture(false,[],wake.subscriptionId,'','','en','en-US',badge);
     await revoked.fire('push',{data:{text:()=>JSON.stringify(wake)}});
     assert.deepEqual(revoked.badges,[]);
+});
+
+test('reaction title identifies the actor without fabricating text; avatar stays out of activation data',async()=>{
+    const detail={category:'reaction',actor:'Alice $&',text:'',avatar:{mime:'image/jpeg',data:'YWJj'}};
+    const f=fixture(true,[],wake.subscriptionId,'','A'.repeat(43),'en','en-US',null,null,detail);
+    await f.fire('push',{data:{text:()=>JSON.stringify(wake)}});
+    assert.equal(f.shown[0][0],'Alice $& reacted to your cast');
+    assert.equal(f.shown[0][1].body,'');
+    assert.equal(f.shown[0][1].icon,'data:image/jpeg;base64,YWJj');
+    assert.deepEqual(JSON.parse(JSON.stringify(f.shown[0][1].data)),wake);
+    const hidden=fixture(true,[],wake.subscriptionId,'','','en','en-US',null,null,detail);
+    await hidden.fire('push',{data:{text:()=>JSON.stringify(wake)}});
+    assert.equal(hidden.shown[0][0],'New activity');assert.equal(hidden.shown[0][1].icon,undefined);
 });

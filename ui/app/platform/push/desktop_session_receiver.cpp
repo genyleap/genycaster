@@ -394,8 +394,19 @@ private:
                 const auto actor=detail.value(QStringLiteral("actor")).toString();
                 const auto text=detail.value(QStringLiteral("text")).toString();
                 if(actor.size()<=160&&text.size()<=480){
-                    if(!actor.isEmpty()||!text.isEmpty())
+                    const auto category=detail.value(QStringLiteral("category")).toString();
+                    const QStringList namedCategories{QStringLiteral("reply"),QStringLiteral("mention"),
+                        QStringLiteral("reaction"),QStringLiteral("recast"),QStringLiteral("follow"),
+                        QStringLiteral("quote"),QStringLiteral("buzz")};
+                    if(!actor.isEmpty()&&namedCategories.contains(category)){
+                        const auto format=notificationText(QStringLiteral("actor_")+category);
+                        if(format.contains(QStringLiteral("%1"))){
+                            title=format.arg(actor);
+                            message=text;
+                        }
+                    }else if(!actor.isEmpty()||!text.isEmpty()){
                         message=actor.isEmpty()?text:text.isEmpty()?actor:actor+QStringLiteral("\n")+text;
+                    }
                 }
             }
             const bool current=preview==session::read(QStringLiteral("preview"));
@@ -433,7 +444,7 @@ private:
         }
         auto* watcher=new QDBusPendingCallWatcher(m_notifications.asyncCall(
             QStringLiteral("Notify"),QStringLiteral("Genycaster"),m_notification,
-            QStringLiteral("genycaster"),title,message.toHtmlEscaped(),
+            QStringLiteral("genycaster"),title.toHtmlEscaped(),message.toHtmlEscaped(),
             actions,hints,static_cast<int>(-1)),this);
         connect(watcher,&QDBusPendingCallWatcher::finished,this,[this,watcher,receipt,ack,preview,avatarFile]{
             const QDBusPendingReply<uint> response=*watcher;

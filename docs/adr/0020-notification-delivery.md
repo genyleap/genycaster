@@ -298,3 +298,26 @@ generic until their independent private-capability receivers and signing
 are qualified. Production FCM and desktop preview activation requires both
 migration 023 and a matching API/worker revision; a client update alone
 cannot enable this setting.
+
+### Rich activity presentation
+
+Compact reply/mention/quote envelopes retain text only when the single
+actor matches the explicit cast author, or when an absent author is
+represented by the envelope's single actor. Fields from complementary
+profiles are merged only by the same FID; grouped activity never borrows
+an arbitrary actor. Reactions and recasts do not copy the original cast
+text as a message from the actor.
+
+The Account API uses the existing restricted public raster gateway and
+normalizes its image bytes to a 128-pixel JPEG. Input bytes, pixels,
+concurrent transforms and output bytes are bounded. No external image
+URL, capability, or actor information is added to the third-party wake
+or activation receipt. Existing authorization rechecks remain mandatory.
+
+The Qt catalogs export actor/activity title templates to Web Push, Android
+FCM and desktop-session helpers. An authored cast supplies the body;
+actor-only activity does not invent a message. A disabled or unavailable
+preview retains the generic alert. WebKit iOS web apps may ignore custom
+notification icons; native APNs service extensions and native WNS rich
+presentation require separate provisioned implementations and OS tests.
+The desktop tray fallback is subject to OS presentation policies.

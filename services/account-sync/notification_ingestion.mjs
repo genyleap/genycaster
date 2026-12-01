@@ -3,7 +3,7 @@
 import {createHash} from 'node:crypto';
 import {setTimeout as delay} from 'node:timers/promises';
 import {trustedOrigin} from '../deployment_config.mjs';
-import {normalizeEvent,normalizePreview} from './notification_delivery.mjs';
+import {normalizeEvent,normalizePreview,previewAvatar,previewText} from './notification_delivery.mjs';
 
 const typeMap=new Map([
     ...['cast-mention','mention','mentions'].map(k=>[k,'mention']),
@@ -25,6 +25,7 @@ const timestamp=v=>{
     return typeof v==='string'&&/^\d{4}-\d{2}-\d{2}T/.test(v)?Date.parse(v):NaN;
 };
 const actor=v=>fid(v?.user?.fid??v?.fid);
+const profile=v=>v?.user??v;
 const eventId=parts=>'social:'+createHash('sha256').update(JSON.stringify(parts)).digest('hex');
 
 export function normalizeIndexedNotifications(raw,viewer,now=Date.now()) {
@@ -57,12 +58,22 @@ export function normalizeIndexedNotifications(raw,viewer,now=Date.now()) {
         const targetId=targetKind==='cast'?cast:targetKind==='profile'?sorted[0]:'';
         const event=normalizeEvent({eventId:id,kind,occurredAt:at,targetKind,targetId},now);
         // Never attribute a grouped activity to an arbitrary first actor.
-        const profiles=[row.user,row.user?.user,row.cast?.author,
-            ...['reactions','follows'].flatMap(k=>Array.isArray(row[k])?row[k].slice(0,100).map(x=>x?.user??x):[])];
-        const single=sorted.length===1?profiles.find(p=>fid(p?.fid)===sorted[0]&&(p.display_name||p.displayName||p.username)):null;
-        const preview=normalizePreview({actor:single?.display_name??single?.displayName??single?.username??'',
-            text:immutable&&single&&author===sorted[0]?row.cast?.text??'':'',
-            avatar:single?.pfp_url??single?.pfpUrl??''});
+        const profiles=[profile(row.user),profile(row.cast?.author),
+            ...['reactions','follows'].flatMap(k=>Array.isArray(row[k])?row[k].slice(0,100).map(profile):[])]
+            .filter(p=>sorted.length===1&&fid(p?.fid)===sorted[0]);
+        // Resolve each field independently from the same verified actor:
+        // the compact envelope may have a name but the cast author has a PFP.
+        const name=profiles.map(p=>[p.display_name,p.displayName,p.username]
+            .map(v=>previewText(v,80)).find(Boolean)).find(Boolean)||'';
+        const avatar=profiles.flatMap(p=>[p.pfp_url,p.pfpUrl])
+            .map(previewAvatar).find(Boolean)||'';
+        // Match the C++ codec's compact reply shape. Only use envelope
+        // identity when author is absent, never override a contradictory
+        // or malformed explicit author, or attribute a grouped activity.
+        const ownsCast=immutable&&sorted.length===1&&
+            (author===sorted[0]||(!Object.hasOwn(row.cast??{},'author')&&actor(row.user)===sorted[0]));
+        const text=ownsCast?(row.cast?.text??row.text??''):'';
+        const preview=normalizePreview({actor:name,text,avatar});
         events.set(id,preview?{...event,preview}:event);
     }
     const cursor=raw.next?.cursor??null;
