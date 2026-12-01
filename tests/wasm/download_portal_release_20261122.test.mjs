@@ -202,8 +202,8 @@ test('Superellipse SVG must never cover bare labels, architecture text or badges
   assert.doesNotMatch(rule[1],/z-index:\s*0\s*;/);
   assert.match(css,/\.gs-shaped\s*\{[^}]*isolation:isolate/);
   assert.match(css,/\.gs-shaped > :not\(svg\.gs-shape\) \{position:relative;z-index:1\}/);
-  assert.match(html,/class="version">v1\.1\.0 · Stable/);
-  assert.match(html,/Version 1\.1\.0<\/span>/);
+  assert.match(html,/class="version">v1\.2\.0 · Stable/);
+  assert.match(html,/Version 1\.2\.0<\/span>/);
   assert.match(script,/button\.textContent = label/);
   assert.match(script,/label\.textContent = !loaded/);
 });
