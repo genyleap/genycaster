@@ -23,6 +23,9 @@ GenyDrawer {
     // occlusion guard deliberately unmounts those inputs. Reserve layout
     // space for suggestions instead, keeping the same DOM field alive.
     readonly property bool browserMentionDock: Qt.platform.os === "wasm"
+    // Handsets reserve a keyboard-safe suggestion row instead of covering
+    // the Cancel/Publish header. Desktop uses a caret-aligned popup.
+    readonly property bool mentionDock: root.browserMentionDock || root.compact
     property string mentionQuery: ""
     property bool mentionApplying: false
     property bool mentionDismissed: false
@@ -68,14 +71,14 @@ GenyDrawer {
         if (token.query === root.mentionQuery) return
         root.mentionQuery = token.query
         root.mentionIndex = 0
-        presentationBridge.clearMentionSuggestions()
-        if (!root.browserMentionDock) mentionPopup.open()
         mentionDebounce.restart()
+        presentationBridge.clearMentionSuggestions()
+        if (!root.mentionDock) mentionPopup.open()
     }
     function chooseMention(row) {
         // A browser tap may move DOM focus before Qt emits clicked. The
         // token is still revalidated against the live editor and cursor.
-        const token = root.currentMentionToken(root.browserMentionDock)
+        const token = root.currentMentionToken(root.mentionDock)
         const editor = root.mentionEditor
         if (!token || token.query !== root.mentionQuery || !row || !row.username) return
         root.mentionApplying = true
@@ -83,8 +86,8 @@ GenyDrawer {
         const committed = root.compact
             ? richComposer.setBlockPlainEditorText(0, editor.text)
             : visualEditor.commitActiveEditor()
-        if (committed && richComposer.resolveMention(block, token.start, token.length,
-                Number(row.fid), String(row.username), String(row.displayName || ""), true)) {
+        if (committed && richComposer.resolveMentionByFid(block, token.start, token.length,
+                String(row.fidString), String(row.username), String(row.displayName || ""), true)) {
             const updated = richComposer.blocks[block]
             editor.text = root.compact ? String(updated.text) : visualEditor.formattedMarkup(updated)
             editor.cursorPosition = Math.min(editor.length, token.start + String(row.username).length + 2)
@@ -94,7 +97,7 @@ GenyDrawer {
         root.mentionApplying = false
     }
     function handleMentionKey(event) {
-        if (!mentionPopup.opened && !(root.browserMentionDock && root.mentionQuery.length)) return false
+        if (!mentionPopup.opened && !(root.mentionDock && root.mentionQuery.length)) return false
         const count = presentationBridge.mentionSuggestions.length
         if (event.key === Qt.Key_Escape || event.key === Qt.Key_Back) {
             root.dismissMentionLookup()
@@ -122,6 +125,9 @@ GenyDrawer {
     Connections {
         target: presentationBridge
         function onAuthenticationStateChanged() { root.clearMentionLookup() }
+        function onMentionSuggestionsChanged() {
+            root.mentionIndex = Math.min(root.mentionIndex, Math.max(0, presentationBridge.mentionSuggestions.length - 1))
+        }
     }
     Connections {
         target: root.mentionEditor
@@ -132,7 +138,7 @@ GenyDrawer {
         function onCursorPositionChanged() { root.updateMentionLookup() }
         function onEditingFocusChanged() {
             if (root.mentionEditor && root.mentionEditor.editingFocus) root.updateMentionLookup()
-            else if (!root.mentionApplying && !root.browserMentionDock) root.clearMentionLookup()
+            else if (!root.mentionApplying && !root.mentionDock) root.clearMentionLookup()
         }
         function onPreeditTextChanged() { root.updateMentionLookup() }
     }
@@ -2820,7 +2826,7 @@ GenyDrawer {
             id: browserMentionRail
             objectName: "composerBrowserMentionSuggestions"
             readonly property bool browserEditorOccludes: true
-            visible: root.browserMentionDock && root.opened
+            visible: root.mentionDock && root.opened
                      && root.editorMode === "visual" && root.mentionQuery.length > 0
             Layout.fillWidth: true
             Layout.leftMargin: root.compact ? Theme.mobileGutter : Theme.space6
@@ -2833,7 +2839,9 @@ GenyDrawer {
                 Layout.fillWidth: true
                 text: presentationBridge.mentionSearchBusy || mentionDebounce.running
                     ? qsTrId("genycaster.composer.mention_searching")
-                    : qsTrId("genycaster.composer.mention_no_matches")
+                    : presentationBridge.mentionSearchFailed
+                        ? qsTrId("genycaster.runtime.the_read_could_not_be_completed")
+                        : qsTrId("genycaster.composer.mention_no_matches")
                 color: Theme.inkMuted
                 elide: Text.ElideRight
                 font.pixelSize: Theme.typeCaptionSize
@@ -3186,21 +3194,25 @@ GenyDrawer {
     Popup {
         id: mentionPopup
         objectName: "composerMentionSuggestions"
-        parent: Overlay.overlay
+        parent: root.contentItem
+        z: 100
         focus: false
         modal: false
         closePolicy: Popup.NoAutoClose
         padding: 4
         width: Math.min(420, Math.max(160, parent.width - 24),
                         root.mentionEditor ? root.mentionEditor.width : 420)
-        x: root.mentionEditor ? Math.max(12, Math.min(parent.width - width - 12,
-            root.mentionEditor.mapToItem(parent, 0, 0).x)) : 12
+        x: root.mentionEditor && parent ? Math.max(8, Math.min(parent.width - width - 8,
+            root.mentionEditor.mapToItem(parent, root.mentionEditor.cursorRectangle.x, 0).x)) : 8
         y: {
-            if (!root.mentionEditor) return 0
+            if (!root.mentionEditor || !parent) return 0
             const rect = root.mentionEditor.cursorRectangle
-            const at = root.mentionEditor.mapToItem(parent, 0, rect.y)
-            return at.y >= height + 8 ? at.y - height - 6
-                : Math.max(8, Math.min(parent.height - height - 8, at.y + rect.height + 6))
+            const at = root.mentionEditor.mapToItem(parent, rect.x, rect.y)
+            const below = at.y + rect.height + 6
+            // Prefer below the caret; only flip above when space is limited.
+            if (below + height <= parent.height - 8) return below
+            if (at.y - height - 6 >= 8) return at.y - height - 6
+            return Math.max(8, Math.min(parent.height - height - 8, below))
         }
         height: Math.min(contentItem.implicitHeight + topPadding + bottomPadding,
                          Math.max(64, parent.height - 16))
@@ -3217,7 +3229,9 @@ GenyDrawer {
                 padding: 10
                 color: Theme.inkMuted
                 text: presentationBridge.mentionSearchBusy || mentionDebounce.running
-                    ? qsTrId("genycaster.composer.mention_searching") : qsTrId("genycaster.composer.mention_no_matches")
+                    ? qsTrId("genycaster.composer.mention_searching") : presentationBridge.mentionSearchFailed
+                        ? qsTrId("genycaster.runtime.the_read_could_not_be_completed")
+                        : qsTrId("genycaster.composer.mention_no_matches")
                 font.pixelSize: Theme.typeCaptionSize
             }
             Repeater {

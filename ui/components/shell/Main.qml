@@ -70,6 +70,9 @@ ApplicationWindow {
     readonly property bool startupPending: nativeStartup
         && (!shellLoader || shellLoader.status !== Loader.Ready
             || !presentationBridge.authenticationStateObserved)
+    readonly property bool animateStartup: nativeStartup && Qt.platform.os !== "android"
+    readonly property int startupEntranceDuration: Theme.reduceMotion ? 0 : 300
+    readonly property int startupExitDuration: Theme.reduceMotion ? 0 : 240
     property bool startupRuntimeFailed: false
     readonly property bool startupFailed: startupRuntimeFailed || shellLoader.status === Loader.Error
     Connections {
@@ -89,7 +92,7 @@ ApplicationWindow {
         anchors.fill: parent
         asynchronous: rootWindow.nativeStartup && (typeof synchronousShellDiagnostics === "undefined" || !synchronousShellDiagnostics)
         visible: status === Loader.Ready
-        enabled: !rootWindow.startupPending
+        enabled: !rootWindow.startupPending && !startupSurface.visible
         sourceComponent: Component {
             AppShell { }
         }
@@ -104,13 +107,22 @@ ApplicationWindow {
     }
 
     Rectangle {
+        id: startupSurface
         anchors.fill: parent
         z: 10001
         objectName: "nativeStartupSurface"
-        visible: rootWindow.startupPending
+        // Keep the same cover in the scene until the ready shell is visible
+        // through its exit fade. Android’s sticky native overlay owns its fade.
+        opacity: rootWindow.startupPending ? 1 : 0
+        visible: rootWindow.startupPending || opacity > 0
+        Behavior on opacity {
+            enabled: rootWindow.animateStartup && !rootWindow.startupPending
+            NumberAnimation { duration: rootWindow.startupExitDuration; easing.type: Easing.OutCubic }
+        }
         MouseArea { anchors.fill: parent; enabled: parent.visible }
         color: Theme.background
         Image {
+            id: startupLogo
             anchors.centerIn: parent
             width: 96
             height: 96
@@ -121,6 +133,27 @@ ApplicationWindow {
             source: rootWindow.nativeStartup && (Qt.platform.os !== "android" || rootWindow.startupFailed)
                 ? "qrc:/qt/qml/Farcaster/Client/assets/branding/genycaster-launch.svg" : ""
             fillMode: Image.PreserveAspectFit
+            // iOS hands off from an already-visible system launch asset;
+            // never flash it away just to replay the entrance animation.
+            Component.onCompleted: {
+                if (rootWindow.animateStartup && !Theme.reduceMotion && rootWindow.startupPending)
+                    logoEntrance.start()
+            }
+            ParallelAnimation {
+                id: logoEntrance
+                NumberAnimation {
+                    target: startupLogo; property: "opacity"
+                    from: Qt.platform.os === "ios" ? 0.9 : 0
+                    to: 1; duration: rootWindow.startupEntranceDuration
+                    easing.type: Easing.OutCubic
+                }
+                NumberAnimation {
+                    target: startupLogo; property: "scale"
+                    from: Qt.platform.os === "ios" ? 0.97 : 0.88
+                    to: 1; duration: rootWindow.startupEntranceDuration
+                    easing.type: Easing.OutCubic
+                }
+            }
         }
         Label {
             anchors.horizontalCenter: parent.horizontalCenter

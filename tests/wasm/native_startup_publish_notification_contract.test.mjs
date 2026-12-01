@@ -60,7 +60,7 @@ test('Android uses one sticky native startup surface and releases after a ready 
     assert.match(manifest,/android.app.splash_screen_sticky/);
     assert.match(manifest,/@drawable\/geny_startup/);
     assert.match(main,/Qt.platform.os !== "android" \|\| rootWindow.startupFailed/);
-    assert.match(bootstrap,/QNativeInterface::QAndroidApplication::hideSplashScreen\(\)/);
+    assert.match(bootstrap,/QNativeInterface::QAndroidApplication::hideSplashScreen\(appearanceController\.reduceMotion\(\) \? 0 : 240\)/);
     assert.match(bootstrap,/setSystemBarsAppearance/);
     assert.match(read('properties/Android/res/values-v31/geny_startup.xml'),/windowSplashScreenAnimatedIcon/);
 });

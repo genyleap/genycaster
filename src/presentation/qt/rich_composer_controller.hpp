@@ -173,6 +173,11 @@ public:
         int blockIndex, int selectionStart, int selectionLength, qulonglong fid,
         const QString& username, const QString& displayName = {}, bool appendSeparator = false);
 
+    /** @brief Resolves a decimal FID without a lossy JavaScript Number conversion. */
+    Q_INVOKABLE bool resolveMentionByFid(
+        int blockIndex, int selectionStart, int selectionLength, const QString& fid,
+        const QString& username, const QString& displayName = {}, bool appendSeparator = false);
+
     /** @brief Returns native semantic syntax tokens; QML supplies only presentation colors. */
     Q_INVOKABLE QVariantList highlightTokens(const QString& source, const QString& language) const;
     Q_INVOKABLE QString detectLanguage(const QString& source) const;

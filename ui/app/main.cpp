@@ -1935,11 +1935,11 @@ int main(int argc, char* argv[])
     // Release only after the ready shell (or a diagnostic) has rendered.
     auto startupFrame = std::make_shared<QMetaObject::Connection>();
     *startupFrame = QObject::connect(mainWindow, &QQuickWindow::frameSwapped, &application,
-        [mainWindow, startupFrame, startupComplete, syncAndroidBars] {
+        [mainWindow, startupFrame, startupComplete, syncAndroidBars, &appearanceController] {
             if (mainWindow->property("startupPending").toBool()
                     && !mainWindow->property("startupFailed").toBool()) return;
             QObject::disconnect(*startupFrame);
-            QNativeInterface::QAndroidApplication::hideSplashScreen();
+            QNativeInterface::QAndroidApplication::hideSplashScreen(appearanceController.reduceMotion() ? 0 : 240);
             *startupComplete = true;
             syncAndroidBars();
         }, Qt::QueuedConnection);

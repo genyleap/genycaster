@@ -1054,8 +1054,18 @@ function revealReady() {
     fill.classList.add("measured");fill.style.width="100%";
     percent.textContent="";
     boot.classList.add("finished");
-    if(seen)boot.hidden=true;
-    else window.setTimeout(()=>{boot.hidden=true;},280);
+    // Both first launch and warm launch reveal immediately on real readiness,
+    // then retire the cover after its short composited fade, not an intro hold.
+    if(window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches || !boot.addEventListener)boot.hidden=true;
+    else {
+        const retire=event=>{
+            if(event && (event.target!==boot || event.propertyName!=="opacity"))return;
+            boot.removeEventListener("transitionend",retire);
+            boot.hidden=true;
+        };
+        boot.addEventListener("transitionend",retire);
+        window.setTimeout(()=>retire(),280);
+    }
     watchReleaseUpdates();
 }
 // Called synchronously from main.cpp after the QML root is constructed,

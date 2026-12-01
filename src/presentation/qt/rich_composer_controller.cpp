@@ -1677,6 +1677,17 @@ bool RichComposerController::resolveMention(
     return true;
 }
 
+bool RichComposerController::resolveMentionByFid(
+    const int blockIndex, const int selectionStart, const int selectionLength,
+    const QString& fid, const QString& username, const QString& displayName,
+    const bool appendSeparator)
+{
+    bool valid = false;
+    const auto value = fid.toULongLong(&valid, 10);
+    if (!valid || value == 0U || QString::number(value) != fid) return false;
+    return resolveMention(blockIndex, selectionStart, selectionLength, value, username, displayName, appendSeparator);
+}
+
 QVariantList RichComposerController::highlightTokens(const QString& source, const QString& language) const
 {
     QVariantList result{};

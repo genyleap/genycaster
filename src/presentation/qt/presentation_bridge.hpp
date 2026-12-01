@@ -109,6 +109,7 @@ class PresentationBridge final : public QObject {
     Q_PROPERTY(QVariantList searchResults READ searchResults NOTIFY searchChanged)
     Q_PROPERTY(QVariantList mentionSuggestions READ mentionSuggestions NOTIFY mentionSuggestionsChanged)
     Q_PROPERTY(bool mentionSearchBusy READ mentionSearchBusy NOTIFY mentionSuggestionsChanged)
+    Q_PROPERTY(bool mentionSearchFailed READ mentionSearchFailed NOTIFY mentionSuggestionsChanged)
     Q_PROPERTY(bool searchBusy READ searchBusy NOTIFY searchChanged)
     Q_PROPERTY(QString searchErrorText READ searchErrorText NOTIFY searchChanged)
     Q_PROPERTY(QVariantList notificationRows READ notificationRows NOTIFY notificationsChanged)
@@ -296,7 +297,12 @@ public:
     Q_INVOKABLE void clearMentionSuggestions();
     [[nodiscard]] QVariantList mentionSuggestions() const { return m_mentionSuggestions; }
     [[nodiscard]] bool mentionSearchBusy() const noexcept { return m_mentionSearchBusy; }
-    void applyMentionSuggestions(qulonglong generation, QVariantList results);
+    [[nodiscard]] bool mentionSearchFailed() const noexcept { return m_mentionSearchFailed; }
+    [[nodiscard]] bool isCurrentMentionSearch(qulonglong generation) const noexcept {
+        return m_isAuthenticated && generation == m_mentionGeneration;
+    }
+    void applyMentionSuggestions(qulonglong generation, QVariantList results,
+                                 bool busy = false, bool failed = false);
     void completeCastLinkPreview(const QString& key, QVariantMap preview);
     void completeCastPermalink(qulonglong generation, const QString& prefix, const QString& hash);
 
@@ -949,6 +955,7 @@ private:
     QVariantList m_searchResults{};
     QVariantList m_mentionSuggestions{};
     bool m_mentionSearchBusy{false};
+    bool m_mentionSearchFailed{false};
     qulonglong m_mentionGeneration{0};
     qulonglong m_permalinkGeneration{0};
     QString m_searchQuery{};

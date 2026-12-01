@@ -38,9 +38,9 @@ NeonCard {
             applied = richComposer.applyLink(
                 root.blockIndex, root.selectionStart, root.selectionLength, primary.text)
         } else if (root.kind === "mention") {
-            const fid = Number(secondary.text)
-            if (fid > 0 && primary.text.trim().length > 0) {
-                applied = richComposer.resolveMention(
+            const fid = secondary.text.trim()
+            if (fid.length > 0 && primary.text.trim().length > 0) {
+                applied = richComposer.resolveMentionByFid(
                     root.blockIndex, root.selectionStart, root.selectionLength,
                     fid, primary.text.trim().replace(/^@/, ""), "")
             }

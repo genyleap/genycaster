@@ -1795,15 +1795,18 @@ void PresentationBridge::clearMentionSuggestions()
     ++m_mentionGeneration;
     m_mentionSuggestions.clear();
     m_mentionSearchBusy = false;
+    m_mentionSearchFailed = false;
     emit mentionSuggestionsCancelled();
     emit mentionSuggestionsChanged();
 }
 
-void PresentationBridge::applyMentionSuggestions(qulonglong generation, QVariantList results)
+void PresentationBridge::applyMentionSuggestions(qulonglong generation, QVariantList results,
+                                                  bool busy, bool failed)
 {
-    if (generation != m_mentionGeneration || !m_isAuthenticated) return;
+    if (!isCurrentMentionSearch(generation)) return;
     m_mentionSuggestions = std::move(results);
-    m_mentionSearchBusy = false;
+    m_mentionSearchBusy = busy;
+    m_mentionSearchFailed = failed;
     emit mentionSuggestionsChanged();
 }
 
@@ -4439,7 +4442,10 @@ void PresentationBridge::applyAuthenticationState(
             && previousAccountIssuer != identityIssuer);
     const bool notificationPrincipalChanged = previousAccountFid != m_accountFid
         || previousAccountIssuer != identityIssuer;
-    if (notificationPrincipalChanged) ++m_notificationAccountEpoch;
+    if (notificationPrincipalChanged) {
+        ++m_notificationAccountEpoch;
+        clearMentionSuggestions();
+    }
     if (accountRowsChanged) {
         // No delayed hydration may reintroduce viewer fields from the former
         // principal after the existing cache has been scrubbed.

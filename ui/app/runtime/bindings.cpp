@@ -5515,39 +5515,84 @@ void connectRuntime(
 
 #if FARCASTER_HAS_HYPERSNAP_PROVIDER
     auto mentionRequest = std::make_shared<std::optional<application::read::async_gateway::Request>>();
+    auto mentionFallback = std::make_shared<std::optional<application::read::async_service::ReadRequest>>();
     QObject::connect(&bridge, &PresentationBridge::mentionSuggestionsCancelled, &bridge,
-        [mentionRequest] {
+        [mentionRequest, mentionFallback] {
             if (*mentionRequest) (*mentionRequest)->cancel();
+            if (*mentionFallback) (*mentionFallback)->cancel();
             mentionRequest->reset();
+            mentionFallback->reset();
         });
+    const auto mentionRows = [](const std::vector<domain::profile::Profile>& profiles, bool nativeAccount) {
+        QVariantList rows;
+        std::unordered_set<std::uint64_t> seen;
+        for (const auto& profile : profiles) {
+            const auto fid = profile.fid.value;
+            // HyperSnap retains legacy Farcaster identities and extends the
+            // uint64 FID space. A legacy writer cannot target native-only FIDs,
+            // but a HyperSnap writer can mention either registered identity.
+            if (!fid || (!nativeAccount && fid >= (1ULL << 32)) || !seen.insert(fid).second) continue;
+            auto row = profilePresentation(&profile);
+            if (row.value(QStringLiteral("username")).toString().isEmpty()) {
+                if (fid < (1ULL << 32)) continue;
+                row.insert(QStringLiteral("username"), QString::number(fid));
+            }
+            rows.push_back(std::move(row));
+            if (rows.size() >= 8) break;
+        }
+        return rows;
+    };
     QObject::connect(&bridge, &PresentationBridge::mentionSuggestionsRequested, &bridge,
-        [&bridge, runtime, mentionRequest](const QString& query, qulonglong generation, bool nativeAccount) {
+        [&bridge, runtime, mentionRequest, mentionFallback, mentionRows](
+            const QString& query, qulonglong generation, bool nativeAccount) {
+            const auto epoch = bridge.notificationAccountEpoch();
+            const QPointer<PresentationBridge> guard{&bridge};
+            const auto current = [guard, generation, epoch, nativeAccount] {
+                return guard && guard->isCurrentMentionSearch(generation)
+                    && guard->notificationAccountEpoch() == epoch
+                    && guard->nativeCustodyAccount() == nativeAccount;
+            };
+            const auto fallback = [runtime, guard, generation, nativeAccount, query,
+                                   mentionFallback, mentionRows, current](bool primaryFailed) {
+                if (!current()) return;
+                auto request = runtime->service->openSearch(
+                    application::read::model::SearchQuery{.text = query.toStdString(), .limit = 16},
+                    [guard, generation, nativeAccount, mentionRows, current, primaryFailed](
+                        application::read::model::SearchState state) {
+                        if (!guard) return;
+                        QMetaObject::invokeMethod(guard.data(),
+                            [guard, generation, nativeAccount, mentionRows, current, primaryFailed, state = std::move(state)]() mutable {
+                                if (!current()) return;
+                                auto rows = mentionRows(state.page.profiles, nativeAccount);
+                                const bool busy = isBusy(state.metadata);
+                                // Retain matching local identities if the
+                                // routed index has no results or is offline.
+                                if (rows.isEmpty() && !busy)
+                                    rows = guard->mentionSuggestions();
+                                const bool failed = !busy && rows.isEmpty()
+                                    && (primaryFailed || state.metadata.error.has_value());
+                                guard->applyMentionSuggestions(generation, std::move(rows), busy, failed);
+                            }, Qt::QueuedConnection);
+                    });
+                if (request) *mentionFallback = std::move(*request);
+                else guard->applyMentionSuggestions(generation, {}, false, true);
+            };
             auto* gateway = nativeAccount ? runtime->asyncGateway.get() : runtime->farcasterReadGateway.get();
             if (!gateway) gateway = runtime->asyncGateway.get();
-            if (!gateway) { bridge.applyMentionSuggestions(generation, {}); return; }
-            auto request = gateway->search({.text = query.toStdString(), .limit = 8},
-                [guard = QPointer<PresentationBridge>(&bridge), generation, nativeAccount](auto result) {
+            if (!gateway) { fallback(true); return; }
+            auto request = gateway->search({.text = query.toStdString(), .limit = 16},
+                [guard, generation, nativeAccount, current, fallback, mentionRows](auto result) {
                     if (!guard) return;
-                    QMetaObject::invokeMethod(guard.data(), [guard, generation, nativeAccount, result = std::move(result)]() mutable {
-                        if (!guard || guard->nativeCustodyAccount() != nativeAccount) return;
-                        QVariantList rows;
-                        if (result) {
-                            for (const auto& profile : result->profiles) {
-                                const auto fid = profile.fid.value;
-                                if (!fid || (fid >= (1ULL << 32)) != nativeAccount) continue;
-                                auto row = profilePresentation(&profile);
-                                if (row.value(QStringLiteral("username")).toString().isEmpty()) {
-                                    if (!nativeAccount) continue;
-                                    row.insert(QStringLiteral("username"), QString::number(fid));
-                                }
-                                rows.push_back(std::move(row));
-                            }
-                        }
-                        guard->applyMentionSuggestions(generation, std::move(rows));
-                    }, Qt::QueuedConnection);
+                    QMetaObject::invokeMethod(guard.data(),
+                        [guard, generation, nativeAccount, current, fallback, mentionRows, result = std::move(result)]() mutable {
+                            if (!current()) return;
+                            auto rows = result ? mentionRows(result->profiles, nativeAccount) : QVariantList{};
+                            if (rows.isEmpty()) { fallback(!result); return; }
+                            guard->applyMentionSuggestions(generation, std::move(rows));
+                        }, Qt::QueuedConnection);
                 });
             if (request) *mentionRequest = std::move(*request);
-            else bridge.applyMentionSuggestions(generation, {});
+            else fallback(true);
         });
     QObject::connect(&bridge, &PresentationBridge::castLinkPreviewRequested, &bridge,
         [&bridge, runtime](const QString& key, const QString& authorHint, const QString& prefix) {
@@ -5595,7 +5640,7 @@ void connectRuntime(
         });
 #else
     QObject::connect(&bridge, &PresentationBridge::mentionSuggestionsRequested, &bridge,
-        [&bridge](const QString&, qulonglong generation, bool) { bridge.applyMentionSuggestions(generation, {}); });
+        [&bridge](const QString&, qulonglong generation, bool) { bridge.applyMentionSuggestions(generation, {}, false, true); });
     QObject::connect(&bridge, &PresentationBridge::castLinkPreviewRequested, &bridge,
         [&bridge](const QString& key, const QString&, const QString&) {
             bridge.completeCastLinkPreview(key, {});
