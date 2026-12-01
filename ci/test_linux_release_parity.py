@@ -121,6 +121,19 @@ class LinuxReleaseParityTests(unittest.TestCase):
         ):
             self.assertIn(required, fallback)
 
+    def test_smoke_install_uses_one_root_local_deb_transaction(self):
+        smoke = (ROOT / "ci/smoke_linux_install.sh").read_text(encoding="utf-8")
+        self.assertIn("docker run --rm --user 0:0", smoke)
+        self.assertIn('test "$(id -u)" = 0', smoke)
+        self.assertIn('dependencies=("/release/$GENYCASTER_DEB"', smoke)
+        self.assertNotIn("--download-only", smoke)
+        self.assertNotIn("--no-download", smoke)
+        self.assertEqual(smoke.count('apt-get "${apt_options[@]}" install '), 1)
+        self.assertIn("https://azure.archive.ubuntu.com/ubuntu", smoke)
+        self.assertIn("Acquire::https::CaInfo=", smoke)
+        self.assertIn("APT::Update::Error-Mode=any", smoke)
+        self.assertIn("audit_linux_clean_install.py", smoke)
+
     def test_release_baseline_and_cmake_version_are_pinned(self):
         workflow = WORKFLOW.read_text(encoding="utf-8")
         container = DOCKERFILE.read_text(encoding="utf-8")

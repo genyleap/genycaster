@@ -32,7 +32,7 @@ case "${GENYCASTER_SMOKE_DOCKER_NETWORK:-bridge}" in
   bridge|host) ;;
   *) echo "Unsupported smoke Docker network mode" >&2; exit 2 ;;
 esac
-docker run --rm --network "${GENYCASTER_SMOKE_DOCKER_NETWORK:-bridge}" \
+docker run --rm --user 0:0 --network "${GENYCASTER_SMOKE_DOCKER_NETWORK:-bridge}" \
   --mount "type=bind,src=$DIRECTORY,dst=/release,readonly" \
   --mount "type=bind,src=$CI_DIRECTORY,dst=/ci,readonly" \
   --mount "type=bind,src=/etc/ssl/certs/ca-certificates.crt,dst=/run/genycaster-apt-ca.pem,readonly" \
@@ -48,7 +48,9 @@ docker run --rm --network "${GENYCASTER_SMOKE_DOCKER_NETWORK:-bridge}" \
     cp /etc/apt/sources.list.d/ubuntu.sources /tmp/genycaster-ubuntu.sources
     mirrors=(default)
     if [ "$(dpkg --print-architecture)" = amd64 ]; then mirrors=(azure default); fi
-    downloaded=0
+    test "$(id -u)" = 0
+    echo "Container package installer: $(id)"
+    indexed=0
     for mirror in "${mirrors[@]}"; do
       cp /tmp/genycaster-ubuntu.sources /etc/apt/sources.list.d/ubuntu.sources
       sed -i "s|http://|https://|g" /etc/apt/sources.list.d/ubuntu.sources
@@ -57,20 +59,20 @@ docker run --rm --network "${GENYCASTER_SMOKE_DOCKER_NETWORK:-bridge}" \
       fi
       echo "APT HTTPS mirror: $mirror — refreshing signed indexes"
       if timeout --kill-after=5s 90s apt-get "${apt_options[@]}" update; then
-        echo "APT HTTPS mirror: $mirror — downloading dependencies"
-        if timeout --kill-after=5s 180s apt-get "${apt_options[@]}" install --download-only -y --no-install-recommends "${dependencies[@]}"; then
-          downloaded=1
-          break
-        fi
+        indexed=1
+        break
       fi
-      echo "Ubuntu mirror download failed or timed out: $mirror" >&2
+      echo "Ubuntu mirror index refresh failed or timed out: $mirror" >&2
     done
-    test "$downloaded" = 1
-    echo "Dependency download complete; installing verified packages"
-    # APT's --no-download cannot reliably resolve a local DEB pathname
-    # during the installation transaction. Use the regular local-file
-    # install path; the dependency archives are already in APT's cache.
-    timeout --kill-after=5s 180s apt-get "${apt_options[@]}" install -y --no-install-recommends "${dependencies[@]}"
+    test "$indexed" = 1
+    # A local DEB is not a repository package. Downloading it in a separate
+    # APT invocation can leave ambiguous archive paths and lock state.
+    # One normal transaction resolves dependencies and installs the exact
+    # read-only release package, with standard APT signature verification.
+    echo "Installing release package and dependencies in one transaction"
+    stat -c "%A %u:%g %n" /var/lib/dpkg /var/lib/dpkg/lock-frontend /release/"$GENYCASTER_DEB"
+    timeout --kill-after=5s 240s apt-get "${apt_options[@]}" install -y --no-install-recommends "${dependencies[@]}"
+    dpkg-query -W -f="\${Status}" genycaster | grep -qx "install ok installed"
     test -x /opt/genycaster/AppRun
     # These libraries are system-managed, but the DEB MUST pull them in:
     # OpenGL/GLVND, ALSA and PulseAudio. A clean desktop install must not
