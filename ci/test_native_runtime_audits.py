@@ -83,6 +83,14 @@ def fixture_linux(app: Path) -> None:
 
 
 class RuntimePackagingTests(unittest.TestCase):
+    def test_linux_rejects_obsolete_notification_receiver(self):
+        with tempfile.TemporaryDirectory() as directory:
+            app = Path(directory)
+            fixture_linux(app)
+            (app / "usr/bin/GenycasterNotify").write_bytes(b"obsolete")
+            with self.assertRaisesRegex(ValueError, "Obsolete Linux notification receiver"):
+                validate_linux(app, inspect_elf=False)
+
     def test_windows_signer_uses_native_wincred_without_a_nested_qt_loop(self):
         source = Path("src/platform/signer_vault_qtkeychain.cpp").read_text(
             encoding="utf-8")

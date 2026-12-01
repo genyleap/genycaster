@@ -1,6 +1,6 @@
-# ADR 0020 — Notification delivery independent of the UI process
+# ADR 0020 — Scoped cross-platform notification delivery
 
-**Status:** Accepted implementation direction for [#40](https://github.com/genyleap/genycaster/issues/40). Stage 8 desktop session fallback source implementation; not production-qualified.
+**Status:** Accepted implementation direction for [#40](https://github.com/genyleap/genycaster/issues/40). Desktop delivery is owned by the running main application as of v1.2.0. See the current desktop decision below; earlier stages document historical implementation and qualification, not present deployment state.
 
 ## Decision
 

@@ -19,6 +19,8 @@ add_custom_command(TARGET genycaster POST_BUILD
     COMMAND "${CMAKE_COMMAND}"
         "-DGENYCASTER_BUNDLE_PATH=$<TARGET_BUNDLE_DIR:genycaster>"
         -P "${CMAKE_SOURCE_DIR}/cmake/platform/macOS/configure.cmake"
+    COMMAND "${CMAKE_COMMAND}" -E rm -f
+        "$<TARGET_BUNDLE_DIR:genycaster>/Contents/MacOS/GenycasterNotify"
     VERBATIM)
 
 include("${CMAKE_CURRENT_LIST_DIR}/../ApplePush.cmake")

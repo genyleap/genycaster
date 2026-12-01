@@ -27,6 +27,8 @@ def validate(appdir: Path, *, inspect_elf: bool = True, require_miniapps: bool =
     root = appdir / "usr"
     executable = root / "bin/Genycaster"
     require(executable.is_file(), "Linux AppDir missing Genycaster executable")
+    require(not (root / "bin/GenycasterNotify").exists(),
+            "Obsolete Linux notification receiver must not be packaged")
     launcher = appdir / "AppRun"
     require(launcher.is_file() and not launcher.is_symlink()
             and "LD_LIBRARY_PATH" in launcher.read_text(encoding="utf-8")

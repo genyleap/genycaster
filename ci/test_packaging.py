@@ -63,7 +63,7 @@ class PackagingTests(unittest.TestCase):
             self.assertTrue((stage / "qml/Farcaster/Client/plugin.dll").exists())
             self.assertFalse((stage / "include").exists())
             self.assertFalse((stage / "bin").exists())
-            self.assertEqual(audit(stage, "arm64", clean=False), 16)
+            self.assertEqual(audit(stage, "arm64", clean=False), 15)
             (stage / "Qt6Network.dll").write_bytes(self.fake_pe(0x8664))
             with self.assertRaisesRegex(ValueError, "Wrong Windows PE architecture"):
                 audit(stage, "arm64", clean=False)
