@@ -30,7 +30,7 @@ class PackagingTests(unittest.TestCase):
     def test_windows_arm64_stage_strips_sdk_and_rejects_x64_dlls(self) -> None:
         with TemporaryDirectory() as tmp:
             stage = Path(tmp)
-            for name in ("Genycaster.exe", "GenycasterNotify.exe", "Qt6Widgets.dll", "sqlite3.dll", "Qt6Core.dll", "Qt6Gui.dll",
+            for name in ("Genycaster.exe", "Qt6Widgets.dll", "sqlite3.dll", "Qt6Core.dll", "Qt6Gui.dll",
                          "Qt6Qml.dll", "Qt6Quick.dll", "Qt6Multimedia.dll",
                          "Qt6Network.dll", "qt6keychain.dll",
                          "platforms/qwindows.dll", "multimedia/ffmpegmediaplugin.dll",
@@ -123,7 +123,6 @@ class PackagingTests(unittest.TestCase):
             entries = {
                 "AppRun": "#!/bin/sh\nexit 0\n",
                 "usr/bin/Genycaster": "elf-placeholder",
-                "usr/bin/GenycasterNotify": "receiver-placeholder",
                 "usr/lib/libstdc++.so.6": "shipped target GCC C++ runtime fixture",
                 "usr/share/applications/genycaster.desktop":
                     "[Desktop Entry]\nType=Application\nName=GenyCaster\n"
@@ -142,11 +141,10 @@ class PackagingTests(unittest.TestCase):
             (app / "usr/bin/Genycaster").write_bytes(os.urandom(12288))
             (app / "usr/bin/Genycaster").chmod(0o755)
             receiver = app / "usr/bin/GenycasterNotify"
-            receiver.unlink()
+            receiver.write_text("obsolete receiver")
             with self.assertRaisesRegex(ValueError, "GenycasterNotify"):
                 build(app, root / "dist", "1.0.0-rc1", "arm64")
-            receiver.write_text("receiver-placeholder")
-            receiver.chmod(0o755)
+            receiver.unlink()
             result = build(app, root / "dist", "1.0.0-rc1", "arm64")
             self.assertTrue(result.name.endswith("-linux-arm64.deb"))
             import subprocess

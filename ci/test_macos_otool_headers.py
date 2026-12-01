@@ -13,13 +13,14 @@ except ModuleNotFoundError:
 
 
 class OtoolHeaderTest(unittest.TestCase):
-    def test_missing_notification_receiver_fails_bundle_audit(self) -> None:
+    def test_obsolete_notification_receiver_fails_bundle_audit(self) -> None:
         with TemporaryDirectory() as directory:
             app = Path(directory) / "Genycaster.app"
             binary = app / "Contents/MacOS/Genycaster"
             binary.parent.mkdir(parents=True)
             binary.write_bytes(b"x" * 8192)
-            with self.assertRaisesRegex(ValueError, "notification receiver"):
+            (binary.parent / "GenycasterNotify").write_bytes(b"x" * 8192)
+            with self.assertRaisesRegex(ValueError, "Obsolete macOS notification receiver"):
                 audit(app, "arm64", inspect_macho=False)
 
     def test_mounted_dmg_arm64_header_is_not_a_library(self) -> None:

@@ -183,24 +183,10 @@ class CppRuntimePackagingTests(unittest.TestCase):
 
 
 class NotificationLauncherTests(unittest.TestCase):
-    def test_apprun_dispatches_receiver_without_starting_gui(self):
+    def test_apprun_has_no_companion_dispatch(self):
         from ci.bundle_linux_cpp_runtime import LAUNCHER
-        import tempfile
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            (root / "usr/bin").mkdir(parents=True)
-            for name in ("Genycaster", "GenycasterNotify"):
-                executable = root / "usr/bin" / name
-                executable.write_text('#!/bin/sh\nprintf "%s:%s" "${0##*/}" "$*"\n')
-                executable.chmod(0o755)
-            launcher = root / "AppRun"
-            launcher.write_text(LAUNCHER)
-            launcher.chmod(0o755)
-            for args, expected in ((["--desktop-session-receiver", "--check"], "GenycasterNotify:--check"),
-                                   (["--check"], "Genycaster:--check")):
-                result = subprocess.run([str(launcher), *args], capture_output=True, text=True, timeout=5)
-                self.assertEqual(result.returncode, 0, result.stderr)
-                self.assertEqual(result.stdout, expected)
+        self.assertNotIn("GenycasterNotify", LAUNCHER)
+        self.assertIn('exec "$appdir/usr/bin/Genycaster" "$@"', LAUNCHER)
 
 
 if __name__ == "__main__":

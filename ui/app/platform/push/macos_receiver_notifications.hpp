@@ -4,7 +4,7 @@
 #include <functional>
 
 namespace genycaster::push {
-// Receiver process only. The system retains delivery history and applies its
+// Main application session. The system retains delivery history and applies its
 // own preview, authorization and Notification Center policy.
 [[nodiscard]] bool installMacReceiverNotifications(std::function<void(QJsonObject)> activate);
 void removeMacReceiverNotifications() noexcept;

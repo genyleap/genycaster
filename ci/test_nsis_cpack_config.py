@@ -42,7 +42,6 @@ class NsisConfigurationTests(unittest.TestCase):
             stage = src / "dist/app"
             stage.mkdir(parents=True)
             (stage / "Genycaster.exe").write_bytes(b"fake-runtime")
-            (stage / "GenycasterNotify.exe").write_bytes(b"fake-receiver")
             (src / "CMakeLists.txt").write_text(cmake_source)
             build = root / "build"
             config = subprocess.run(
@@ -100,7 +99,7 @@ class NsisConfigurationTests(unittest.TestCase):
                 members = archive.getnames()
             self.assertTrue(any(name.endswith("/Genycaster.exe")
                                 for name in members), members)
-            self.assertTrue(any(name.endswith("/GenycasterNotify.exe") for name in members), members)
+            self.assertFalse(any(name.endswith("/GenycasterNotify.exe") for name in members), members)
             self.assertFalse(any("/include/" in name
                                  or name.endswith("/include")
                                  for name in members), members)

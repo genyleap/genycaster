@@ -83,17 +83,15 @@ test('activity rows own the interactive visual treatment; network choices stay c
  assert.match(control,/duration: Theme.motionFast/);
  assert.match(page,/retryPushPreferences\(\)/);
 });
-test('desktop GUI startup and accessory reopen restore the main window',()=>{
+test('desktop GUI startup and local receipt activation restore the main window',()=>{
  const main=read('ui/app/main.cpp');
  const desktop=read('ui/app/platform/desktop_background.cpp');
  const receiver=read('ui/app/platform/push/desktop_session_receiver.cpp');
- const cocoa=read('ui/app/platform/push/macos_receiver_activation.mm');
  assert.match(main,/qunsetenv\("QT_MAC_DISABLE_FOREGROUND_APPLICATION_TRANSFORM"\)/);
  assert.match(main,/desktopInstance.setWindow\(mainWindow\);\s*if\(desktopBackground\)desktopBackground->showMainWindow\(\)/);
  assert.match(desktop,/QEvent::ApplicationStateChange/);
- assert.match(receiver,/installMacReceiverReopen/);
- assert.match(cocoa,/kAEReopenApplication/);
- assert.match(receiver,/removeMacReceiverReopen/);
+ assert.match(receiver,/if\(m_activate\)m_activate\(\)/);
+ assert.doesNotMatch(receiver,/installMacReceiverReopen|startDetached/);
 });
 
 test('preview is explicit and capabilities never enter the QML preference model',()=>{

@@ -74,14 +74,18 @@ test('Android uses a single branded system cover on API 31+ and a sticky Qt cove
     assert.match(bootstrap,/setSystemBarsAppearance/);
     assert.match(read('properties/Android/res/values-v31/geny_startup.xml'),/windowSplashScreenAnimatedIcon/);
 });
-test('macOS starts the receiver under the real bundle executable before GUI construction',()=>{
+test('desktop notifications use the main application without launching a receiver process',()=>{
     const bridge=read('ui/app/platform/push/desktop_session_bridge.cpp');
+    const receiver=read('ui/app/platform/push/desktop_session_receiver.cpp');
     const bootstrap=read('ui/app/main.cpp');
-    assert.match(bridge,/return QCoreApplication::applicationFilePath\(\);/);
-    assert.match(bridge,/--desktop-session-receiver/);
-    assert.match(bridge,/installMacReceiverNotifications\(\[\]\(QJsonObject receipt\)/);
-    assert.match(bootstrap,/runDesktopSessionReceiver\(argc - 1, argv\)/);
-    assert.match(read('properties/DesktopSessionPush.cmake'),/GENYCASTER_EMBEDDED_MAC_RECEIVER/);
+    const cmake=read('properties/DesktopSessionPush.cmake');
+    assert.match(bridge,/receiver=createDesktopSessionReceiver/);
+    assert.doesNotMatch(bridge,/QProcess|startDetached/);
+    assert.doesNotMatch(receiver,/QCoreApplication::quit\(|startDetached|int main\(/);
+    assert.match(receiver,/installMacReceiverNotifications/);
+    assert.match(bootstrap,/DesktopSessionBridge::setPresentationHandlers/);
+    assert.match(cmake,/target_sources\(genycaster PRIVATE/);
+    assert.doesNotMatch(cmake,/add_executable|genycaster_notify/);
 });
 
 test('startup motion is one readiness-gated cover, with native Android exit and reduced-motion support',()=>{

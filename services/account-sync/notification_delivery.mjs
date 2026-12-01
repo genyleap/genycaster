@@ -1,6 +1,8 @@
 // Trusted notification boundary; no social signer credentials or public event injection.
 import {createCipheriv,createDecipheriv,createHash,createHmac,timingSafeEqual,randomBytes,randomUUID} from 'node:crypto';
 
+import {serverDeployment} from '../deployment_config.mjs';
+
 export const kinds=Object.freeze(['reply','mention','reaction','recast','follow','quote','buzz']);
 const transports=new Set(['fcm','apns','wns','webpush','linux-session']);
 const validFid=v=>typeof v==='string' && /^[1-9][0-9]{0,19}$/.test(v) && BigInt(v)<=18446744073709551615n;
@@ -30,7 +32,7 @@ export function previewAvatar(value) {
     try{
         const url=new URL(value);
         const hosts=['imagedelivery.net','cdn.warpcast.com','wrpcd.net','cdn.farcaster.xyz',
-            'media-farcaster.genyleap.com','res.cloudinary.com','i.imgur.com','pbs.twimg.com'];
+            new URL(serverDeployment().mediaPublicOrigin).hostname,'res.cloudinary.com','i.imgur.com','pbs.twimg.com'];
         if(url.protocol!=='https:'||url.port||url.username||url.password||url.search||url.hash||
             !hosts.some(host=>url.hostname===host||host==='wrpcd.net'&&url.hostname.endsWith('.'+host)))return '';
         return url.href;

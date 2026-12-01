@@ -1,5 +1,6 @@
 #include "push/desktop_session_bridge.hpp"
 #include "push/desktop_session_state.hpp"
+#include "push/desktop_session_receiver.hpp"
 #include <QCoreApplication>
 #include <QDateTime>
 #include <QEventLoop>
@@ -68,4 +69,14 @@ int main(int argc,char** argv)
     assert(session::read(QStringLiteral("suspended")).isEmpty());
     assert(DesktopSessionBridge::unreadCount(0,0)==0);
     assert(session::read(QStringLiteral("receiver-badge")).isEmpty());
+    // An invalid session retires the receiver, not the application event loop.
+    auto receiver=genycaster::push::createDesktopSessionReceiver({},{});
+    QEventLoop stillRunning;
+    bool heartbeat=false;
+    QTimer::singleShot(20,&stillRunning,[&]{heartbeat=true;stillRunning.quit();});
+    stillRunning.exec();
+    assert(heartbeat);
+    assert(!receiver->active());
+    receiver->stop();
 }
+
