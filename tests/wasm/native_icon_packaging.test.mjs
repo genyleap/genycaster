@@ -79,7 +79,10 @@ test('Android supplies actual legacy icons, adaptive foreground and monochrome',
   assert.match(manifest,/-- %%INSERT_APP_LIB_NAME%% --/);
   assert.match(manifest,/android:icon="@mipmap\/ic_launcher"/);
   assert.match(manifest,/android:roundIcon="@mipmap\/ic_launcher_round"/);
-  assert.match(manifest,/org\.qtproject\.qt\.android\.bindings\.QtActivity/);
+  assert.match(manifest,/android:name="\.GenyActivity"/);
+  const activity=text(base+'src/com/genyleap/genycaster/GenyActivity.java');
+  assert.match(activity,/import org\.qtproject\.qt\.android\.bindings\.QtActivity;/);
+  assert.match(activity,/class GenyActivity extends QtActivity/);
   for(const [folder,size] of Object.entries({mdpi:48,hdpi:72,xhdpi:96,xxhdpi:144,xxxhdpi:192})){
     for(const name of ['ic_launcher','ic_launcher_round']){
       const icon=pngSize(read(base+'res/mipmap-'+folder+'/'+name+'.png'));

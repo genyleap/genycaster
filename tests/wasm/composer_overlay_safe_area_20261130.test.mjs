@@ -14,7 +14,7 @@ test("compact composer and Drawer positioner use the same overlay",()=>{
   for(const name of ["mobileComposerMediaBar","composerClearContentMobile","mobileComposerStickerAction","mobileComposerGifAction"])
     assert.match(qml,new RegExp('objectName: "'+name+'"'));
 });
-test("only a docked iOS keyboard overlapping the overlay consumes footer space",()=>{
+test("only a docked native keyboard overlapping the overlay consumes footer space",()=>{
   const expr=qml.match(/readonly property real keyboardBottomInset: \{([\s\S]*?)\n    \}/)[1];
   const inset=new Function("Qt","root",expr);
   const parent={width:430,height:932,mapFromItem:(_,x,y)=>({x,y})};
@@ -24,5 +24,8 @@ test("only a docked iOS keyboard overlapping the overlay consumes footer space",
   assert.equal(inset(keyboard("ios",{x:0,y:932,width:430,height:332}),root),0);
   assert.equal(inset(keyboard("ios",{x:30,y:600,width:300,height:332}),root),0);
   assert.equal(inset(keyboard("ios",{x:0,y:600,width:430,height:332},false),root),0);
-  assert.equal(inset(keyboard("android",{x:0,y:600,width:430,height:332}),root),0);
+  assert.equal(inset(keyboard("android",{x:0,y:600,width:430,height:332}),root),332);
+  assert.equal(inset(keyboard("android",{x:0,y:600,width:430,height:332}),{compact:true,parent:{...parent,height:600}}),0);
+  assert.equal(inset(keyboard("android",{x:30,y:600,width:300,height:332}),root),0);
+  assert.equal(inset(keyboard("wasm",{x:0,y:600,width:430,height:332}),root),0);
 });

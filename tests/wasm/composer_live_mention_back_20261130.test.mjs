@@ -101,3 +101,22 @@ test('native mention popup is bounded by the IME and chooses the available caret
     assert.match(qml,/bottom = Math.min\(bottom, keyboardTop.y - 8\)/);
     assert.match(qml,/composerScroll.contentItem.contentY/);
 });
+
+test('mention bounds remain valid across caret, keyboard and viewport changes',()=>{
+    const code=qml.match(/function mentionPopupPlacement\(([\s\S]*?)\n    \}/)[1];
+    const split=code.indexOf(') {');
+    const place=new Function(code.slice(0,split),code.slice(split+3));
+    for(const top of [0,40,90,130]) {
+        for(const bottom of [top,top+32,top+100,top+250,top+500]) {
+            for(const cursor of [top-60,top,top+24,bottom-40,bottom,bottom+200]) {
+                for(const count of [1,2,5,8]) {
+                    const desired=Math.min(288,count*48)+8;
+                    const p=place(top,bottom,290,cursor,20,desired,270,390);
+                    assert.ok(p.height>=0 && p.height<=desired);
+                    assert.ok(p.y>=top && p.y+p.height<=bottom);
+                    assert.ok(p.x>=8 && p.x+p.width<=382);
+                }
+            }
+        }
+    }
+});
