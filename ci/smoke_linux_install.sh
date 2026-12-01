@@ -67,7 +67,10 @@ docker run --rm --network "${GENYCASTER_SMOKE_DOCKER_NETWORK:-bridge}" \
     done
     test "$downloaded" = 1
     echo "Dependency download complete; installing verified packages"
-    timeout --kill-after=5s 180s apt-get "${apt_options[@]}" install --no-download -y --no-install-recommends "${dependencies[@]}"
+    # APT's --no-download cannot reliably resolve a local DEB pathname
+    # during the installation transaction. Use the regular local-file
+    # install path; the dependency archives are already in APT's cache.
+    timeout --kill-after=5s 180s apt-get "${apt_options[@]}" install -y --no-install-recommends "${dependencies[@]}"
     test -x /opt/genycaster/AppRun
     # These libraries are system-managed, but the DEB MUST pull them in:
     # OpenGL/GLVND, ALSA and PulseAudio. A clean desktop install must not
