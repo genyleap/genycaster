@@ -30,7 +30,7 @@ jobs:
           version: '6.12.1'
           target: desktop
           arch: linux_gcc_64
-          modules: qtshadertools
+          modules: qtshadertools qtquick3d qtquicktimeline qtlottie qtmultimedia
           cache: true
       - name: Prepare shared SDK from official source
         shell: bash
@@ -45,6 +45,8 @@ jobs:
           archive=qt-everywhere-src-6.12.1.tar.xz
           curl --fail --location --retry 3 "https://download.qt.io/official_releases/qt/6.12/6.12.1/single/$archive" -o "$archive"
           sha256sum "$archive"
+          test -x "$QT_ROOT_DIR/bin/wasmdeployqt"
+          test -d "$QT_ROOT_DIR/lib/cmake/Qt6Quick3DTools"
           tar -xJf "$archive"
           mkdir qt-build
           cd qt-build
@@ -96,7 +98,7 @@ jobs:
           cmake -S . -B "$RUNNER_TEMP/probe-build" -G Ninja -DCMAKE_BUILD_TYPE=Release "-DCMAKE_TOOLCHAIN_FILE=$SHARED_QT/lib/cmake/Qt6/qt.toolchain.cmake" "-DQT_HOST_PATH=$HOST_QT"
           cmake --build "$RUNNER_TEMP/probe-build" --parallel 3
           cd "$RUNNER_TEMP/probe-build"
-          "$HOST_QT/bin/wasmdeployqt" dynamic_probe.wasm "--qt-wasm-dir=$SHARED_QT" "--qt-host-dir=$HOST_QT" "--qml-root-path=$RUNNER_TEMP/probe-src"
+          "$HOST_QT/bin/wasmdeployqt" "--qt-wasm-dir=$SHARED_QT" "--qt-host-dir=$HOST_QT" "--qml-root-path=$RUNNER_TEMP/probe-src"
           test -s qt_plugins.json
           test -s qt_qml_imports.json
           if [[ ! -e qt ]]; then ln -s "$SHARED_QT" qt; fi
@@ -160,7 +162,7 @@ jobs:
           cmake -S . -B build/dynamic-web -G Ninja -DCMAKE_BUILD_TYPE=Release "-DCMAKE_TOOLCHAIN_FILE=$SHARED_QT/lib/cmake/Qt6/qt.toolchain.cmake" "-DCMAKE_PREFIX_PATH=$SHARED_QT" "-DQT_HOST_PATH=$HOST_QT" -DFARCASTER_BUILD_TESTS=OFF -DFARCASTER_ENABLE_SEARCH=ON -DFARCASTER_ENABLE_CHANNELS=ON -DFARCASTER_ENABLE_CHAT=OFF -DFARCASTER_ENABLE_WALLET=OFF "-DGENYCASTER_PUBLIC_ORIGIN=https://genycaster.xyz" "-DGENYCASTER_SIWF_ORIGIN=https://genycaster.xyz"
           cmake --build build/dynamic-web --target genycaster_wasm_asset_refresh --parallel 3
           cd build/dynamic-web/bin
-          "$HOST_QT/bin/wasmdeployqt" genycaster.wasm "--qt-wasm-dir=$SHARED_QT" "--qt-host-dir=$HOST_QT" "--qml-root-path=$GITHUB_WORKSPACE/ui"
+          "$HOST_QT/bin/wasmdeployqt" "--qt-wasm-dir=$SHARED_QT" "--qt-host-dir=$HOST_QT" "--qml-root-path=$GITHUB_WORKSPACE/ui"
           test -s qt_plugins.json
           test -s qt_qml_imports.json
           # Preserve only runtime directories; never package SDK headers or native host binaries.
