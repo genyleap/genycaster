@@ -8,7 +8,7 @@ const read = path => readFileSync(new URL(path, root), 'utf8');
 const script = read('ui/wasm/download/download.js');
 const html = read('ui/wasm/download/index.html');
 const css = read('ui/wasm/download/download.css');
-const github = 'https://github.com/genyleap/genycaster/releases/download/v1.1.0/';
+const github = 'https://github.com/genyleap/genycaster/releases/download/v1.2.0/';
 const releases = {
   windows:{x64:'windows-x86_64.exe',arm64:'windows-arm64.exe'},
   macos:{arm64:'macos-arm64-adhoc-UNNOTARIZED.dmg',x64:'macos-x86_64-adhoc-UNNOTARIZED.dmg'},
@@ -19,8 +19,8 @@ const manifest = () => ({
   schema:1,
   platforms:Object.fromEntries(Object.entries(releases).map(([os,arches])=>
     [os,Object.fromEntries(Object.entries(arches).map(([arch,suffix])=>[arch,{
-      sha256:'a'.repeat(64),version:'1.1.0',
-      url:github+'GenyCaster-v1.1.0-'+suffix,
+      sha256:'a'.repeat(64),version:'1.2.0',
+      url:github+'GenyCaster-v1.2.0-'+suffix,
       ...(os==='macos'?{distribution:'ad-hoc-unnotarized'}:{})
     }]))]))
 });
@@ -109,9 +109,9 @@ test('dedicated canonical page is compact, English-only, and uses native geometr
   assert.ok(css.includes('.platform[aria-pressed="true"] .platform-symbol {background-color:var(--accent)'));
   assert.ok(!html.includes('<img src="/assets/platforms/'));
   assert.ok(script.includes('$("selected-icon").dataset.platform = platform'));
-  assert.match(html,/src="\/download\/download\.js\?v=7"/);
+  assert.match(html,/src="\/download\/download\.js\?v=8"/);
   assert.match(script,/history\.replaceState\(history\.state/);
-  assert.match(html,/https:\/\/github.com\/genyleap\/genycaster\/releases\/download\/v1.1.0\/SHA256SUMS/);
+  assert.match(html,/https:\/\/github.com\/genyleap\/genycaster\/releases\/download\/v1.2.0\/SHA256SUMS/);
   assert.match(css,/@media\(max-width:690px\)/);
   assert.doesNotMatch(css,/html\[dir="rtl"\]/);
   assert.doesNotMatch(css,/radial-gradient|--glow|box-shadow:0 0/);
@@ -136,12 +136,12 @@ test('all 7 native architecture links resolve to the exact release filenames', a
       h.arch(arch);
       assert.equal(h.ids['download-primary'].hidden,false,`${os} ${arch}`);
       assert.equal(h.ids['download-primary'].href,
-        github+'GenyCaster-v1.1.0-'+suffix);
-      assert.equal(h.ids['selected-version'].textContent,'v1.1.0');
-      assert.match(h.ids['primary-text'].textContent,/v1.1.0/);
-      assert.match(h.ids['file-name'].textContent,/^GenyCaster-v1.1.0-/);
+        github+'GenyCaster-v1.2.0-'+suffix);
+      assert.equal(h.ids['selected-version'].textContent,'v1.2.0');
+      assert.match(h.ids['primary-text'].textContent,/v1.2.0/);
+      assert.match(h.ids['file-name'].textContent,/^GenyCaster-v1.2.0-/);
       assert.match(h.ids['file-hash'].textContent,/^a{16}…$/);
-      assert.equal(h.tabs.find(t=>t.dataset.platform===os).versionLabel.textContent,'v1.1.0');
+      assert.equal(h.tabs.find(t=>t.dataset.platform===os).versionLabel.textContent,'v1.2.0');
     }
   }
   h.choose('macos');assert.equal(h.ids['trust-notice'].hidden,false);
@@ -176,7 +176,7 @@ test('browser detection and architecture controls work without language switchin
   assert.equal(h.ids['download-primary'].hidden,false);
   assert.equal(h.doc.documentElement.lang,'en');
   assert.equal(h.doc.documentElement.dir,'ltr');
-  assert.match(h.ids['primary-text'].textContent,/v1.1.0/);
+  assert.match(h.ids['primary-text'].textContent,/v1.2.0/);
   h.choose('windows');h.arch('arm64');
   assert.match(h.ids['download-primary'].href,/windows-arm64.exe$/);
 });
@@ -230,7 +230,7 @@ test('download palette matches Theme.qml built-in Geny day and night colors',()=
     assert.ok(theme.includes(token+': "'+value+'"'),token+' changed upstream');
     assert.ok(css.includes(variable+':'+value+';'),variable+' does not match '+token);
   }
-  assert.match(html,/download\.css\?v=7/);
+  assert.match(html,/download\.css\?v=8/);
 });
 
 test('download page always presents the canonical clean URL without index.html', async()=>{
@@ -283,8 +283,8 @@ test('legacy redirect mounts download without painting About or navigating again
     documentElement:{lang:'en'},
     getElementById(id){return ['download-primary','platform-list'].includes(id)?{}:null;},
     querySelector(selector){
-      if(selector==='link[rel="stylesheet"]')return {getAttribute:()=>'/download/download.css?v=7'};
-      if(selector.startsWith('script['))return {getAttribute:()=>'/download/download.js?v=7'};
+      if(selector==='link[rel="stylesheet"]')return {getAttribute:()=>'/download/download.css?v=8'};
+      if(selector.startsWith('script['))return {getAttribute:()=>'/download/download.js?v=8'};
       return null;
     }
   };
@@ -322,7 +322,7 @@ test('legacy redirect mounts download without painting About or navigating again
 
 test('legacy bootstrap loads in head before About scripts and never defers',()=>{
   const deploy=read('ci/deploy_download_page.py');
-  assert.match(deploy,/script_tag = '<script src="\/download\/about-forward\.js\?v=7"><\/script>'/);
+  assert.match(deploy,/script_tag = '<script src="\/download\/about-forward\.js\?v=8"><\/script>'/);
   assert.match(deploy,/after = after\.replace\(marker, marker \+ chr\(10\)/);
   assert.match(deploy,/before\.replace\(legacy_tag, ""\)\.replace\(prior_tag, ""\)/);
 });

@@ -54,8 +54,8 @@
       }
       const cssHref = parsed.querySelector('link[rel="stylesheet"]')?.getAttribute("href");
       const scriptSrc = parsed.querySelector('script[src*="/download/download.js"]')?.getAttribute("src");
-      if (cssHref !== "/download/download.css?v=7" ||
-          scriptSrc !== "/download/download.js?v=7") {
+      if (cssHref !== "/download/download.css?v=8" ||
+          scriptSrc !== "/download/download.js?v=8") {
         throw new Error("Download asset version mismatch");
       }
 
