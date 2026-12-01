@@ -269,6 +269,15 @@ async function privateNotificationPreview(wake,strings) {
             capability:before.previewCapability};
     }catch{return null;}
 }
+// The production origin serves the same application at the scope root
+// and the explicit entry point. Never deliver proof to other site pages.
+function notificationAppClient(client) {
+    try{
+        const url=new URL(client.url),scope=new URL(self.registration.scope);
+        const app=new URL("genycaster.html",scope);
+        return url.origin===scope.origin&&(url.pathname===scope.pathname||url.pathname===app.pathname);
+    }catch{return false;}
+}
 self.addEventListener("push",event=>{
     event.waitUntil((async()=>{
         let wake;
@@ -282,11 +291,9 @@ self.addEventListener("push",event=>{
         if(notificationWake(wake)&&wake.version===2&&wake.eventId.startsWith("prove:")){
             const secret=wake.eventId.slice(6);
             if(!/^[A-Za-z0-9_-]{43}$/.test(secret))return;
-            const app=new URL("genycaster.html",self.registration.scope);
             const windows=await self.clients.matchAll({type:"window",includeUncontrolled:true});
             for(const client of windows){
-                const url=new URL(client.url);
-                if(url.origin===app.origin&&url.pathname===app.pathname)
+                if(notificationAppClient(client))
                     client.postMessage({type:"genycaster-push-proof",id:wake.subscriptionId,secret});
             }
             // Web Push requires a user-visible notification. Never place
@@ -332,10 +339,7 @@ self.addEventListener("notificationclick",event=>{
         // Only the canonical application page; never a payload-supplied URL.
         const app=new URL("genycaster.html",self.registration.scope);
         const windows=await self.clients.matchAll({type:"window",includeUncontrolled:true});
-        const existing=windows.find(client=>{
-            const url=new URL(client.url);
-            return url.origin===app.origin && url.pathname===app.pathname;
-        });
+        const existing=windows.find(notificationAppClient);
         const wake=event.notification.data;
         if(existing) {
             existing.postMessage({type:"genycaster-notification-activation",wake});

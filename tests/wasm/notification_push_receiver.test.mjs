@@ -150,3 +150,18 @@ test('reaction title identifies the actor without fabricating text; avatar stays
     await hidden.fire('push',{data:{text:()=>JSON.stringify(wake)}});
     assert.equal(hidden.shown[0][0],'New activity');assert.equal(hidden.shown[0][1].icon,undefined);
 });
+
+test('scope root receives endpoint proof and activation but unrelated same-origin pages do not',async()=>{
+    const secret='A'.repeat(43),messages=[];
+    let focused=0;
+    const f=fixture(true,[
+        {url:'https://example.test/?v=abc',postMessage:m=>messages.push(m),focus:async()=>focused++},
+        {url:'https://example.test/download',postMessage:()=>{throw Error('unrelated page');}},
+        {url:'https://evil.test/',postMessage:()=>{throw Error('wrong origin');}}
+    ]);
+    await f.fire('push',{data:{text:()=>JSON.stringify({...wake,eventId:'prove:'+secret})}});
+    assert.equal(messages.length,1);assert.equal(messages[0].secret,secret);
+    await f.fire('notificationclick',{notification:{data:wake,close(){}}});
+    assert.equal(focused,1);assert.equal(messages[1].type,'genycaster-notification-activation');
+    assert.equal(f.opened.length,0);
+});
