@@ -53,14 +53,24 @@ test('root CMake is a platform-neutral phase composition',()=>{
         assert.match(read('properties/BuildPlatform.cmake'),new RegExp('properties/'+target+'/Build\\.cmake'));
 });
 
-test('Android uses one sticky native startup surface and releases after a ready frame',()=>{
+test('Android uses a single branded system cover on API 31+ and a sticky Qt cover on older versions',()=>{
     const manifest=read('properties/Android/AndroidManifest.xml');
     const main=read('ui/components/shell/Main.qml');
     const bootstrap=read('ui/app/main.cpp');
     assert.match(manifest,/android.app.splash_screen_sticky/);
     assert.match(manifest,/@drawable\/geny_startup/);
     assert.match(main,/Qt.platform.os !== "android" \|\| rootWindow.startupFailed/);
-    assert.match(bootstrap,/QNativeInterface::QAndroidApplication::hideSplashScreen\(appearanceController\.reduceMotion\(\) \? 0 : 240\)/);
+    assert.match(bootstrap,/QNativeInterface::QAndroidApplication::hideSplashScreen\(systemSplash \? 0 : duration\)/);
+    assert.match(bootstrap,/activity.callMethod<void>\("finishGenyStartup"/);
+    const activity=read('properties/Android/src/com/genyleap/genycaster/GenyActivity.java');
+    assert.match(activity,/getSplashScreen\(\).setOnExitAnimationListener/);
+    assert.match(activity,/if \(frameReady\) dismissSystemSplash\(\)/);
+    assert.match(activity,/frameReady = true/);
+    assert.match(manifest,/android:name="\.GenyActivity"/);
+    const modern=read('properties/Android/res/drawable-v31/geny_startup.xml');
+    assert.match(modern,/@android:color\/transparent/);
+    assert.doesNotMatch(modern,/@drawable\/geny_launch_mark/);
+    assert.match(read('properties/Android/res/values-v31/geny_startup.xml'),/windowBackground">@color\/geny_startup_background/);
     assert.match(bootstrap,/setSystemBarsAppearance/);
     assert.match(read('properties/Android/res/values-v31/geny_startup.xml'),/windowSplashScreenAnimatedIcon/);
 });

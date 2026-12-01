@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <style name="GenycasterLaunchTheme" parent="GenycasterLaunchBase">
+        <item name="android:windowBackground">@color/geny_startup_background</item>
         <item name="android:windowSplashScreenBackground">@color/geny_startup_background</item>
         <item name="android:windowSplashScreenAnimatedIcon">@drawable/geny_system_splash_mark</item>
         <item name="android:windowSplashScreenAnimationDuration">300</item>

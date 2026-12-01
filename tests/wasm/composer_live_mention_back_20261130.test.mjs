@@ -58,7 +58,7 @@ test('mention results retain canonical legacy FIDs for HyperSnap writers and rej
     assert.match(qml,/resolveMentionByFid\(block, token.start, token.length,\s*String\(row.fidString\)/);
     assert.match(qml,/mentionSearchFailed/);
     assert.match(qml,/readonly property bool mentionDock: root.browserMentionDock\n/);
-    assert.match(qml,/if \(below \+ height <= viewportBottom\)/);
+    assert.match(qml,/root.mentionPopupPlacement\(top, bottom/);
     assert.match(qml,/id: nativeMentionList/);
 });
 
@@ -81,4 +81,23 @@ test('account metadata refresh does not cancel the active mention lookup',()=>{
     assert.doesNotMatch(qml,/onAuthenticationStateChanged\(\) \{ root.clearMentionLookup\(\) \}/);
     assert.match(qml,/Qt.inputMethod.commit\(\)/);
     assert.match(qml,/!committedToken.composing && committedToken.query === token.query/);
+});
+
+test('native mention popup is bounded by the IME and chooses the available caret side',()=>{
+    const code=qml.match(/function mentionPopupPlacement\(([\s\S]*?)\n    \}/)[1];
+    const split=code.indexOf(') {');
+    const place=new Function(code.slice(0,split),code.slice(split+3));
+    // Overlay stays full height, but the keyboard begins at logical y=360.
+    const first=place(90,352,105,128,20,296,270,390);
+    assert.equal(first.y,154);
+    assert.ok(first.height>48 && first.y+first.height<=352);
+    const last=place(90,352,105,328,20,296,270,390);
+    assert.ok(last.y>=90 && last.y+last.height<=352);
+    assert.ok(last.y+last.height<328);
+    const short=place(90,125,105,110,20,296,270,390);
+    assert.equal(short.height,35);
+    assert.equal(short.y,90);
+    assert.match(qml,/host.mapFromItem\(null, keyboard.x, keyboard.y\)/);
+    assert.match(qml,/bottom = Math.min\(bottom, keyboardTop.y - 8\)/);
+    assert.match(qml,/composerScroll.contentItem.contentY/);
 });

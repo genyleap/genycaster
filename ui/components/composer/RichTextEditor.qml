@@ -41,9 +41,20 @@ Item {
         return root.escapeHtml(value).replace(/\r\n?/g, "\n").replace(/\n/g, "<br/>")
     }
 
+    // QTextDocument supports proportional paragraph line-height through
+    // its HTML subset. Apply typography to the editor projection only;
+    // the semantic document and its published content remain unchanged.
+    function paragraphMarkup(body, data) {
+        const heading = data && data.kind === "heading"
+        const ratio = heading ? Theme.typeTitle3LineHeight : Theme.typeBodyLineHeight
+        const style = "margin:0;line-height:" + Math.round(ratio * 100) + "%"
+        return "<p style='" + style + (body.length ? "" : ";-qt-paragraph-type:empty")
+            + "'>" + body + "</p>"
+    }
+
     function formattedMarkup(data) {
         const values = data && data.inlines ? data.inlines : []
-        if (!values.length) return root.escapeInlineHtml(String(data && data.text ? data.text : ""))
+        if (!values.length) return root.paragraphMarkup(root.escapeInlineHtml(String(data && data.text ? data.text : "")), data)
         let html = ""
         for (let i = 0; i < values.length; ++i) {
             const span = values[i] || ({})
@@ -59,7 +70,7 @@ Item {
             } else if (span.kind === "mention") html += "<span style='color:" + Theme.accent + "'>" + body + "</span>"
             else html += body
         }
-        return html.replace(/ $/, "&nbsp;")
+        return root.paragraphMarkup(html.replace(/ $/, "&nbsp;"), data)
     }
 
     function focusFirstEditor() {
@@ -514,6 +525,14 @@ Item {
                     if (root.blockModel.length === 1)
                         root.singleParagraphContentHeight = Math.max(0, contentHeight)
                 }
+                // Use the actual document text, not serialized HTML tags,
+                // for multilingual font selection. Keep normal glyph spacing.
+                font.family: {
+                    const revision = editor.text
+                    return Theme.fontFamilyForText(editor.getText(0, editor.length))
+                }
+                font.kerning: true
+                font.letterSpacing: 0
                 font.pixelSize: String(blockSurface.parent.blockData.kind || "") === "heading" ? Theme.typeTitle3Size : Theme.typeBodySize
                 font.weight: String(blockSurface.parent.blockData.kind || "") === "heading" ? Theme.weightBold : Theme.weightRegular
                 onEditingFocusChanged: {

@@ -677,7 +677,7 @@ test("shared stats reports render as one multiline rich-text block without giant
     assert.match(importer, /document\.blocks\.push_back\(textBlock\(BlockKind::Paragraph, \+\+ordinal, paragraph\)\)/);
     assert.match(richEditor, /function escapeInlineHtml\(value\)/);
     assert.match(richEditor, /replace\(\/\\n\/g, "<br\/>"\)/);
-    assert.match(richEditor, /if \(!values\.length\) return root\.escapeInlineHtml/);
+    assert.match(richEditor, /if \(!values\.length\) return root\.paragraphMarkup\(root\.escapeInlineHtml/);
     assert.match(richEditor, /const body = root\.escapeInlineHtml\(raw\)/);
     const mark = richEditor.match(/    function escapeHtml\(value\) \{([\s\S]*?)\n    \}/);
     const inline = richEditor.match(/    function escapeInlineHtml\(value\) \{([\s\S]*?)\n    \}/);

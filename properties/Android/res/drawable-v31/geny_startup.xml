@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The system SplashScreenView is the only branded cover on API 31+.
+     Qt's legacy metadata is retained for older Android versions only;
+     its modern drawable is transparent, with no second logo. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <solid android:color="@android:color/transparent"/>
+</shape>

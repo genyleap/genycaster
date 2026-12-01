@@ -33,6 +33,24 @@ GenyDrawer {
     property bool mentionDismissed: false
     property int mentionIndex: 0
 
+    function mentionPopupPlacement(top, bottom, caretX, caretY, caretHeight,
+                                   desiredHeight, width, hostWidth) {
+        const available = Math.max(0, bottom - top)
+        const anchor = Math.max(top, Math.min(bottom, caretY))
+        const below = Math.min(bottom, Math.max(top, anchor + caretHeight + 6))
+        const above = Math.max(top, anchor - 6)
+        const belowSpace = Math.max(0, bottom - below)
+        const aboveSpace = Math.max(0, above - top)
+        const useBelow = belowSpace >= desiredHeight || belowSpace >= aboveSpace
+        // Prefer a full row below/above; if neither fits, use the bounded
+        // viewport rather than rendering any portion under the keyboard.
+        const sideSpace = useBelow ? belowSpace : aboveSpace
+        const height = Math.min(desiredHeight, sideSpace >= 48 ? sideSpace : available)
+        const y = useBelow ? below : above - height
+        return { x: Math.max(8, Math.min(hostWidth - width - 8, caretX)),
+                 y: Math.max(top, Math.min(bottom - height, y)),
+                 width: width, height: height }
+    }
     function mobileDocumentText() {
         const blocks = richComposer.blocks
         return blocks.length && blocks[0].text !== undefined
@@ -279,10 +297,10 @@ GenyDrawer {
         ? Math.max(root.parent.SafeArea.margins.top,
                    root.parent.Window.window
                        ? root.parent.Window.window.SafeArea.margins.top : 0) : 0
-    // iOS can report a docked keyboard without resizing the overlay.
-    // Consume only actual intersection, not the keyboard's raw height.
+    // Both native mobile platforms can report a docked keyboard without
+    // resizing the overlay. Consume only the actual intersection.
     readonly property real keyboardBottomInset: {
-        if (!root.compact || Qt.platform.os !== "ios" || !Qt.inputMethod.visible
+        if (!root.compact || (Qt.platform.os !== "ios" && Qt.platform.os !== "android") || !Qt.inputMethod.visible
                 || !root.parent) return 0
         const rect = Qt.inputMethod.keyboardRectangle
         const top = root.parent.mapFromItem(null, rect.x, rect.y)
@@ -3218,28 +3236,51 @@ GenyDrawer {
         modal: false
         closePolicy: Popup.NoAutoClose
         padding: 4
-        readonly property real viewportTop: root.compact && parent && composerScroll
-            ? Math.max(8, composerScroll.mapToItem(parent, 0, 0).y) : 8
-        readonly property real viewportBottom: root.compact && parent && composerScroll
-            ? Math.min(parent.height - 8, composerScroll.mapToItem(parent, 0, composerScroll.height).y)
-            : (parent ? parent.height - 8 : 288)
-        readonly property real maxListHeight: Math.max(0, Math.min(288, viewportBottom - viewportTop - 8))
-        width: Math.min(420, Math.max(1, parent ? parent.width - 16 : 420),
-                        root.mentionEditor ? Math.max(160, root.mentionEditor.width) : 420)
-        x: root.mentionEditor && parent ? Math.max(8, Math.min(parent.width - width - 8,
-            root.mentionEditor.mapToItem(parent, root.mentionEditor.cursorRectangle.x, 0).x)) : 8
-        y: {
-            if (!root.mentionEditor || !parent) return 0
-            const rect = root.mentionEditor.cursorRectangle
-            const at = root.mentionEditor.mapToItem(parent, rect.x, rect.y)
-            const below = at.y + rect.height + 6
-            // Prefer below the caret; only flip above when space is limited.
-            if (below + height <= viewportBottom) return Math.max(viewportTop, below)
-            if (at.y - height - 6 >= viewportTop) return at.y - height - 6
-            return Math.max(viewportTop, Math.min(viewportBottom - height, below))
+        // A mapToItem call is not itself a binding to ancestor geometry.
+        // Track layout/scroll/IME changes explicitly, then calculate a single
+        // placement for both position and height in overlay coordinates.
+        popupType: Popup.Item
+        readonly property int rowHeight: Math.max(48, Theme.touchTarget)
+        readonly property var placement: {
+            const host = mentionPopup.parent
+            const editor = root.mentionEditor
+            if (!host || !editor || !composerScroll)
+                return { x: 0, y: 0, width: 0, height: 0 }
+            // Dependencies on the actual coordinate chain, not only caret.
+            const drawerGeometry = root.x + root.y + root.width + root.height
+                + root.position + root.keyboardBottomInset
+            const scrollGeometry = composerScroll.x + composerScroll.y
+                + composerScroll.width + composerScroll.height
+                + (composerScroll.contentItem ? composerScroll.contentItem.contentY : 0)
+            const caret = editor.cursorRectangle
+            const at = editor.mapToItem(host, caret.x, caret.y)
+            const viewportStart = composerScroll.mapToItem(host, 0, 0)
+            const viewportEnd = composerScroll.mapToItem(host, 0, composerScroll.height)
+            let top = Math.max(8, viewportStart.y)
+            let bottom = Math.min(host.height - 8, viewportEnd.y)
+            // On Android edge-to-edge the overlay may retain full height
+            // even while the IME covers its bottom half.
+            const keyboard = Qt.inputMethod.keyboardRectangle
+            if (root.compact && Qt.inputMethod.visible && keyboard.height > 0) {
+                const keyboardTop = host.mapFromItem(null, keyboard.x, keyboard.y)
+                const keyboardEnd = host.mapFromItem(null,
+                    keyboard.x + keyboard.width, keyboard.y + keyboard.height)
+                if (keyboardEnd.x > 0 && keyboardTop.x < host.width
+                        && keyboardEnd.y > top && keyboardTop.y < bottom)
+                    bottom = Math.min(bottom, keyboardTop.y - 8)
+            }
+            const desired = presentationBridge.mentionSuggestions.length
+                ? Math.min(288, presentationBridge.mentionSuggestions.length * rowHeight) + 8
+                : Math.max(rowHeight, mentionStatus.implicitHeight) + 8
+            const w = Math.min(420, Math.max(0, host.width - 16),
+                               Math.max(160, editor.width))
+            return root.mentionPopupPlacement(top, bottom, at.x, at.y,
+                caret.height, desired, w, host.width)
         }
-        height: Math.min(contentItem.implicitHeight + topPadding + bottomPadding,
-                         Math.max(0, viewportBottom - viewportTop))
+        width: placement.width
+        height: placement.height
+        x: placement.x
+        y: placement.y
         background: Rectangle {
             radius: 12
             color: Theme.surfaceRaised
@@ -3248,6 +3289,7 @@ GenyDrawer {
         contentItem: Column {
             spacing: 2
             Label {
+                id: mentionStatus
                 visible: !presentationBridge.mentionSuggestions.length
                 width: parent.width
                 padding: 10
@@ -3261,7 +3303,7 @@ GenyDrawer {
             ListView {
                 id: nativeMentionList
                 width: parent.width
-                height: Math.min(count * 48, mentionPopup.maxListHeight)
+                height: Math.max(0, mentionPopup.height - mentionPopup.topPadding - mentionPopup.bottomPadding)
                 visible: count > 0
                 clip: true
                 boundsBehavior: Flickable.StopAtBounds
@@ -3272,7 +3314,7 @@ GenyDrawer {
                     required property var modelData
                     required property int index
                     width: nativeMentionList.width
-                    height: 48
+                    height: mentionPopup.rowHeight
                     hoverEnabled: true
                     highlighted: root.mentionIndex === index
                     focusPolicy: Qt.NoFocus

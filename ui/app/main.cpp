@@ -1931,15 +1931,26 @@ int main(int argc, char* argv[])
     QObject::connect(mainWindow, &QQuickWindow::colorChanged, &application, syncAndroidBars);
     QObject::connect(&application, &QGuiApplication::applicationStateChanged, mainWindow,
         [syncAndroidBars](Qt::ApplicationState state) { if (state == Qt::ApplicationActive) syncAndroidBars(); });
-    // The Android OS splash and Qt sticky drawable share the same artwork.
-    // Release only after the ready shell (or a diagnostic) has rendered.
+    // Android 12+ owns the sole branded SplashScreenView; earlier Android
+    // keeps the Qt sticky drawable. Release only after a presentable frame.
     auto startupFrame = std::make_shared<QMetaObject::Connection>();
     *startupFrame = QObject::connect(mainWindow, &QQuickWindow::frameSwapped, &application,
         [mainWindow, startupFrame, startupComplete, syncAndroidBars, &appearanceController] {
             if (mainWindow->property("startupPending").toBool()
                     && !mainWindow->property("startupFailed").toBool()) return;
             QObject::disconnect(*startupFrame);
-            QNativeInterface::QAndroidApplication::hideSplashScreen(appearanceController.reduceMotion() ? 0 : 240);
+            const int duration = appearanceController.reduceMotion() ? 0 : 240;
+            const bool systemSplash = QNativeInterface::QAndroidApplication::sdkVersion() >= 31;
+            QNativeInterface::QAndroidApplication::hideSplashScreen(systemSplash ? 0 : duration);
+            if (systemSplash) {
+                (void)QNativeInterface::QAndroidApplication::runOnAndroidMainThread([duration] {
+                    if (QNativeInterface::QAndroidApplication::isActivityContext()) {
+                        const QJniObject activity = QNativeInterface::QAndroidApplication::context();
+                        activity.callMethod<void>("finishGenyStartup", "(I)V", static_cast<jint>(duration));
+                    }
+                    return QVariant{};
+                });
+            }
             *startupComplete = true;
             syncAndroidBars();
         }, Qt::QueuedConnection);
