@@ -1,8 +1,6 @@
 #include "desktop_session_bridge.hpp"
 #include "desktop_session_state.hpp"
-#if defined(Q_OS_MACOS)
-#include "macos_receiver_notifications.hpp"
-#endif
+#include "desktop_session_receiver.hpp"
 #if defined(Q_OS_LINUX)
 #include <QDBusConnection>
 #else
@@ -11,9 +9,9 @@
 #include <QFileSystemWatcher>
 #include <QDateTime>
 #include <algorithm>
-#include <QProcess>
 #include <QLockFile>
 #include <QRandomGenerator>
+#include <memory>
 #include <QTimer>
 #include <utility>
 
@@ -22,44 +20,58 @@ namespace {
 QUrl configuredOrigin;
 QString pendingCapability;
 QString tokenResult;
-QString mainPresenceNonce;
 bool shutdownRequested=false;
-QString helperPath()
+std::unique_ptr<DesktopSessionReceiver> receiver;
+std::unique_ptr<QLockFile> receiverLock;
+DesktopSessionBridge* owner=nullptr;
+std::function<void()> activationWake;
+std::function<void()> foreground;
+DesktopNotificationPresenter presenter;
+bool startPending=false;
+unsigned generation=0;
+
+void stopReceiver()
 {
-#if defined(Q_OS_MACOS)
-    return QCoreApplication::applicationFilePath();
-#else
-    return QDir(QCoreApplication::applicationDirPath()).filePath(QStringLiteral(
-#if defined(Q_OS_WIN)
-        "GenycasterNotify.exe"
-#else
-        "GenycasterNotify"
-#endif
-    ));
-#endif
+    ++generation;
+    startPending=false;
+    if(receiver)receiver->stop();
+    receiver.reset();
+    receiverLock.reset();
 }
+
 bool startReceiver()
 {
-#if defined(Q_OS_MACOS)
-    return QProcess::startDetached(helperPath(), {QStringLiteral("--desktop-session-receiver")});
-#elif defined(Q_OS_LINUX)
-    // A detached executable inside the GUI's AppImage mount can lose its
-    // runtime and plugins when the GUI exits. Re-enter the original image
-    // as an independent invocation so the receiver owns its own mount.
-    const auto image=qEnvironmentVariable("APPIMAGE");
-    if(QFileInfo(image).isAbsolute()&&QFileInfo(image).isExecutable())
-        return QProcess::startDetached(image,{QStringLiteral("--desktop-session-receiver")});
-    return QProcess::startDetached(helperPath(),{});
-#else
-    return QProcess::startDetached(helperPath(), {});
-#endif
+    if(!owner||shutdownRequested)return false;
+    if(receiver&&receiver->active())return true;
+    if(startPending)return true;
+    stopReceiver();
+    const auto path=session::path(QStringLiteral("receiver.lock"));
+    if(path.isEmpty())return false;
+    auto lock=std::make_unique<QLockFile>(path);
+    lock->setStaleLockTime(0);
+    if(!lock->tryLock(0)){
+        // During upgrade, the old receiver may need time to observe the
+        // changed binding. Never run both; retry on the main event loop.
+        if(lock->error()!=QLockFile::LockFailedError)return false;
+        startPending=true;
+        const auto serial=generation;
+        QTimer::singleShot(500,owner,[serial]{
+            if(serial!=generation||shutdownRequested)return;
+            startPending=false;
+            static_cast<void>(DesktopSessionBridge::ensureReceiver());
+        });
+        return true;
+    }
+    receiverLock=std::move(lock);
+    receiver=createDesktopSessionReceiver([]{
+        if(foreground)foreground();
+        if(activationWake)activationWake();
+    },[](const QString& title,const QString& text,const QIcon& icon,std::function<void()> activate){
+        return presenter&&presenter(title,text,icon,std::move(activate));
+    });
+    return bool(receiver);
 }
-QString launcher()
-{
-    const auto appImage=qEnvironmentVariable("APPIMAGE");
-    if(QFileInfo(appImage).isAbsolute()&&QFileInfo(appImage).isExecutable())return appImage;
-    return QCoreApplication::applicationFilePath();
-}
+
 QString capability()
 {
     QByteArray bytes(32,Qt::Uninitialized);
@@ -73,54 +85,39 @@ QString capability()
 DesktopSessionBridge::DesktopSessionBridge(const QUrl& origin,std::function<void(Wake)> wake)
 {
     configuredOrigin=origin.adjusted(QUrl::RemovePath|QUrl::RemoveQuery|QUrl::RemoveFragment);
-    mainPresenceNonce=capability();
+    owner=this;
     shutdownRequested=false;
+    activationWake=[wake]{if(wake)wake(Wake::activation);};
     session::remove(QStringLiteral("suspended"));
-#if defined(Q_OS_MACOS)
-    // macOS may route foreground presentation and taps to the GUI process
-    // instead of the accessory receiver. Both use the same validated receipt.
-    if (!installMacReceiverNotifications([](QJsonObject receipt) {
-        if (activationAllowed(receipt.value(QStringLiteral("subscriptionId")).toString().toStdString(),
-                              receipt.value(QStringLiteral("eventId")).toString().toStdString(),
-                              binding().toStdString()))
-            static_cast<void>(session::write(QStringLiteral("activation"), receipt));
-    })) qWarning("Genycaster: GUI notification delegate unavailable");
-#endif
+    session::remove(QStringLiteral("quit-request"));
+    // Retire any pre-upgrade companion without spawning or killing processes.
+    auto state=session::read(QStringLiteral("binding"));
+    if(session::valid(state)&&state.value(QStringLiteral("receiverRevision")).toInt()!=session::receiverRevision){
+        state.insert(QStringLiteral("receiverRevision"),session::receiverRevision);
+        state.remove(QStringLiteral("launcher"));
+        if(!session::write(QStringLiteral("binding"),state))session::remove(QStringLiteral("binding"));
+    }
+    connect(QCoreApplication::instance(),&QCoreApplication::aboutToQuit,this,[]{suspendReceiver();});
     auto* watcher=new QFileSystemWatcher(this);
     const auto dir=session::directory();
     if(!dir.isEmpty())m_eventDriven=watcher->addPath(dir);
     connect(watcher,&QFileSystemWatcher::directoryChanged,this,[wake=std::move(wake)]{
-        const auto quit=session::read(QStringLiteral("quit-request"));
-        if(!quit.isEmpty()){
-            session::remove(QStringLiteral("quit-request"));
-            const auto issued=quit.value(QStringLiteral("issuedAt")).toInteger(-1);
-            const auto now=QDateTime::currentMSecsSinceEpoch();
-            if(quit.value(QStringLiteral("subscriptionId")).toString()==binding()&&
-                !binding().isEmpty()&&quit.value(QStringLiteral("pid")).toInteger(-1)==QCoreApplication::applicationPid()&&
-                quit.value(QStringLiteral("nonce")).toString()==mainPresenceNonce&&issued>0&&issued<=now&&now-issued<=10000){
-                shutdownRequested=true;
-                QCoreApplication::quit();
-                return;
-            }
-        }
         if(wake&&QFileInfo::exists(session::path(QStringLiteral("activation"))))wake(Wake::activation);
     });
 }
 DesktopSessionBridge::~DesktopSessionBridge()
 {
-#if defined(Q_OS_MACOS)
-    removeMacReceiverNotifications();
-#endif
+    stopReceiver();
+    activationWake={};foreground={};presenter={};owner=nullptr;
     cancelAcquisition();
 }
 bool DesktopSessionBridge::available()
 {
     return session::originValid(configuredOrigin)&&!session::directory().isEmpty()
-        &&QFileInfo(helperPath()).isExecutable()
 #if defined(Q_OS_LINUX)
         &&QDBusConnection::sessionBus().isConnected()
 #elif defined(Q_OS_MACOS)
-        &&QSystemTrayIcon::isSystemTrayAvailable()
+        // UserNotifications uses the main bundle identity, not a tray.
 #else
         &&QSystemTrayIcon::isSystemTrayAvailable()&&QSystemTrayIcon::supportsMessages()
 #endif
@@ -148,40 +145,31 @@ bool DesktopSessionBridge::bind(const QString& id)
 {
     if(shutdownRequested||pendingCapability.isEmpty()||!subscriptionId(id.toStdString()))return false;
     const QJsonObject state{{QStringLiteral("id"),id},{QStringLiteral("origin"),configuredOrigin.toString()},
-        {QStringLiteral("capability"),pendingCapability},{QStringLiteral("launcher"),launcher()},
+        {QStringLiteral("capability"),pendingCapability},
         {QStringLiteral("receiverRevision"),session::receiverRevision}};
     const auto previous=session::read(QStringLiteral("binding"));
     if(previous.value(QStringLiteral("id")).toString()!=id)session::remove(QStringLiteral("preview"));
     if(!session::valid(state)||!session::write(QStringLiteral("binding"),state))return false;
-    // A replaced binding must launch a successor even while the old agent
-    // is still releasing the singleton lock.
-    if(previous!=state ? startReceiver() : ensureReceiver())return true;
+    if(previous!=state)stopReceiver();
+    if(startReceiver())return true;
     session::remove(QStringLiteral("binding"));
     return false;
 }
 bool DesktopSessionBridge::ensureReceiver()
 {
-    if(shutdownRequested||binding().isEmpty()||!available()||session::read(QStringLiteral("suspended")).value(QStringLiteral("subscriptionId")).toString()==binding())return false;
-    // A newly installed receiver must replace a still-running older binary.
-    auto state=session::read(QStringLiteral("binding"));
-    if(state.value(QStringLiteral("receiverRevision")).toInt()!=session::receiverRevision||
-       state.value(QStringLiteral("launcher")).toString()!=launcher()){
-        state.insert(QStringLiteral("receiverRevision"),session::receiverRevision);
-        state.insert(QStringLiteral("launcher"),launcher());
-        if(!session::write(QStringLiteral("binding"),state))return false;
-        return startReceiver();
-    }
-    // Avoid spawning a redundant agent on every foreground refresh.
-    // The agent itself still owns the real lock.
-    QLockFile lock(session::path(QStringLiteral("receiver.lock")));
-    lock.setStaleLockTime(0);
-    if(!lock.tryLock(0))return lock.error()==QLockFile::LockFailedError;
-    lock.unlock();
+    if(shutdownRequested||binding().isEmpty()||!available()||session::read(QStringLiteral("suspended")).value(QStringLiteral("subscriptionId"))==binding())return false;
     return startReceiver();
+}
+void DesktopSessionBridge::setPresentationHandlers(std::function<void()> show,
+    DesktopNotificationPresenter present)
+{
+    foreground=std::move(show);
+    presenter=std::move(present);
 }
 void DesktopSessionBridge::suspendReceiver()
 {
     shutdownRequested=true;
+    stopReceiver();
     const auto id=binding();
     if(!id.isEmpty())static_cast<void>(session::write(QStringLiteral("suspended"),
         QJsonObject{{QStringLiteral("subscriptionId"),id}}));
@@ -215,6 +203,7 @@ bool DesktopSessionBridge::setPreview(const QString& id,const QString& capabilit
 }
 void DesktopSessionBridge::clear()
 {
+    stopReceiver();
     cancelAcquisition();
     session::remove(QStringLiteral("binding"));
     session::remove(QStringLiteral("preview"));
@@ -224,33 +213,6 @@ void DesktopSessionBridge::clear()
     session::remove(QStringLiteral("receiver-badge"));
     session::remove(QStringLiteral("quit-request"));
     session::remove(QStringLiteral("suspended"));
-}
-bool DesktopSessionBridge::ownsTray()
-{
-#if defined(Q_OS_MACOS) || defined(Q_OS_WIN)
-    if(binding().isEmpty())return false;
-    QLockFile lock(session::path(QStringLiteral("receiver.lock")));
-    qint64 pid{};QString host,app;
-    return lock.getLockInfo(&pid,&host,&app)&&session::processAlive(pid);
-#else
-    return false; // Linux companion uses D-Bus, not a status item.
-#endif
-}
-
-void DesktopSessionBridge::watchTrayOwnership(QObject* context,std::function<void(bool)> changed)
-{
-#if defined(Q_OS_MACOS) || defined(Q_OS_WIN)
-    if(!context||!changed)return;
-    auto* watcher=new QFileSystemWatcher(context);
-    const auto dir=session::directory();
-    if(!dir.isEmpty())watcher->addPath(dir);
-    QObject::connect(watcher,&QFileSystemWatcher::directoryChanged,context,[changed]{
-        changed(ownsTray());
-    });
-    changed(ownsTray());
-#else
-    Q_UNUSED(context);Q_UNUSED(changed);
-#endif
 }
 void DesktopSessionBridge::watchBadge(QObject* context,std::function<void()> changed)
 {
@@ -304,8 +266,6 @@ void DesktopSessionBridge::publishBadge(int count,qlonglong seenAt,bool authorit
         if(next.isEmpty()||session::newerBadge(candidate,next))next=candidate;
     }
     next.insert(QStringLiteral("subscriptionId"),id);
-    next.insert(QStringLiteral("pid"),QCoreApplication::applicationPid());
-    next.insert(QStringLiteral("nonce"),mainPresenceNonce);
     if(next!=prior)static_cast<void>(session::write(QStringLiteral("badge"),next));
 }
 

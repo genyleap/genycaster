@@ -191,7 +191,11 @@ OpenProofConnectionsController::OpenProofConnectionsController(QObject* parent, 
         [this](NativePushBridge::Wake reason){
         if(!m_viewerFid || !m_cloudSessionVerified || !m_cloudDeviceVerified)return;
         if(reason==NativePushBridge::Wake::rotation)m_pushRotationWake=true;
-        if(QGuiApplication::applicationState()!=Qt::ApplicationActive)return;
+        if(QGuiApplication::applicationState()!=Qt::ApplicationActive
+#if defined(GENYCASTER_DESKTOP_SESSION_PUSH)
+            &&reason!=NativePushBridge::Wake::activation
+#endif
+            )return;
         if(m_pushOperation.isEmpty()&&m_pushRotationWake){
             m_pushRotationWake=false;
             retryPushPreferences();

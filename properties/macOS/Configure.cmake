@@ -81,11 +81,6 @@ if(GENYCASTER_MACOS_LOCAL_SIGNING_IDENTITY)
                 "$<TARGET_BUNDLE_DIR:genycaster>/Contents/embedded.provisionprofile" VERBATIM)
         list(APPEND _genycasterSigningEntitlements --entitlements "${GENYCASTER_APPLE_PUSH_ENTITLEMENTS}")
     endif()
-    if(TARGET genycaster_notify)
-        add_custom_command(TARGET genycaster POST_BUILD
-            COMMAND "${_genycasterCodesign}" --force --sign "${GENYCASTER_MACOS_LOCAL_SIGNING_IDENTITY}"
-                "$<TARGET_BUNDLE_DIR:genycaster>/Contents/MacOS/GenycasterNotify" VERBATIM)
-    endif()
     add_custom_command(TARGET genycaster POST_BUILD
         COMMAND "${_genycasterCodesign}" --force ${_genycasterSigningEntitlements}
             --sign "${GENYCASTER_MACOS_LOCAL_SIGNING_IDENTITY}"

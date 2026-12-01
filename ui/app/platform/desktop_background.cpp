@@ -92,6 +92,16 @@ bool DesktopBackgroundController::notificationAvailable() const
     return QSystemTrayIcon::isSystemTrayAvailable() && QSystemTrayIcon::supportsMessages();
 }
 
+bool DesktopBackgroundController::presentSessionNotification(const QString& title,const QString& message,
+    const QIcon& icon,std::function<void()> activate)
+{
+    if(m_quitting||m_externalTray||!notificationAvailable())return false;
+    m_notificationActivation=std::move(activate);
+    if(icon.isNull())m_tray->showMessage(title,message,QSystemTrayIcon::NoIcon,5000);
+    else m_tray->showMessage(title,message,icon,5000);
+    return true; // Qt reports an attempt, not confirmed OS presentation.
+}
+
 void DesktopBackgroundController::setExternalTray(bool owned)
 {
     if(m_externalTray==owned||m_quitting)return;

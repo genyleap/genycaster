@@ -1,5 +1,6 @@
 #pragma once
 #include <QObject>
+#include <QIcon>
 #include <QUrl>
 #include <functional>
 #include <QString>
@@ -27,9 +28,9 @@ public:
     [[nodiscard]] static bool previewEnabled();
     [[nodiscard]] static bool setPreview(const QString& id, const QString& capability, const QString& origin);
     static bool ensureReceiver();
+    static void setPresentationHandlers(std::function<void()> foreground,
+        std::function<bool(const QString&,const QString&,const QIcon&,std::function<void()>)> present);
     static void suspendReceiver();
-    [[nodiscard]] static bool ownsTray();
-    static void watchTrayOwnership(QObject* context,std::function<void(bool)> changed);
     static void publishBadge(int count,qlonglong seenAt,bool authoritative);
     static void publishReadWatermark(qlonglong seenAt);
     static void watchBadge(QObject* context,std::function<void()> changed);

@@ -1,12 +1,10 @@
-// Independent desktop-session receiver. Never loads QML, account cookies or social clients.
-// Linux uses D-Bus, macOS uses UserNotifications, Windows uses the tray adapter.
+// Session-scoped asynchronous delivery in the main application event loop.
+// Linux uses D-Bus, macOS uses UserNotifications, Windows uses the existing tray.
 #include "desktop_session_state.hpp"
 #include "desktop_session_receiver.hpp"
 #if defined(Q_OS_MACOS)
-#include "macos_receiver_activation.hpp"
 #include "macos_receiver_notifications.hpp"
 #include <QTemporaryFile>
-#include <QPointer>
 #endif
 #if defined(Q_OS_LINUX)
 #include <QDBusConnection>
@@ -15,30 +13,18 @@
 #include <QDBusPendingReply>
 #include <QTemporaryFile>
 #else
-#include <QApplication>
-#include <QSystemTrayIcon>
 #include <QIcon>
-#include <QStyle>
-#include <QMenu>
-#include <QAction>
 #include <QImageReader>
 #include <QBuffer>
 #include <QPixmap>
-#include "../notification_badge_icon.hpp"
 #endif
 #include <QFileSystemWatcher>
 #include <QDateTime>
 #include <QLocale>
-#include <QTextStream>
-#include <QSslSocket>
-#include <QLockFile>
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
 #include <QNetworkRequest>
-#include <QProcess>
-#if defined(Q_OS_MACOS)
-#include <QProcessEnvironment>
-#endif
+#include <QPointer>
 #include <QRandomGenerator>
 #include <QTimer>
 #include <algorithm>
@@ -67,79 +53,13 @@ constexpr auto interfaceName="org.freedesktop.Notifications";
     return values.value(key).toString(catalogs.value(QStringLiteral("en")).toObject().value(key).toString());
 }
 
-// Explicit operator diagnostics: never read a binding, create a subscription,
-// use the network, or write an activation receipt. A successful local display
-// request is not evidence that the OS rendered a banner.
-int diagnostics(bool display)
-{
-    const bool storage=!session::directory().isEmpty();
-    const bool tls=QSslSocket::supportsSsl();
-#if defined(Q_OS_LINUX)
-    const auto bus=QDBusConnection::sessionBus();
-    QDBusInterface notifications(QString::fromLatin1(service),QString::fromLatin1(objectPath),
-        QString::fromLatin1(interfaceName),bus);
-    notifications.setTimeout(3000);
-    const bool presentation=bus.isConnected()&&notifications.isValid();
-#elif defined(Q_OS_MACOS)
-    const bool presentation=installMacReceiverNotifications({});
-#else
-    const bool presentation=QSystemTrayIcon::isSystemTrayAvailable()&&QSystemTrayIcon::supportsMessages();
-#endif
-    QJsonObject result{{QStringLiteral("privateStorage"),storage},
-        {QStringLiteral("tls"),tls},{QStringLiteral("localPresentationAvailable"),presentation},
-        {QStringLiteral("mode"),display?QStringLiteral("local-notification-test"):QStringLiteral("check")}};
-#if defined(Q_OS_MACOS)
-    result.insert(QStringLiteral("dockHidden"),macReceiverDockHidden());
-#endif
-    QTextStream out(stdout);
-    out<<QJsonDocument(result).toJson(QJsonDocument::Compact)<<Qt::endl;
-    if(!display)return storage&&tls&&presentation?0:2;
-    if(!presentation)return 2;
-#if defined(Q_OS_LINUX)
-    const auto reply=notifications.call(QStringLiteral("Notify"),QStringLiteral("Genycaster"),
-        uint(0),QStringLiteral("genycaster"),QStringLiteral("Genycaster"),
-        QStringLiteral("Local notification test — no server connection."),QStringList{},
-        QVariantMap{},5000);
-    const bool accepted=reply.type()==QDBusMessage::ReplyMessage&&!reply.arguments().isEmpty()
-        &&reply.arguments().first().toUInt()!=0;
-    out<<(accepted?"display-request-accepted":"display-request-failed")<<Qt::endl;
-    return accepted?0:3;
-#elif defined(Q_OS_MACOS)
-    // Explicit test is allowed to ask for OS authorization. No account data.
-    QTimer::singleShot(0,QCoreApplication::instance(),[]{
-        const QJsonObject receipt{{QStringLiteral("eventId"),QStringLiteral("local-test")}};
-        showMacReceiverNotification(receipt,QStringLiteral("Genycaster"),
-            QStringLiteral("Local notification test — no server connection."),{},
-            []{return true;},[](bool accepted){
-                QTextStream(stdout)<<(accepted?"display-request-accepted":"display-request-failed")<<Qt::endl;
-                QCoreApplication::exit(accepted?0:3);
-            });
-    });
-    QTimer::singleShot(30000,QCoreApplication::instance(),[]{QCoreApplication::exit(3);});
-    const int status=QCoreApplication::exec();
-    removeMacReceiverNotifications();
-    return status;
-#else
-    QSystemTrayIcon tray(QIcon(QStringLiteral(":/notify/genycaster.png")));
-    if(tray.icon().isNull())tray.setIcon(QApplication::style()->standardIcon(QStyle::SP_MessageBoxInformation));
-    tray.setToolTip(QStringLiteral("Genycaster local notification test"));
-    tray.show();
-    QTimer::singleShot(750,&tray,[&tray]{
-        tray.showMessage(QStringLiteral("Genycaster"),QStringLiteral("Local notification test — no server connection."),
-            QSystemTrayIcon::NoIcon,5000);
-    });
-    QTimer::singleShot(12000,QCoreApplication::instance(),&QCoreApplication::quit);
-    out<<"display-request-scheduled; verify the banner visually"<<Qt::endl;
-    return QCoreApplication::exec();
-#endif
-}
-
-class SessionReceiver final : public QObject {
+class SessionReceiver final : public DesktopSessionReceiver {
     Q_OBJECT
 public:
-    SessionReceiver()
+    SessionReceiver(std::function<void()> activate, DesktopNotificationPresenter present)
+        : m_activate(std::move(activate)), m_present(std::move(present))
 #if defined(Q_OS_LINUX)
-        : m_bus(QDBusConnection::sessionBus()),
+        , m_bus(QDBusConnection::sessionBus()),
           m_notifications(QString::fromLatin1(service),QString::fromLatin1(objectPath),
                           QString::fromLatin1(interfaceName),m_bus)
 #endif
@@ -154,33 +74,6 @@ public:
         if(!session::directory().isEmpty())
             for(const auto& name:directory.entryList({QStringLiteral("preview-avatar-*.png"),QStringLiteral("preview-avatar-*.jpg")},QDir::Files))
                 session::remove(name);
-#endif
-#if !defined(Q_OS_LINUX)
-        m_trayBaseIcon=QIcon(QStringLiteral(":/notify/genycaster.png"));
-        if(m_trayBaseIcon.isNull())m_trayBaseIcon=QApplication::style()->standardIcon(QStyle::SP_MessageBoxInformation);
-        m_tray.setIcon(m_trayBaseIcon);
-        m_openAction=m_menu.addAction(notificationText(QStringLiteral("open")));
-        connect(m_openAction,&QAction::triggered,this,[this]{openApplication();});
-        m_quitAction=m_menu.addAction(notificationText(QStringLiteral("quit")));
-        connect(m_quitAction,&QAction::triggered,this,[this]{
-            const auto presence=mainPresence();
-            const auto id=m_binding.value(QStringLiteral("id"));
-            if(!sameBinding()||!session::write(QStringLiteral("suspended"),
-                QJsonObject{{QStringLiteral("subscriptionId"),id}}))return;
-            if(!presence.isEmpty())static_cast<void>(session::write(QStringLiteral("quit-request"),QJsonObject{
-                {QStringLiteral("subscriptionId"),presence.value(QStringLiteral("subscriptionId"))},
-                {QStringLiteral("pid"),presence.value(QStringLiteral("pid"))},
-                {QStringLiteral("nonce"),presence.value(QStringLiteral("nonce"))},
-                {QStringLiteral("issuedAt"),QDateTime::currentMSecsSinceEpoch()}}));
-            stop();
-        });
-        m_tray.setContextMenu(&m_menu);
-        m_tray.setToolTip(QStringLiteral("Genycaster"));
-        m_tray.show();
-        connect(&m_tray,&QSystemTrayIcon::messageClicked,this,[this]{openReceipt();});
-        connect(&m_tray,&QSystemTrayIcon::activated,this,[this](QSystemTrayIcon::ActivationReason reason){
-            if(reason==QSystemTrayIcon::Trigger||reason==QSystemTrayIcon::DoubleClick)openApplication();
-        });
 #endif
         m_timer.setSingleShot(true);
         connect(&m_timer,&QTimer::timeout,this,&SessionReceiver::poll);
@@ -206,23 +99,26 @@ public:
             openReceipt();
         });
 #endif
-        refreshLocalBadge();
         QTimer::singleShot(0,this,&SessionReceiver::poll);
-#if defined(Q_OS_MACOS)
-        // Install after AppKit/Qt startup. A reopen sent to the shared app
-        // bundle's accessory process must launch the actual GUI instead.
-        QTimer::singleShot(0,this,[this]{
-            installMacReceiverReopen([this]{
-                QTimer::singleShot(0,this,[this]{openApplication();});
-            });
-        });
-#endif
     }
     ~SessionReceiver() override
     {
+        stop();
 #if defined(Q_OS_MACOS)
-        removeMacReceiverNotifications();
-        removeMacReceiverReopen();
+        if(m_macNotificationAvailable)removeMacReceiverNotifications();
+#endif
+    }
+    [[nodiscard]] bool active() const noexcept override { return !m_stopping; }
+
+    void stop() override
+    {
+        if(m_stopping)return;
+        m_stopping=true;
+        m_timer.stop();
+        if(m_reply){QObject::disconnect(m_reply,nullptr,this,nullptr);m_reply->abort();m_reply->deleteLater();m_reply=nullptr;}
+        closeNotification();
+#if defined(Q_OS_MACOS)
+        if(m_macNotificationAvailable)clearMacReceiverNotifications();
 #endif
     }
 #if defined(Q_OS_LINUX)
@@ -238,30 +134,11 @@ private slots:
     }
 #endif
 private:
-    void openApplication()
-    {
-        if(m_stopping||suspended()||!sameBinding())return;
-        const auto launcher=m_binding.value(QStringLiteral("launcher")).toString();
-        const QFileInfo info(launcher);
-        if(!info.isAbsolute()||!info.isExecutable())return;
-#if defined(Q_OS_MACOS)
-        // Accessory policy is process-local. Never pass the receiver's Qt
-        // foreground-transform override to the real GUI on cold activation.
-        QProcess process;
-        auto environment=QProcessEnvironment::systemEnvironment();
-        environment.remove(QStringLiteral("QT_MAC_DISABLE_FOREGROUND_APPLICATION_TRANSFORM"));
-        process.setProcessEnvironment(environment);
-        process.setProgram(launcher);
-        static_cast<void>(process.startDetached());
-#else
-        static_cast<void>(QProcess::startDetached(launcher,{}));
-#endif
-    }
     void openReceipt()
     {
-        if(!sameBinding()||m_receipt.isEmpty())return;
+        if(m_stopping||suspended()||!sameBinding()||m_receipt.isEmpty())return;
         if(!session::write(QStringLiteral("activation"),m_receipt))return;
-        openApplication();
+        if(m_activate)m_activate();
     }
     bool sameBinding() const
     {
@@ -277,40 +154,8 @@ private:
         if(m_notification)m_notifications.asyncCall(QStringLiteral("CloseNotification"),m_notification);
         m_notification=0;
         m_avatarFile.reset();m_previewShown={};
-#else
-        m_tray.hide();
 #endif
         m_receipt={};
-    }
-    void stop()
-    {
-        if(m_stopping)return;
-        m_stopping=true;
-        m_timer.stop();
-        if(m_reply)m_reply->abort();
-        closeNotification();
-#if defined(Q_OS_MACOS)
-        // Allow the OS history cleanup to finish on sign-out/disable. Never
-        // clear the shared bundle's unrelated remote APNs notifications.
-        clearMacReceiverNotifications({},[]{QCoreApplication::quit();});
-        QTimer::singleShot(2000,QCoreApplication::instance(),&QCoreApplication::quit);
-#else
-        QCoreApplication::quit();
-#endif
-    }
-    void applyBadge(const QJsonObject& badge)
-    {
-        const auto id=m_binding.value(QStringLiteral("id")).toString();
-        if(!session::validBadge(badge,id,QDateTime::currentMSecsSinceEpoch())||
-           (!m_badge.isEmpty()&&!session::newerBadge(badge,m_badge)))return;
-        m_badge=badge;
-#if defined(Q_OS_MACOS) || defined(Q_OS_WIN)
-        const int count=badge.value(QStringLiteral("count")).toInt();
-        if(m_badgeCount==count)return;
-        m_badgeCount=count;
-        m_tray.setIcon(genycaster::ui::notificationBadgeIcon(m_trayBaseIcon,m_badgeCount));
-        refreshTrayText();
-#endif
     }
     void receiveBadge(QJsonObject badge)
     {
@@ -320,28 +165,6 @@ private:
         const auto prior=session::read(QStringLiteral("receiver-badge"));
         if(!session::validBadge(prior,id,QDateTime::currentMSecsSinceEpoch())||session::newerBadge(badge,prior))
             static_cast<void>(session::write(QStringLiteral("receiver-badge"),badge));
-        refreshLocalBadge();
-    }
-    [[nodiscard]] QJsonObject mainPresence() const
-    {
-        const auto state=session::read(QStringLiteral("badge"));
-        if(!sameBinding()||state.value(QStringLiteral("subscriptionId"))!=m_binding.value(QStringLiteral("id"))||
-           !session::processAlive(state.value(QStringLiteral("pid")).toInteger(-1))||
-           !proofSecret(state.value(QStringLiteral("nonce")).toString().toStdString()))return {};
-        return state;
-    }
-#if !defined(Q_OS_LINUX)
-    void refreshTrayText()
-    {
-        m_openAction->setText(notificationText(QStringLiteral("open")));
-        m_quitAction->setText(notificationText(QStringLiteral("quit")));
-        m_tray.setToolTip(m_badgeCount?notificationText(QStringLiteral("unread")).arg(m_badgeCount):QStringLiteral("Genycaster"));
-    }
-#endif
-    void refreshLocalBadge()
-    {
-        applyBadge(session::read(QStringLiteral("badge")));
-        applyBadge(session::read(QStringLiteral("receiver-badge")));
     }
     [[nodiscard]] QString activityMessage(const QString& category) const
     {
@@ -351,8 +174,7 @@ private:
     {
         if(m_stopping)return;
         if(!sameBinding()||suspended()){
-            // Retire this process on account/endpoint change. The app starts
-            // another receiver after obtaining the lock, or on next refresh.
+            // Retire only this session on account or endpoint change.
             stop();
         }else{
 #if defined(Q_OS_LINUX)
@@ -367,10 +189,7 @@ private:
                 clearMacReceiverNotifications();
             }
 #endif
-#if !defined(Q_OS_LINUX)
-            refreshTrayText();
-#endif
-            refreshLocalBadge();
+
         }
     }
     void schedule(bool fast=false)
@@ -392,7 +211,7 @@ private:
         }
         if(m_macPresenting)return;
 #else
-        if(!QSystemTrayIcon::isSystemTrayAvailable()||!QSystemTrayIcon::supportsMessages()){stop();return;}
+        if(!m_present){m_failures=2;schedule();return;}
 #endif
         if(m_reply)return;
         QUrl url(m_binding.value(QStringLiteral("origin")).toString(),QUrl::StrictMode);
@@ -473,7 +292,7 @@ private:
     }
     void show(const QJsonObject& receipt,const QJsonObject& ack,const QString& title,const QString& message,const QJsonObject& preview,const QJsonObject& avatar)
     {
-        if(!sameBinding()){stop();return;}
+        if(m_stopping||suspended()||!sameBinding()){stop();return;}
         const auto mime=avatar.value(QStringLiteral("mime")).toString();
         const auto encoded=avatar.value(QStringLiteral("data")).toString().toLatin1();
         QByteArray bytes;
@@ -507,6 +326,10 @@ private:
         connect(watcher,&QDBusPendingCallWatcher::finished,this,[this,watcher,receipt,ack,preview,avatarFile]{
             const QDBusPendingReply<uint> response=*watcher;
             watcher->deleteLater();
+            if(m_stopping||suspended()||!sameBinding()){
+                if(!response.isError()&&response.value()!=0)m_notifications.asyncCall(QStringLiteral("CloseNotification"),response.value());
+                return;
+            }
             if(response.isError()||response.value()==0){m_failures=std::min(2,m_failures+1);schedule();return;}
             m_notification=response.value();
             m_previewShown=preview;
@@ -567,89 +390,45 @@ private:
             }
         }
         m_receipt=receipt;
-        if(icon.isNull())m_tray.showMessage(title,message,QSystemTrayIcon::NoIcon,5000);
-        else m_tray.showMessage(title,message,icon,5000);
+        const QPointer<SessionReceiver> receiver{this};
+        const bool presented=m_present&&m_present(title,message,icon,[receiver,receipt]{
+            if(!receiver||!receiver->active()||!receiver->sameBinding())return;
+            receiver->m_receipt=receipt;
+            receiver->openReceipt();
+        });
+        if(!presented){m_failures=std::min(2,m_failures+1);schedule();return;}
         if(session::write(QStringLiteral("last-event"),receipt))m_ack=ack;
         schedule(true);
 #endif
     }
+    std::function<void()> m_activate;
+    DesktopNotificationPresenter m_present;
 #if defined(Q_OS_LINUX)
     QDBusConnection m_bus;
     QDBusInterface m_notifications;
     uint m_notification{};
     QJsonObject m_previewShown;
     std::shared_ptr<QTemporaryFile> m_avatarFile;
-#else
-    QMenu m_menu;
-    QAction* m_openAction{};
-    QAction* m_quitAction{};
-    QSystemTrayIcon m_tray;
-    QIcon m_trayBaseIcon;
-#if defined(Q_OS_MACOS)
+#elif defined(Q_OS_MACOS)
     bool m_macNotificationAvailable{};
     bool m_macPresenting{};
     QJsonObject m_macPreviewPolicy;
-#endif
-
-    int m_badgeCount{};
 #endif
     QFileSystemWatcher m_watcher;
     QNetworkAccessManager m_network;
     QTimer m_timer;
     QNetworkReply* m_reply{};
-    QJsonObject m_binding,m_ack,m_receipt,m_badge;
+    QJsonObject m_binding,m_ack,m_receipt;
     int m_failures{};
     bool m_stopping{};
 };
 } // namespace
 } // namespace genycaster::push
 
-int genycaster::push::runDesktopSessionReceiver(int argc,char** argv)
+std::unique_ptr<genycaster::push::DesktopSessionReceiver> genycaster::push::createDesktopSessionReceiver(
+    std::function<void()> activate, DesktopNotificationPresenter present)
 {
-#if defined(Q_OS_LINUX)
-    QCoreApplication application(argc,argv);
-#else
-#if defined(Q_OS_MACOS)
-    // Do not let Cocoa QPA promote this companion to a foreground app.
-    qputenv("QT_MAC_DISABLE_FOREGROUND_APPLICATION_TRANSFORM","1");
-#endif
-    QApplication application(argc,argv);
-#if defined(Q_OS_MACOS)
-    if(!genycaster::push::configureMacReceiverActivation()){
-        QTextStream(stderr)<<"GenycasterNotify: accessory activation unavailable"<<Qt::endl;
-        return 2;
-    }
-#endif
-    application.setQuitOnLastWindowClosed(false);
-#endif
-    QCoreApplication::setApplicationName(QStringLiteral("GenycasterNotify"));
-    const auto arguments=QCoreApplication::arguments();
-    if(arguments.size()==2&&arguments.at(1)==QStringLiteral("--check"))
-        return genycaster::push::diagnostics(false);
-    if(arguments.size()==2&&arguments.at(1)==QStringLiteral("--test-notification"))
-        return genycaster::push::diagnostics(true);
-    if(arguments.size()!=1)return 64;
-    const auto lockPath=genycaster::push::session::path(QStringLiteral("receiver.lock"));
-    if(lockPath.isEmpty())return 1;
-#if defined(Q_OS_LINUX)
-    if(!QDBusConnection::sessionBus().isConnected())return 1;
-#elif defined(Q_OS_MACOS)
-    if(!QSystemTrayIcon::isSystemTrayAvailable())return 1;
-#else
-    if(!QSystemTrayIcon::isSystemTrayAvailable()||!QSystemTrayIcon::supportsMessages())return 1;
-#endif
-    QLockFile lock(lockPath);
-    lock.setStaleLockTime(0);
-    if(!lock.tryLock(3000))return 0;
-    const auto binding=genycaster::push::session::read(QStringLiteral("binding"));
-    if(!genycaster::push::session::valid(binding)||genycaster::push::session::read(QStringLiteral("suspended")).value(QStringLiteral("subscriptionId"))==binding.value(QStringLiteral("id")))return 0;
-    genycaster::push::SessionReceiver receiver;
-    return application.exec();
+    return std::make_unique<SessionReceiver>(std::move(activate),std::move(present));
 }
-#if !defined(GENYCASTER_EMBEDDED_MAC_RECEIVER)
-int main(int argc,char** argv)
-{
-    return genycaster::push::runDesktopSessionReceiver(argc,argv);
-}
-#endif
+
 #include "desktop_session_receiver.moc"

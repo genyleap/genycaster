@@ -39,6 +39,8 @@ public:
     void quitApplication();
     void setTrayQuitHandler(std::function<void()> handler) { m_trayQuitHandler=std::move(handler); }
     [[nodiscard]] bool notificationAvailable() const;
+    bool presentSessionNotification(const QString& title,const QString& message,const QIcon& icon,
+        std::function<void()> activate);
     void setExternalTray(bool owned);
     void setUnreadCount(int count);
     void observeNotificationActivity(qulonglong accountEpoch, qlonglong latestUnreadAt,

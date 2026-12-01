@@ -20,13 +20,8 @@
 #endif
 
 namespace genycaster::push::session {
-#if defined(Q_OS_LINUX)
-inline constexpr int receiverRevision=12;
-#elif defined(Q_OS_MACOS)
-inline constexpr int receiverRevision=11;
-#else
-inline constexpr int receiverRevision=10;
-#endif
+// A revision change invalidates any running legacy companion's binding.
+inline constexpr int receiverRevision=13;
 inline constexpr auto privateFile = QFileDevice::ReadOwner | QFileDevice::WriteOwner;
 [[nodiscard]] inline bool owned(const QString& path, bool directory)
 {

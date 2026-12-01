@@ -11,9 +11,6 @@
 #include <QGuiApplication>
 #if defined(GENYCASTER_DESKTOP_SESSION_PUSH)
 #include "platform/push/desktop_session_bridge.hpp"
-#if defined(Q_OS_MACOS)
-#include "platform/push/desktop_session_receiver.hpp"
-#endif
 #endif
 #if defined(GENYCASTER_APPLE_PUSH)
 #include "platform/push/apple_push_bridge.hpp"
@@ -346,14 +343,8 @@ private:
 
 int main(int argc, char* argv[])
 {
-#if defined(Q_OS_MACOS) && defined(GENYCASTER_DESKTOP_SESSION_PUSH)
-    // LaunchServices/UserNotifications identifies the actual bundle executable.
-    // Dispatch before constructing the GUI, account runtime or QML engine.
-    if (argc >= 2 && std::string_view{argv[1]} == "--desktop-session-receiver") {
-        for (int i = 1; i < argc; ++i) argv[i] = argv[i + 1];
-        return genycaster::push::runDesktopSessionReceiver(argc - 1, argv);
-    }
-#endif
+    // A stale pre-upgrade invocation must not start an extra GUI process.
+    if (argc >= 2 && std::string_view{argv[1]} == "--desktop-session-receiver") return 64;
 #if defined(GENYCASTER_WINDOWS_PUSH)
     if(const auto result=genycaster::push::WindowsPushBridge::dispatchColdPush(argc,argv))return *result;
 #endif
@@ -1790,11 +1781,7 @@ int main(int argc, char* argv[])
     std::unique_ptr<genycaster::ui::DesktopBackgroundController> desktopBackground;
     if (!isSmokeTest && !isVisualTest && !isRuntimeSmokeTest) {
         desktopBackground = std::make_unique<genycaster::ui::DesktopBackgroundController>(
-            application, *mainWindow
-#if defined(GENYCASTER_DESKTOP_SESSION_PUSH)
-            , genycaster::push::DesktopSessionBridge::ownsTray()
-#endif
-            );
+            application, *mainWindow);
         presentationBridge.setDesktopNotificationAvailable(desktopBackground->notificationAvailable());
         auto* controller=desktopBackground.get();
         const auto syncBadge=[&presentationBridge,controller,&openProofConnections]{
@@ -1810,17 +1797,20 @@ int main(int argc, char* argv[])
 #if defined(GENYCASTER_DESKTOP_SESSION_PUSH)
         const auto syncTray=[&openProofConnections,controller,&presentationBridge,syncBadge]{
             const bool enabled=openProofConnections.pushPreferences().value(QStringLiteral("enabled")).toBool();
-            controller->setExternalTray(genycaster::push::DesktopSessionBridge::ownsTray());
             if(enabled)genycaster::push::DesktopSessionBridge::publishBadge(
                 presentationBridge.notificationUnreadCount(),presentationBridge.notificationSeenAtMs(),false);
             syncBadge();
         };
         QObject::connect(&openProofConnections,&OpenProofConnectionsController::pushPreferencesChanged,controller,syncTray);
         syncTray();
-        genycaster::push::DesktopSessionBridge::watchTrayOwnership(controller,[controller](bool owned){
-            controller->setExternalTray(owned);
-        });
-        controller->setTrayQuitHandler([]{genycaster::push::DesktopSessionBridge::suspendReceiver();});
+        genycaster::push::DesktopSessionBridge::setPresentationHandlers(
+            [controller=QPointer<genycaster::ui::DesktopBackgroundController>{desktopBackground.get()}]{
+                if(controller)controller->showMainWindow();
+            },
+            [controller=QPointer<genycaster::ui::DesktopBackgroundController>{desktopBackground.get()}](
+                const QString& title,const QString& text,const QIcon& icon,std::function<void()> activate){
+                return controller&&controller->presentSessionNotification(title,text,icon,std::move(activate));
+            });
         genycaster::push::DesktopSessionBridge::watchBadge(controller,syncBadge);
         QObject::connect(&presentationBridge,&PresentationBridge::notificationSeenAtChanged,controller,
             [&presentationBridge,&openProofConnections,syncBadge]{
