@@ -227,7 +227,10 @@ int scheduleSnapshots(QGuiApplication& application,
             });
         QTimer::singleShot(600, cycle, [cycle] { cycle->start(); });
     }
-    if (isVisualTest && !snapshotPath.isEmpty()) {
+    // Interactive browser QA must be able to keep the composer alive
+    // beyond a snapshot timeout. This remains a visual-test-only fixture.
+    if (isVisualTest && (!snapshotPath.isEmpty()
+                         || arguments.contains(QStringLiteral("--open-composer")))) {
         auto* const window = qobject_cast<QQuickWindow*>(engine.rootObjects().constFirst());
         if (window == nullptr) { return 3; }
         for (const QString& argument : arguments) {
@@ -341,10 +344,12 @@ int scheduleSnapshots(QGuiApplication& application,
             arguments, QStringLiteral("--snapshot-delay-ms=")).toInt(&snapshotDelayValid);
         const int snapshotDelay = snapshotDelayValid
             ? std::clamp(requestedSnapshotDelay, 100, 30'000) : 600;
-        QTimer::singleShot(snapshotDelay, &application, [window, snapshotPath] {
-            const bool saved = window->grabWindow().save(snapshotPath);
-            QCoreApplication::exit(saved ? 0 : 4);
-        });
+        if (!snapshotPath.isEmpty()) {
+            QTimer::singleShot(snapshotDelay, &application, [window, snapshotPath] {
+                const bool saved = window->grabWindow().save(snapshotPath);
+                QCoreApplication::exit(saved ? 0 : 4);
+            });
+        }
     }
     const QString snapshotLivePath = optionValue(arguments, QStringLiteral("--snapshot-live="));
     if (!snapshotLivePath.isEmpty()) {
