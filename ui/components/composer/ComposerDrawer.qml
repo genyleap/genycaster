@@ -32,9 +32,13 @@ GenyDrawer {
     property bool mentionApplying: false
     property bool mentionDismissed: false
     property int mentionIndex: 0
+    readonly property int mentionRowHeight: Math.max(Theme.touchTarget,
+        Theme.scaleUi(32) + Theme.space2,
+        Math.ceil((Theme.typeLabelSize + Theme.typeCaptionSize) * 1.55) + Theme.space2)
+    readonly property int mentionRowSpacing: Theme.space1
 
     function mentionPopupPlacement(top, bottom, caretX, caretY, caretHeight,
-                                   desiredHeight, width, hostWidth) {
+                                   desiredHeight, width, hostWidth, rowHeight, rowSpacing, panelPadding) {
         const available = Math.max(0, bottom - top)
         const anchor = Math.max(top, Math.min(bottom, caretY))
         const below = Math.min(bottom, Math.max(top, anchor + caretHeight + 6))
@@ -45,7 +49,12 @@ GenyDrawer {
         // Prefer a full row below/above; if neither fits, use the bounded
         // viewport rather than rendering any portion under the keyboard.
         const sideSpace = useBelow ? belowSpace : aboveSpace
-        const height = Math.min(desiredHeight, sideSpace >= 48 ? sideSpace : available)
+        let height = Math.min(desiredHeight, sideSpace >= 48 ? sideSpace : available)
+        // Prefer complete visible rows; remaining results stay scrollable.
+        if (rowHeight > 0 && height >= rowHeight + 2 * panelPadding) {
+            const rows = Math.max(1, Math.floor((height - 2 * panelPadding + rowSpacing) / (rowHeight + rowSpacing)))
+            height = rows * rowHeight + (rows - 1) * rowSpacing + 2 * panelPadding
+        }
         const y = useBelow ? below : above - height
         return { x: Math.max(8, Math.min(hostWidth - width - 8, caretX)),
                  y: Math.max(top, Math.min(bottom - height, y)),
@@ -2867,7 +2876,7 @@ GenyDrawer {
             Layout.fillWidth: true
             Layout.leftMargin: root.compact ? Theme.mobileGutter : Theme.space6
             Layout.rightMargin: Layout.leftMargin
-            Layout.preferredHeight: visible ? 48 : 0
+            Layout.preferredHeight: visible ? root.mentionRowHeight + Theme.space2 : 0
             Layout.minimumHeight: Layout.preferredHeight
             spacing: Theme.space2
             Label {
@@ -2893,44 +2902,19 @@ GenyDrawer {
                 spacing: Theme.space1
                 boundsBehavior: Flickable.StopAtBounds
                 model: presentationBridge.mentionSuggestions
-                delegate: ItemDelegate {
+                currentIndex: root.mentionIndex
+                onCurrentIndexChanged: if (currentIndex >= 0) positionViewAtIndex(currentIndex, ListView.Contain)
+                delegate: MentionSuggestionRow {
                     required property var modelData
                     required property int index
-                    width: Math.min(220, Math.max(140, browserMentionList.width))
-                    height: browserMentionList.height
-                    focusPolicy: Qt.NoFocus
-                    highlighted: root.mentionIndex === index
+                    profile: modelData
+                    width: Math.min(Theme.scaleUi(220), Math.max(1, browserMentionList.width))
+                    height: root.mentionRowHeight
+                    y: Math.max(0, (browserMentionList.height - height) / 2)
+                    pointerFeedback: !root.compact
+                    activeSuggestion: root.mentionIndex === index
+                    onEngaged: root.mentionIndex = index
                     onClicked: root.chooseMention(modelData)
-                    background: Rectangle {
-                        radius: 8
-                        color: parent.highlighted || parent.hovered ? Theme.surfaceHover : "transparent"
-                    }
-                    contentItem: RowLayout {
-                        spacing: Theme.space2
-                        Avatar {
-                            avatarSize: 30
-                            sourceUrl: String(modelData.avatarUrl || "")
-                            displayName: String(modelData.displayName || modelData.username)
-                        }
-                        ColumnLayout {
-                            Layout.fillWidth: true
-                            spacing: 0
-                            Label {
-                                Layout.fillWidth: true
-                                text: String(modelData.displayName || modelData.username)
-                                color: Theme.ink
-                                font.pixelSize: Theme.typeBodySize
-                                elide: Text.ElideRight
-                            }
-                            Label {
-                                Layout.fillWidth: true
-                                text: "@" + String(modelData.username)
-                                color: Theme.inkMuted
-                                font.pixelSize: Theme.typeCaptionSize
-                                elide: Text.ElideRight
-                            }
-                        }
-                    }
                 }
             }
             ActionButton {
@@ -3235,12 +3219,13 @@ GenyDrawer {
         focus: false
         modal: false
         closePolicy: Popup.NoAutoClose
-        padding: 4
+        padding: Theme.space1
         // A mapToItem call is not itself a binding to ancestor geometry.
         // Track layout/scroll/IME changes explicitly, then calculate a single
         // placement for both position and height in overlay coordinates.
         popupType: Popup.Item
-        readonly property int rowHeight: Math.max(48, Theme.touchTarget)
+        readonly property int rowHeight: root.mentionRowHeight
+        readonly property int rowSpacing: root.mentionRowSpacing
         readonly property var placement: {
             const host = mentionPopup.parent
             const editor = root.mentionEditor
@@ -3269,86 +3254,74 @@ GenyDrawer {
                         && keyboardEnd.y > top && keyboardTop.y < bottom)
                     bottom = Math.min(bottom, keyboardTop.y - 8)
             }
-            const desired = presentationBridge.mentionSuggestions.length
-                ? Math.min(288, presentationBridge.mentionSuggestions.length * rowHeight) + 8
-                : Math.max(rowHeight, mentionStatus.implicitHeight) + 8
-            const w = Math.min(420, Math.max(0, host.width - 16),
-                               Math.max(160, editor.width))
-            return root.mentionPopupPlacement(top, bottom, at.x, at.y,
-                caret.height, desired, w, host.width)
+            const count = presentationBridge.mentionSuggestions.length
+            const visibleRows = Math.min(root.compact ? 4 : 5, count)
+            const desired = count
+                ? visibleRows * rowHeight + Math.max(0, visibleRows - 1) * rowSpacing + 2 * padding
+                : Math.max(rowHeight, mentionStatus.implicitHeight) + 2 * padding
+            const w = Math.min(Theme.scaleUi(root.compact ? 300 : 320),
+                               Math.max(0, host.width - 16), Math.max(160, editor.width))
+            // Align to the editor's text column, not the moving end of @query.
+            const textEdge = editor.mapToItem(host, Theme.rtl
+                ? editor.width - editor.rightPadding : editor.leftPadding, caret.y)
+            return root.mentionPopupPlacement(top, bottom, Theme.rtl ? textEdge.x - w : textEdge.x, at.y,
+                caret.height, desired, w, host.width, count ? rowHeight : 0, rowSpacing, padding)
         }
         width: placement.width
         height: placement.height
         x: placement.x
         y: placement.y
-        background: Rectangle {
-            radius: 12
-            color: Theme.surfaceRaised
-            border.color: Theme.borderSubtle
+        background: Superellipse {
+            curveDepth: Theme.curveControl
+            fillColor: Theme.surfaceElevated
+            borderWidth: Theme.strokeHairline
+            borderColor: Theme.borderMuted
         }
-        contentItem: Column {
-            spacing: 2
+        contentItem: Item {
+            clip: true
             Label {
                 id: mentionStatus
+                anchors.fill: parent
                 visible: !presentationBridge.mentionSuggestions.length
-                width: parent.width
-                padding: 10
+                padding: Theme.space2
                 color: Theme.inkMuted
                 text: presentationBridge.mentionSearchBusy || mentionDebounce.running
                     ? qsTrId("genycaster.composer.mention_searching") : presentationBridge.mentionSearchFailed
                         ? qsTrId("genycaster.runtime.the_read_could_not_be_completed")
                         : qsTrId("genycaster.composer.mention_no_matches")
+                font.family: Theme.fontFamilyForText(text)
                 font.pixelSize: Theme.typeCaptionSize
+                horizontalAlignment: Theme.textStartAlignment
+                verticalAlignment: Text.AlignVCenter
+                wrapMode: Text.Wrap
+                maximumLineCount: 2
+                elide: Text.ElideRight
             }
             ListView {
                 id: nativeMentionList
-                width: parent.width
-                height: Math.max(0, mentionPopup.height - mentionPopup.topPadding - mentionPopup.bottomPadding)
+                anchors.fill: parent
                 visible: count > 0
                 clip: true
+                spacing: mentionPopup.rowSpacing
                 boundsBehavior: Flickable.StopAtBounds
                 model: presentationBridge.mentionSuggestions
                 currentIndex: root.mentionIndex
                 onCurrentIndexChanged: if (currentIndex >= 0) positionViewAtIndex(currentIndex, ListView.Contain)
-                delegate: ItemDelegate {
+                ScrollBar.vertical: GenyScrollBar {
+                    id: mentionScrollBar
+                    alwaysVisible: nativeMentionList.contentHeight > nativeMentionList.height
+                }
+                delegate: MentionSuggestionRow {
                     required property var modelData
                     required property int index
-                    width: nativeMentionList.width
+                    profile: modelData
+                    width: Math.max(0, nativeMentionList.width -
+                        (nativeMentionList.contentHeight > nativeMentionList.height ? mentionScrollBar.width : 0))
                     height: mentionPopup.rowHeight
-                    hoverEnabled: true
-                    highlighted: root.mentionIndex === index
-                    focusPolicy: Qt.NoFocus
+                    pointerFeedback: !root.compact
+                    activeSuggestion: root.mentionIndex === index
+                    onEngaged: root.mentionIndex = index
                     onClicked: root.chooseMention(modelData)
-                    background: Rectangle {
-                        radius: 8
-                        color: parent.highlighted || parent.hovered ? Theme.surfaceHover : "transparent"
-                    }
-                    contentItem: RowLayout {
-                        spacing: 9
-                        Avatar {
-                            avatarSize: 34
-                            sourceUrl: String(modelData.avatarUrl || "")
-                            displayName: String(modelData.displayName || modelData.username)
-                        }
-                        ColumnLayout {
-                            Layout.fillWidth: true
-                            spacing: 1
-                            Label {
-                                Layout.fillWidth: true
-                                text: String(modelData.displayName || modelData.username)
-                                color: Theme.ink
-                                font.pixelSize: Theme.typeBodySize
-                                elide: Text.ElideRight
-                            }
-                            Label {
-                                Layout.fillWidth: true
-                                text: "@" + String(modelData.username)
-                                color: Theme.inkMuted
-                                font.pixelSize: Theme.typeCaptionSize
-                                elide: Text.ElideRight
-                            }
-                        }
-                    }
                 }
             }
         }

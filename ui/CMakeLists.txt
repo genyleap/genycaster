@@ -52,6 +52,7 @@ set(farcasterQmlFiles
     components/profile/CollectionChooser.qml
     components/navigation/ContextRail.qml
     components/composer/ComposerDrawer.qml
+    components/composer/MentionSuggestionRow.qml
     components/visual/DashedCapsuleOutline.qml
     components/composer/EmojiPicker.qml
     components/composer/StickerPicker.qml

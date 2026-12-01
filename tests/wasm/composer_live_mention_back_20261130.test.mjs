@@ -120,3 +120,29 @@ test('mention bounds remain valid across caret, keyboard and viewport changes',(
         }
     }
 });
+
+test('native and browser suggestions share one themed aligned row and one active index',()=>{
+    const row=readFileSync(new URL("../../ui/components/composer/MentionSuggestionRow.qml",import.meta.url),"utf8");
+    assert.equal((qml.match(/delegate: MentionSuggestionRow \{/g)||[]).length,2);
+    assert.equal((qml.match(/onEngaged: root.mentionIndex = index/g)||[]).length,2);
+    assert.match(row,/row.activeSuggestion \? Theme.surfaceSelected/);
+    assert.doesNotMatch(row,/row.activeSuggestion \|\| row.hovered|parent.highlighted \|\| parent.hovered/);
+    assert.match(row,/onHoveredChanged: if \(hovered\) engaged\(\)/);
+    assert.match(row,/onPressedChanged: if \(pressed\) engaged\(\)/);
+    assert.match(row,/focusPolicy: Qt.NoFocus/);
+    assert.match(row,/Layout.minimumWidth: row.avatarExtent/);
+    assert.match(row,/Layout.maximumHeight: row.avatarExtent/);
+    assert.match(row,/layoutDirection: Theme.uiDirection/);
+    assert.match(row,/font.family: Theme.fontFamilyForText\(text\)/);
+    assert.match(qml,/ScrollBar.vertical: GenyScrollBar/);
+});
+test('suggestion panel snaps to full rows without exceeding keyboard bounds',()=>{
+    const code=qml.match(/function mentionPopupPlacement\(([\s\S]*?)\n    \}/)[1];
+    const split=code.indexOf(') {');
+    const place=new Function(code.slice(0,split),code.slice(split+3));
+    for(const bottom of [240,290,340,400,520]){
+        const p=place(80,bottom,80,120,20,4*50+3*4+8,280,390,50,4,4);
+        assert.ok(p.y>=80 && p.y+p.height<=bottom);
+        if(p.height>=58) assert.equal((p.height-8+4)%54,0);
+    }
+});
